@@ -2,6 +2,25 @@
 
 All notable changes to allpath-trade. Dates are merge dates to `main`.
 
+## Research exports are paper-only by default (unreleased)
+
+- **`--accounts` / `--include-shadow`** on every `allpath-research` command
+  (`allpath_trade/research/accounts.py`). The shadow account is personal
+  investing, not research data, so every export now covers the paper account
+  only: no shadow row in any CSV or summary, no `shadow_segment` column, no
+  `shadow_syncs.csv` (a copy left by an earlier run is removed), and
+  `replay-rules` fetches no bars for a shadow-only ticker. Pass
+  `--include-shadow` (or `--accounts paper,shadow`) to get the old output;
+  `--shadow-study-end` then applies as before. Rows with no account
+  (system-wide LLM usage and failures) are kept. Each run prints the accounts
+  it covered and how many rows of other accounts it left out.
+- **`allpath-research revision-edits`** (`allpath_trade/research/
+  revision_edits.py`): a recount for any `--from`/`--to` window, one row per
+  (revision, rule, edit kind) in `revision_edits.csv` (condition, action,
+  state, type, rearm, rule added, rule removed) with, for condition edits,
+  how the numbers moved and whether a stop was tightened or loosened; totals
+  in `revision_edits_summary.md`.
+
 ## Shadow study end in the research exports (unreleased)
 
 - **`--shadow-study-end`** on `allpath-research regime-metrics`,
