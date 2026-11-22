@@ -143,9 +143,14 @@ def _targets(revisions, sources):
 
 def replay_rows(conn: sqlite3.Connection, cache: BarCache, *, asof: str,
                 sources: tuple[str, ...] | None = None,
-                start: str = "0000-00-00", end: str = "9999-99-99") -> list[dict[str, Any]]:
+                start: str = "0000-00-00", end: str = "9999-99-99",
+                accounts: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """`accounts` limits the replay to those accounts BEFORE any bar is
+    fetched, so the bar cache never names a ticker of another account."""
     rows: list[dict[str, Any]] = []
     for r, rid, change, variant, decision, spec in _targets(load_revisions(conn), sources):
+        if accounts is not None and r.account not in accounts:
+            continue
         decision_date = et_date(r.resolved_ts) or ""
         if not (start <= decision_date <= end) or decision_date > asof:
             continue

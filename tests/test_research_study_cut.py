@@ -1,6 +1,7 @@
 """`--shadow-study-end` (allpath_trade/research/study_cut.py): every
-`allpath-research` export drops shadow-account rows after the moment the
-shadow account left the study; paper rows are never dropped."""
+`allpath-research` export that includes the shadow account (`--include-shadow`;
+it is left out by default, see test_research_accounts.py) drops its rows after
+the moment it left the study; paper rows are never dropped."""
 
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ def test_regime_metrics_export_drops_shadow_rows_after_the_cut(tmp_path, capsys)
     db = _db(tmp_path)
     out = tmp_path / "cut"
     assert main(["regime-metrics", "--db", str(db), "--from", "2026-11-17",
-                 "--to", "2026-11-27", "--out", str(out)]) == 0
+                 "--to", "2026-11-27", "--out", str(out), "--include-shadow"]) == 0
     printed = capsys.readouterr().out
     assert "shadow study end 2026-11-20T21:27:59+00:00: dropped" in printed
     cards = {(r["account"], r["date_et"]) for r in _rows(out / "card_formats.csv")}
@@ -83,7 +84,8 @@ def test_regime_metrics_export_drops_shadow_rows_after_the_cut(tmp_path, capsys)
 
     everything = tmp_path / "all"
     assert main(["regime-metrics", "--db", str(db), "--from", "2026-11-17", "--to",
-                 "2026-11-27", "--out", str(everything), "--shadow-study-end", "none"]) == 0
+                 "2026-11-27", "--out", str(everything), "--accounts", "paper,shadow",
+                 "--shadow-study-end", "none"]) == 0
     assert "none (all shadow rows kept)" in capsys.readouterr().out
     assert len(_rows(everything / "card_formats.csv")) == 4
     full = _rows(everything / "regime_metrics_daily.csv")
@@ -95,5 +97,6 @@ def test_regime_metrics_export_drops_shadow_rows_after_the_cut(tmp_path, capsys)
 
 def test_rule_outcomes_export_takes_the_option(tmp_path, capsys):
     db = _db(tmp_path)
-    assert main(["rule-outcomes", "--db", str(db), "--out", str(tmp_path / "ro")]) == 0
+    assert main(["rule-outcomes", "--db", str(db), "--out", str(tmp_path / "ro"),
+                 "--include-shadow"]) == 0
     assert "shadow study end 2026-11-20T21:27:59+00:00" in capsys.readouterr().out

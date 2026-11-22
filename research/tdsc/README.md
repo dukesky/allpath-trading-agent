@@ -25,6 +25,22 @@ Then fetch each `part_*` with `ssh ... cat`, `cat part_* > db.gz`, compare the
 checksum, `gunzip`, and delete `/tmp/tdsc-*` on the Air. The tool can also run
 on the Air directly against the live DB (read-only is safe under WAL).
 
+## Accounts: paper only by default
+
+The study account is paper. The shadow account is personal investing and is
+not research data, so every command exports paper rows only: no shadow row in
+any CSV or summary, no `shadow_segment` column, no `shadow_syncs.csv`, and
+`replay-rules` never fetches bars for a ticker only shadow holds. Rows that
+belong to no account (`llm_daily.csv` purposes without an `:<account>` suffix,
+`llm_failures_daily.csv`) are system-wide and always kept.
+
+To export shadow as well, on purpose, pass `--include-shadow` (the same as
+`--accounts paper,shadow`). Shadow rows after `--shadow-study-end` (default
+`2026-11-20T21:27:59Z`, `none` to keep all) are then dropped, and
+`regime-metrics` also writes `shadow_syncs.csv` and the `shadow_segment`
+columns. Each run prints the accounts it covered and how many rows of other
+accounts it left out.
+
 ## R4: regime metrics (`regime-metrics`)
 
 ```bash
@@ -130,3 +146,31 @@ cached per ticker as CSV with the covered range; reruns with the same cache,
 `--asof` and DB give identical output. `--offline` forbids fetching. Pick an
 `--asof` that is a completed trading day (yfinance returned a NaN close for
 the fetch day once; non-finite bars are dropped and never cached).
+
+## Revision edits recount (`revision-edits`)
+
+```bash
+uv run allpath-research revision-edits --db <copy.db> \
+  --from 2026-08-28 --to 2026-10-02 --out ~/Projects/allpath-paper/data/tdsc/edits-<date>
+```
+
+For revisions proposed in the ET date range (`--sources all` by default, or a
+comma list such as `reflection`), `revision_edits.csv` has one row per
+(revision, rule, edit kind) and `revision_edits_summary.md` the totals by
+window × account × source × decision.
+
+- `edit_kind`: `condition`, `action`, `state`, `type`, `rearm` (the rule exists
+  before and after and that part differs; one rule can give several rows),
+  `rule_added`, `rule_removed`. `old` / `new` hold the changed text.
+- `threshold_move` (condition edits): `fires_more` / `fires_less` when the
+  condition keeps its shape and every moved number makes it true more / less
+  often; `mixed` (both ways, or an equality moved); `restructured` (shape
+  changed); `unparseable`; `none`. Same reading of a condition as the
+  auto-apply allow-list (`strategy/auto_gate.py`).
+- `direction`: an exit (sell) is `tightened` when it fires more often and
+  `loosened` when less; an entry (buy) the other way round.
+- `is_stop`: a stock sell that, before the edit, fires on a falling price or
+  P&L (`strategy/stops.py`). Stop-threshold recount = `edit_kind=condition`
+  and `is_stop=1`, by `direction`.
+- Counts are by proposal date and cover every status; filter on `applied`,
+  `status` or `resolver` for what took effect.

@@ -4,9 +4,11 @@ The shadow account was reconciled with the owner's real brokerage account on
 2026-11-20 and has been an advisory account since (holdings sync, option
 holdings, Chinese cards, pre-trade consults). Its rows after that moment are
 not part of the human-vs-agent study and are not comparable with the rows
-before it. Every `allpath-research` export therefore drops shadow rows after
-the cut by default (`--shadow-study-end`, default `DEFAULT_SHADOW_STUDY_END`;
-`--shadow-study-end none` keeps everything). Paper rows are never touched.
+before it. When shadow is exported at all (it is not by default: see
+`accounts.py`, `--include-shadow`), every `allpath-research` export drops
+shadow rows after the cut (`--shadow-study-end`, default
+`DEFAULT_SHADOW_STUDY_END`; `--shadow-study-end none` keeps everything).
+Paper rows are never touched.
 
 A row is placed by its timestamp column when it has one, else by its ET
 date; the cut's own ET day is kept in per-day tables (the cut fell after
@@ -16,6 +18,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
+from allpath_trade.research.accounts import row_account
 from allpath_trade.research.db import ET
 
 DEFAULT_SHADOW_STUDY_END = "2026-11-20T21:27:59Z"
@@ -47,10 +50,8 @@ def _moment(value: Any) -> datetime | None:
 
 def in_study(row: dict[str, Any], cut: datetime | None) -> bool:
     """False only for a shadow row dated after `cut`."""
-    account = row.get("account")
-    if account is None and str(row.get("purpose") or "").endswith(f":{CUT_ACCOUNT}"):
-        account = CUT_ACCOUNT   # llm_daily.csv: usage labelled "reflection:shadow"
-    if cut is None or account != CUT_ACCOUNT:
+    # llm_daily.csv has no account column: "reflection:shadow" names it.
+    if cut is None or row_account(row) != CUT_ACCOUNT:
         return True
     for key in _TS_KEYS:
         if row.get(key):
