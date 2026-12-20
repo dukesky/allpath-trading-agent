@@ -4,11 +4,11 @@
   <a class="v-brand" href="/">allpath <b>trade</b></a>
   {% if not setup_chrome %}
   <nav class="v-nav" aria-label="Main">
-    <a href="/" class="{{ 'on' if page in ('desk', 'dashboard', 'reviews', 'chat') }}">Desk{% if pending_count %}<span class="count" data-pending-count title="{{ pending_count }} need your action">{{ pending_count }}</span>{% else %}<span class="count" data-pending-count hidden></span>{% endif %}</a>
+    <a href="/" class="{{ 'on' if page in ('desk', 'dashboard', 'reviews') }}">Desk{% if pending_count %}<span class="count" data-pending-count title="{{ pending_count }} need your action">{{ pending_count }}</span>{% else %}<span class="count" data-pending-count hidden></span>{% endif %}</a>
     <a href="/timeline" class="{{ 'on' if page in ('timeline', 'day', 'reports') }}">Timeline</a>
     <a href="/strategies" class="{{ 'on' if page == 'strategies' }}">Strategies</a>
     {% if plan_nav %}<a href="/plan" class="{{ 'on' if page == 'plan' }}">Plan</a>{% endif %}
-    <a href="/memory" class="{{ 'on' if page in ('memory', 'agent') }}">Agent</a>
+    <a href="/chat" class="{{ 'on' if page in ('chat', 'memory', 'agent') }}">Agent</a>
     <a href="/settings" class="{{ 'on' if page == 'settings' }}">Settings</a>
   </nav>
   {% endif %}

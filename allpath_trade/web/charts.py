@@ -128,14 +128,24 @@ def equity_svg(points: list[tuple[datetime, Decimal]], width: int = _WIDTH,
         f'<text x="{coords[-1][0]:.1f}" y="12" text-anchor="end" '
         f'font-size="11" font-family="var(--mono)">{last_label}</text>'
     )
+    # An 11px mono glyph is about 6.7px wide. A hi/lo label that would run
+    # into the last/first label on the same line is dropped rather than drawn
+    # over it (a high point a few days before the end, say).
+    def _w(text: str) -> float:
+        return len(text) * 6.7
+
+    hi_label = money(Decimal(str(hi)))
+    lo_label = money(Decimal(str(lo)))
     if show_hi:
-        hi_label = money(Decimal(str(hi)))
         hx = _clamp_label_x(coords[hi_idx][0], width)
+        show_hi = hx + _w(hi_label) / 2 + 8 < coords[-1][0] - _w(last_label)
+    if show_lo:
+        lx = _clamp_label_x(coords[lo_idx][0], width)
+        show_lo = lx - _w(lo_label) / 2 - 8 > coords[0][0] + _w(first_label)
+    if show_hi:
         labels += (f'<text x="{hx:.1f}" y="12" text-anchor="middle" '
                    f'font-size="11" font-family="var(--mono)">{hi_label}</text>')
     if show_lo:
-        lo_label = money(Decimal(str(lo)))
-        lx = _clamp_label_x(coords[lo_idx][0], width)
         labels += (f'<text x="{lx:.1f}" y="{height - 6}" text-anchor="middle" '
                    f'font-size="11" font-family="var(--mono)">{lo_label}</text>')
 
