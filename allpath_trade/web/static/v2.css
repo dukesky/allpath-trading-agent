@@ -600,3 +600,48 @@ pre.raw-yaml { margin:0 14px 10px; padding:10px 12px; font-size:12px; max-height
 @media (max-width: 960px) {
   .chat-scroll { max-height:none; overflow:visible; }
 }
+
+/* ---- Dashboard (dashboard.html) --------------------------------------- */
+/* Figures in the V2 family with tabular numerals, not app.css's monospace. */
+main.page.cl td.num, main.page.cl th.num { font-family:inherit; }
+.dash-page .metric .value, .dash-page .bench-summary b, .dash-page .equity-head span { font-family:inherit !important; }
+.dash-page .equity-head span[style] { font-size:22px !important; font-weight:650 !important; letter-spacing:-.01em; }
+.dash-page .catchup-card { border-left:3px solid var(--v-agent); padding:10px 14px; margin:0 0 10px; font-size:13px; }
+.dash-page .catchup-card p { margin:2px 0; } .dash-page .catchup-card ul { margin:4px 0; padding-left:18px; }
+.dash-status { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; margin:0 0 8px; }
+.dash-status p { margin:0; }
+.dash-status p.warn { color:var(--v-you-ink); }
+.dash-page .setup-banner { border-radius:var(--v-r); margin:0 0 10px; }
+.dash-page .metrics { gap:1px; }
+.dash-page .metric .label { font-size:11.5px; letter-spacing:normal; }
+.dash-page .metric .value { font-size:18px; margin-top:0; }
+.dash-equity .tabs { margin:0 14px 8px; }
+.dash-equity .tab-link { padding:5px 12px; font-size:13px; }
+.dash-equity .bench-bar, .dash-equity .equity-head, .dash-equity > p, .dash-equity .bench-notes { padding:0 14px; }
+.dash-equity .bench-bar { margin:0 0 6px; font-size:12.5px; }
+.dash-equity .equity-head p { margin:4px 0; }
+.dash-equity .bench-summary { margin:6px 0; min-height:0; }
+.dash-equity .equity-card { border:0; background:none; box-shadow:none; padding:0 8px; margin:0; }
+.dash-equity .bench-readout { padding:0 14px; margin:2px 0; font-size:12px; }
+.dash-equity { padding-bottom:10px; }
+.dash-page section.v-panel > .table-scroll > table, .dash-page section.v-panel > table { margin:0; }
+.dash-page section.v-panel td:first-child, .dash-page section.v-panel th:first-child { padding-left:14px; }
+.dash-page section.v-panel td:last-child, .dash-page section.v-panel th:last-child { padding-right:14px; }
+.dash-page section.v-panel > p.muted, .dash-page section.v-panel > .table-scroll > p.muted,
+.dash-page section.v-panel > .table-scroll > .card { margin:0 14px 12px; }
+/* Strategy cards in the side column: compact rows. */
+.dash-strats { padding-bottom:6px; }
+.dash-strats .strategy-card { display:block; margin:0 8px 6px; padding:8px 10px; border-radius:var(--v-r);
+  background:var(--v-raised); border:1px solid var(--v-line-2); box-shadow:none; }
+.dash-strats .strategy-card:hover { border-color:var(--v-line); }
+.dash-strats .strategy-card-head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+.dash-strats .strategy-card-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; }
+.dash-strats .strategy-ticker { font-size:14px; font-weight:700; margin-right:6px; }
+.dash-strats .strategy-card-price span { font-family:inherit; font-size:13px; font-weight:600; white-space:nowrap; }
+.dash-strats .strategy-card-meta { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin-top:4px; font-size:12px; }
+.dash-strats .strategy-weight { font-family:inherit; font-size:12px; margin-left:auto; }
+.dash-strats .weight-bar { margin:5px 0 2px; height:3px; }
+.dash-strats .levels, .dash-strats .strategy-alerts { margin-top:4px; display:flex; flex-wrap:wrap; gap:4px; }
+.dash-strats .level-chip, .dash-strats .alert-chip { font-family:inherit; font-size:11.5px; }
+.dash-strats > p { margin:0 14px 8px; font-size:12.5px; }
+.dash-page .bench-readout, .dash-page .bench-chart text { font-family:inherit; }

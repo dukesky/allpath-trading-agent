@@ -1,7 +1,13 @@
-{% extends "base.html" %}
+{% extends "base_v2.html" %}
 {% block title %}Dashboard · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
 {% block content %}
-<h1>Dashboard {% include "_account_chip.html" %}</h1>
+<main class="page cl dash-page">
+<div class="page-head">
+  <h1>Dashboard</h1>{% include "_account_chip.html" %}
+  <span class="grow"></span>
+  <a class="v-btn small ghost" href="/">Back to the Desk</a>
+</div>
 {% include "_regime_banner.html" %}
 {% if catchup %}
 {# V2 Track A "since you last looked": shown after a gap of more than 36h,
@@ -12,7 +18,9 @@
   <p class="muted"><a href="/timeline">Open the timeline</a></p>
 </div>
 {% endif %}
+<div class="dash-status">
 <p class="{{ 'warn' if sentinel_status.warn else 'muted' }}">{{ sentinel_status.text }} <span class="chip market-pill {{ 'open' if market_open else 'closed' }}"><span class="dot">●</span> Market {{ 'open' if market_open else 'closed' }}</span></p>
+</div>
 
 {% if breaker_tripped %}
 {# Task 8: reuses the setup-wizard banner's own strip layout (.setup-banner)
@@ -36,14 +44,18 @@
 {% endif %}
 {% endif %}
 {% if account %}
-<div class="metrics">
-  <div class="card metric"><div class="label">{{ 'Practice equity' if practice_mode and current_account == 'paper' else 'Equity' }}</div><div class="value">{{ account.equity | money }}</div></div>
-  <div class="card metric"><div class="label">Cash</div><div class="value">{{ account.cash | money }}</div></div>
-  <div class="card metric"><div class="label">Buying power</div><div class="value">{{ account.buying_power | money }}</div></div>
+<div class="strip wide metrics">
+  <div class="metric"><div class="k label">{{ 'Practice equity' if practice_mode and current_account == 'paper' else 'Equity' }}</div><div class="v v-num value">{{ account.equity | money }}</div></div>
+  <div class="metric"><div class="k label">Cash</div><div class="v v-num value">{{ account.cash | money }}</div></div>
+  <div class="metric"><div class="k label">Buying power</div><div class="v v-num value">{{ account.buying_power | money }}</div></div>
+  {% if equity_change_str %}<div class="metric"><div class="k label">Over the range</div><div class="v v-num value {{ 'up' if equity_up else 'down' }}">{{ equity_change_pct_str }}</div></div>{% endif %}
 </div>
 {% endif %}
 
-<h2>Equity history</h2>
+<div class="page-grid">
+<div class="stack">
+<section class="v-panel dash-equity">
+<div class="v-h"><h2>Equity history</h2></div>
 <div class="tabs">
   {% for key, label in range_labels.items() %}
   <a href="/dashboard?range={{ key }}" class="tab-link{% if range == key %} on{% endif %}">{{ label }}</a>
@@ -80,14 +92,17 @@
 {% if equity_since %}<p class="muted" style="font-size:12.5px; margin-top:6px">{{ equity_since }}</p>{% endif %}
 <div class="bench-notes muted" id="bench-notes" hidden></div>
 <script src="/static/benchmarks.js?v={{ benchmarks_js_v }}" defer></script>
+</section>
 
-<h2>Positions</h2>
+<section class="v-panel">
+<div class="v-h"><h2>Positions</h2>{% if positions %}<span class="aside">{{ positions | length }}</span>{% endif %}<span class="grow"></span><span class="aside">Open a ticker on the Desk for its chart and rules</span></div>
+<div class="table-scroll">
 {% if positions %}
 <table>
   <tr><th>Ticker</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Value</th><th class="num">P/L</th>{% if current_account == 'shadow' %}<th>Price as of</th>{% endif %}</tr>
   {% for p in positions %}
   <tr>
-    <td>{{ p.ticker }}</td>
+    <td><a href="/#t={{ p.ticker }}">{{ p.ticker }}</a></td>
     <td class="num">{{ p.qty }}</td>
     <td class="num">{{ p.avg_entry_price | money }}</td>
     <td class="num">{{ p.market_value | money }}</td>
@@ -109,8 +124,11 @@
 </div>
 {% else %}<p class="muted">No open positions.</p>{% endif %}
 
+</div>
+</section>
+{% if option_rows %}<section class="v-panel"><div class="table-scroll">
 {% if option_rows %}
-<h2>Options held</h2>
+<div class="v-h"><h2>Options held</h2></div>
 <p class="muted" style="font-size:12.5px">Holdings only. Valued at the last price you supplied (or at cost); the app has no option quotes and never trades these.</p>
 <table>
   <tr><th>Contract</th><th class="num">Contracts</th><th class="num">Avg cost</th><th class="num">Mark</th><th class="num">Value</th><th class="num">P/L</th><th>Status</th></tr>
@@ -127,8 +145,31 @@
   {% endfor %}
 </table>
 {% endif %}
+</div></section>{% endif %}
 
-<h2>Strategies</h2>
+{# C3: on shadow, nothing in this table was ever submitted from here -- each
+   row is a ledger entry the user placed (or still has to place) in their own
+   brokerage, and the timestamp is when it was RECORDED, not when an order
+   went out. The per-row `status`/"fill pending" wording below is the shadow
+   ledger's own state machine and reads correctly for both accounts. #}
+<section class="v-panel">
+<div class="v-h"><h2>{{ 'Recent ledger entries' if current_account == 'shadow' else 'Recent trades' }}</h2></div>
+<div class="table-scroll">
+{% if trades %}
+<table>
+  <tr><th>{{ 'Recorded' if current_account == 'shadow' else 'Submitted' }}</th><th>Side</th><th>Ticker</th><th>Status</th><th>Reason</th></tr>
+  {% for t in trades %}
+  <tr><td class="muted">{{ t['ts'] | ago }}</td><td>{{ t['side'] }}</td><td>{{ t['ticker'] }}</td><td>{{ t['status'] }}{% if t['status'] == 'filled' %} &middot; filled{% if t['filled_at'] %} {{ t['filled_at'] | ago }}{% endif %} @ {{ t['filled_avg_price'] }}{% elif t['status'] == 'partially_filled' %} &middot; partially filled {{ t['filled_qty'] }} @ {{ t['filled_avg_price'] }} so far{% elif t['status'] == 'submitted' %}{% if t['ts'] | is_recent_submission %} &middot; fill pending{% else %} &middot; status unconfirmed{% endif %}{% endif %}</td><td class="muted">{{ t['reason'] }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No trades recorded yet.</p>{% endif %}
+</div>
+</section>
+</div>
+
+<aside class="side stack">
+<section class="v-panel dash-strats">
+<div class="v-h"><h2>Strategies</h2><span class="grow"></span><a class="aside" href="/strategies">All strategies</a></div>
 {% for s in strategy_cards %}
 <a class="card strategy-card" href="/strategies/{{ s.id }}">
   <div class="strategy-card-head">
@@ -179,18 +220,12 @@
 {% else %}<p class="muted">No strategies yet. Tell the agent which stock you are thinking about in <a href="/chat">Chat</a> — its plan lands under Action needed for your approval and starts as a draft until you activate it.</p>{% endfor %}
 {% for e in strategy_errors %}<p class="error">{{ e }}</p>{% endfor %}
 
-{# C3: on shadow, nothing in this table was ever submitted from here -- each
-   row is a ledger entry the user placed (or still has to place) in their own
-   brokerage, and the timestamp is when it was RECORDED, not when an order
-   went out. The per-row `status`/"fill pending" wording below is the shadow
-   ledger's own state machine and reads correctly for both accounts. #}
-<h2>{{ 'Recent ledger entries' if current_account == 'shadow' else 'Recent trades' }}</h2>
-{% if trades %}
-<table>
-  <tr><th>{{ 'Recorded' if current_account == 'shadow' else 'Submitted' }}</th><th>Side</th><th>Ticker</th><th>Status</th><th>Reason</th></tr>
-  {% for t in trades %}
-  <tr><td class="muted">{{ t['ts'] | ago }}</td><td>{{ t['side'] }}</td><td>{{ t['ticker'] }}</td><td>{{ t['status'] }}{% if t['status'] == 'filled' %} &middot; filled{% if t['filled_at'] %} {{ t['filled_at'] | ago }}{% endif %} @ {{ t['filled_avg_price'] }}{% elif t['status'] == 'partially_filled' %} &middot; partially filled {{ t['filled_qty'] }} @ {{ t['filled_avg_price'] }} so far{% elif t['status'] == 'submitted' %}{% if t['ts'] | is_recent_submission %} &middot; fill pending{% else %} &middot; status unconfirmed{% endif %}{% endif %}</td><td class="muted">{{ t['reason'] }}</td></tr>
-  {% endfor %}
-</table>
-{% else %}<p class="muted">No trades recorded yet.</p>{% endif %}
+</section>
+<div class="v-panel" data-side="pending">
+  <div class="v-h"><h2>Action needed</h2><span class="aside" data-side-count></span><span class="grow"></span><a class="aside" href="/reviews">Full page</a></div>
+  <ul class="side-list" data-side-list><li class="v-empty">Loading…</li></ul>
+</div>
+</aside>
+</div>
+</main>
 {% endblock %}
