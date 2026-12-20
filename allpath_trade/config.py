@@ -341,6 +341,11 @@ class Settings(BaseSettings):
     # Advisory only; it never blocks.
     impulse_guard: bool = False
     shadow_impulse_guard: bool | None = None
+    # DESK_CONTEXT: a Desk chat message carries the ticker/strategy selected
+    # on screen as one bracketed line for the model (chat_service
+    # .desk_context_note). PLAN_PROFILE or IMPULSE_GUARD also turn it on.
+    desk_context: bool = False
+    shadow_desk_context: bool | None = None
     # AllPath V2, track D. Same bare/shadow_
     # pattern, off by default, and off for paper while its study runs.
     # PLAN_PROFILE: the owner's long-term plan (allpath_trade/plan_profile.py)

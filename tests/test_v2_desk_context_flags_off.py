@@ -74,3 +74,20 @@ def test_shadow_flag_alone_does_not_share_on_paper(make_client):
     with make_client(llm, first_run=False, shadow_impulse_guard=True) as client:
         assert client.get("/api/v1/chat/history").json()["context_sharing"] is False
         assert client.app.state.chat_services["shadow"].context_sharing() is True
+
+
+def test_desk_context_flag_alone_shares_on_shadow_only(make_client):
+    llm = RecordingLLM()
+    with make_client(llm, first_run=False, shadow_desk_context=True) as client:
+        assert client.get("/api/v1/chat/history").json()["context_sharing"] is False
+        assert client.app.state.chat_services["shadow"].context_sharing() is True
+        r = client.get("/api/v1/chat/history?account=shadow")
+        assert r.json()["context_sharing"] is True
+
+
+def test_desk_context_flag_shares_the_context(make_client):
+    llm = RecordingLLM()
+    with make_client(llm, first_run=False, desk_context=True) as client:
+        client.post("/api/v1/chat", json={"text": "Hello there", "context": _CTX})
+        _wait_idle(client)
+        assert "[Desk context: the user has ticker NVDA" in llm.calls[-1][-1]["content"]

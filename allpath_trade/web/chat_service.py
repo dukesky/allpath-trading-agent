@@ -454,15 +454,15 @@ class ChatService:
 
     def context_sharing(self) -> bool:
         """Whether a Desk send's `context` (the selected ticker/strategy) is
-        passed to the model: only for an account with PLAN_PROFILE or
-        IMPULSE_GUARD on (the same accounts `owner_status.advisor_words`
-        treats as advisor accounts). Off, the context is ignored entirely."""
+        passed to the model: only for an account with DESK_CONTEXT,
+        PLAN_PROFILE or IMPULSE_GUARD on. Off, the context is ignored
+        entirely."""
         try:
             settings = self.holder.get().settings
         except Exception:  # noqa: BLE001 -- no components: nothing is shared
             return False
         return any(account_flag(settings, flag, self.account)
-                   for flag in ("plan_profile", "impulse_guard"))
+                   for flag in ("desk_context", "plan_profile", "impulse_guard"))
 
     def send(self, text: str, source: str = "web",
              images: list[ImageAttachment] | None = None,

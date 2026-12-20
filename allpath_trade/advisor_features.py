@@ -19,6 +19,9 @@ FEATURES: tuple[tuple[str, str, str], ...] = (
      "against it."),
     ("impulse_guard", "Second look",
      "Pause a trade you ask for in chat when it goes against your plan, until you confirm it."),
+    ("desk_context", "Share the open stock",
+     "When you message the advisor from the Desk, tell it which stock and strategy you have "
+     "open."),
     ("lessons", "Lessons",
      "Keep the lessons you accept and remind the advisor of them."),
     ("weekly_review", "Weekly review",
