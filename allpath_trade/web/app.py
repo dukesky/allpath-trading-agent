@@ -427,7 +427,7 @@ def create_app(settings: Settings, broker: Broker | None = None,
     templates.env.globals["htmx_js_v"] = static_content_hash(STATIC_DIR / "htmx.min.js")
     # V2 Track A screens.
     for name in ("v2.css", "v2.js", "day.js", "timeline.js", "desk.js", "workspace.js",
-                 "benchmarks.js", "desk_perf.js"):
+                 "benchmarks.js", "desk_perf.js", "pages.js"):
         stem, ext = name.rsplit(".", 1)
         templates.env.globals[f"{stem}_{ext}_v"] = static_content_hash(STATIC_DIR / name)
 

@@ -1,81 +1,104 @@
-{% extends "base.html" %}
-{% block title %}{{ doc.name }} · AllPath Trade{% endblock %}
+{% extends "base_v2.html" %}
+{% block title %}{{ doc.name }} · Raw file · AllPath Trade{% endblock %}
+{# The strategy's raw file (/strategies/{id}/classic): its YAML, the rule
+   table with Re-arm, and the version list. The everyday page for a
+   strategy is the workspace at /strategies/{id} (workspace.html), which
+   links here as "Raw file". #}
 {% block content %}
-<h1>{{ doc.name }} {% include "_account_chip.html" %}</h1>
-<p class="muted">{{ doc.id }} · v{{ doc.version }} · {{ doc.authorization.value }}</p>
-<div class="row" style="margin-top:6px;margin-bottom:16px">
-  <span class="chip">{{ doc.status.value }}</span>
-  {% if doc.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}
-  {% for chip in chips %}<span class="badge">{{ chip }}</span>{% endfor %}
-  {% if doc.status.value == 'draft' %}
-  <form method="post" action="/strategies/{{ doc.id }}/status" style="margin-left:auto"
-        onsubmit="return confirm('Activate: the sentinel will evaluate this strategy\'s rules on every sentinel pass during market hours. Hard rules can place orders automatically. Any pending revision proposal for this strategy will need re-proposing after this change. Continue?')">
-    <input type="hidden" name="to" value="active">
-    <button type="submit">Activate</button>
-  </form>
-  {% elif doc.status.value == 'active' %}
-  <form method="post" action="/strategies/{{ doc.id }}/status" style="margin-left:auto"
-        onsubmit="return confirm('Pause: the sentinel will stop evaluating this strategy\'s rules -- its stop-loss and other rules will not fire until it is resumed. Any pending revision proposal for this strategy will need re-proposing after this change. Continue?')">
-    <input type="hidden" name="to" value="paused">
-    <button type="submit">Pause</button>
-  </form>
-  {% elif doc.status.value == 'paused' %}
-  <form method="post" action="/strategies/{{ doc.id }}/status" style="margin-left:auto"
-        onsubmit="return confirm('Resume: the sentinel will evaluate this strategy\'s rules on every sentinel pass during market hours. Hard rules can place orders automatically. Any pending revision proposal for this strategy will need re-proposing after this change. Continue?')">
-    <input type="hidden" name="to" value="active">
-    <button type="submit">Resume</button>
-  </form>
-  {% endif %}
-</div>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% for pr in pending_revisions %}
-<p class="hint">Strategy draft {{ pr.id }} ({% if pr.source == 'chat' %}from chat{% else %}from the nightly review{% endif %}) is awaiting your approval — <a href="/reviews">Action needed</a></p>
-{% endfor %}
-
-<h2>Rules</h2>
-<div class="table-scroll">
-<table>
-  <tr><th>Rule</th><th>Type</th><th>Condition</th><th>Action</th><th>State</th><th></th></tr>
-  {% for r in doc.rules %}
-  <tr>
-    <td>{{ r.id }}</td><td>{{ r.type.value }}</td>
-    <td><code>{{ r.condition }}</code></td><td>{{ r.action }}</td>
-    <td>{{ r.state.value }}</td>
-    <td class="num">
-      {% if r.state.value != 'armed' %}
-      <form method="post" action="/strategies/{{ doc.id }}/rules/{{ r.id }}/rearm">
-        <button type="submit" title="Re-arming makes this rule eligible to fire and place an order again.">Re-arm</button>
-      </form>
-      {% endif %}
-    </td>
-  </tr>
+<main class="page cl" id="strategy-raw">
+  <div class="page-head">
+    <div>
+      <div class="mute" style="font-size:12.5px"><a href="/strategies">Strategies</a> · <a href="/strategies/{{ doc.id }}">{{ doc.name }}</a> · Raw file</div>
+      <h1>{{ doc.name }}</h1>
+    </div>
+    {% include "_account_chip.html" %}
+    <span class="grow"></span>
+    <a class="v-btn small" href="/strategies/{{ doc.id }}">Open the workspace</a>
+  </div>
+  <p class="muted" style="margin:-4px 0 8px">{{ doc.id }} · v{{ doc.version }} · {{ doc.authorization.value }}</p>
+  <div class="row raw-status">
+    <span class="chip">{{ doc.status.value }}</span>
+    {% if doc.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}
+    {% for chip in chips %}<span class="badge">{{ chip }}</span>{% endfor %}
+    {% if doc.status.value == 'draft' %}
+    <form method="post" action="/strategies/{{ doc.id }}/status" style="margin-left:auto"
+          onsubmit="return confirm('Activate: the sentinel will evaluate this strategy\'s rules on every sentinel pass during market hours. Hard rules can place orders automatically. Any pending revision proposal for this strategy will need re-proposing after this change. Continue?')">
+      <input type="hidden" name="to" value="active">
+      <button type="submit">Activate</button>
+    </form>
+    {% elif doc.status.value == 'active' %}
+    <form method="post" action="/strategies/{{ doc.id }}/status" style="margin-left:auto"
+          onsubmit="return confirm('Pause: the sentinel will stop evaluating this strategy\'s rules -- its stop-loss and other rules will not fire until it is resumed. Any pending revision proposal for this strategy will need re-proposing after this change. Continue?')">
+      <input type="hidden" name="to" value="paused">
+      <button type="submit">Pause</button>
+    </form>
+    {% elif doc.status.value == 'paused' %}
+    <form method="post" action="/strategies/{{ doc.id }}/status" style="margin-left:auto"
+          onsubmit="return confirm('Resume: the sentinel will evaluate this strategy\'s rules on every sentinel pass during market hours. Hard rules can place orders automatically. Any pending revision proposal for this strategy will need re-proposing after this change. Continue?')">
+      <input type="hidden" name="to" value="active">
+      <button type="submit">Resume</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if error %}<p class="v-flash err" role="alert">{{ error }}</p>{% endif %}
+  {% for pr in pending_revisions %}
+  <p class="hint">Strategy draft {{ pr.id }} ({% if pr.source == 'chat' %}from chat{% else %}from the nightly review{% endif %}) is awaiting your approval — <a href="/reviews">Action needed</a></p>
   {% endfor %}
-</table>
-</div>
-<p class="hint">Re-arming a triggered rule makes it eligible to fire and place an order again — it is not a neutral reset.</p>
 
-<h2>Notifications</h2>
-<div class="card">
-  <p class="muted">Notifications (email and push) for this strategy's rule triggers, orders, and queued reviews are currently {{ 'on' if doc.notify_email else 'off' }}. This does not change whether rules fire, execute, or queue for review — only whether you get notified about it.</p>
-  {% if doc.authorization.value == 'notify' and not doc.notify_email %}
-  <p class="hint">This strategy is notify-only: with notifications off, a trigger will only be visible on this page and the dashboard.</p>
-  {% endif %}
-  <form method="post" action="/strategies/{{ doc.id }}/notify-email">
-    <button type="submit">{{ 'Turn off' if doc.notify_email else 'Turn on' }} notifications (email and push)</button>
-  </form>
-</div>
-
-<h2>Definition</h2>
-<pre>{{ yaml_text }}</pre>
-<p class="hint">To change this strategy, ask the agent in <a href="/chat">Chat</a> to draft a revision — it lands under <a href="/reviews">Action needed</a> for your approval.</p>
-
-<h2>Version history</h2>
-<table>
-  <tr><th>Version</th><th>When</th><th>Reason</th></tr>
-  {% for v in versions %}
-  <tr><td>v{{ v['version'] }}</td><td class="muted">{{ v['ts'] | ago }}</td><td class="muted">{{ v['reason'] }}</td></tr>
-  {% else %}
-  <tr><td colspan="3" class="muted">No revisions recorded yet.</td></tr>
-  {% endfor %}
-</table>
+  <div class="ws-grid">
+    <div class="stack">
+      <div class="v-panel">
+        <div class="v-h"><h2>Rules</h2><span class="aside">{{ doc.rules | length }}</span></div>
+        <div class="table-scroll">
+        <table class="v-table">
+          <tr><th>Rule</th><th>Type</th><th>Condition</th><th>Action</th><th>State</th><th></th></tr>
+          {% for r in doc.rules %}
+          <tr>
+            <td>{{ r.id }}</td><td>{{ r.type.value }}</td>
+            <td><code class="v-code">{{ r.condition }}</code></td><td>{{ r.action }}</td>
+            <td>{{ r.state.value }}</td>
+            <td class="num">
+              {% if r.state.value != 'armed' %}
+              <form method="post" action="/strategies/{{ doc.id }}/rules/{{ r.id }}/rearm">
+                <button type="submit" title="Re-arming makes this rule eligible to fire and place an order again.">Re-arm</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+        </div>
+        <p class="hint" style="padding:0 14px 4px">Re-arming a triggered rule makes it eligible to fire and place an order again — it is not a neutral reset.</p>
+      </div>
+      <div class="v-panel">
+        <div class="v-h"><h2>Definition</h2><span class="grow"></span><span class="aside">{{ doc.id }}.yaml</span></div>
+        <pre class="raw-yaml">{{ yaml_text }}</pre>
+        <p class="hint" style="padding:0 14px 4px">To change this strategy, ask the agent in <a href="/chat">Chat</a> to draft a revision — it lands under <a href="/reviews">Action needed</a> for your approval.</p>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="v-panel" style="padding:12px 14px">
+        <h2 class="sec-h" style="margin:0 0 6px">Notifications</h2>
+        <p class="muted" style="margin:0 0 8px">Notifications (email and push) for this strategy's rule triggers, orders, and queued reviews are currently {{ 'on' if doc.notify_email else 'off' }}. This does not change whether rules fire, execute, or queue for review — only whether you get notified about it.</p>
+        {% if doc.authorization.value == 'notify' and not doc.notify_email %}
+        <p class="hint">This strategy is notify-only: with notifications off, a trigger will only be visible on this page and the dashboard.</p>
+        {% endif %}
+        <form method="post" action="/strategies/{{ doc.id }}/notify-email">
+          <button type="submit">{{ 'Turn off' if doc.notify_email else 'Turn on' }} notifications (email and push)</button>
+        </form>
+      </div>
+      <div class="v-panel">
+        <div class="v-h"><h2>Version history</h2></div>
+        <table class="v-table">
+          <tr><th>Version</th><th>When</th><th>Reason</th></tr>
+          {% for v in versions %}
+          <tr><td>v{{ v['version'] }}</td><td class="muted">{{ v['ts'] | ago }}</td><td class="muted">{{ v['reason'] }}</td></tr>
+          {% else %}
+          <tr><td colspan="3" class="muted">No revisions recorded yet.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
 {% endblock %}

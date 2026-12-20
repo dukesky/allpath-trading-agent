@@ -117,24 +117,77 @@ def _not_found(request: Request, b, message: str) -> HTMLResponse:
     # there's still somewhere to go) at a genuine 404 status, not a redirect
     # -- unlike the POST-only rearm cases below, a GET to a missing resource
     # should still answer 404, just from inside the app's own template.
+    return templates.TemplateResponse(request, "strategies.html", {
+        **_list_context(request, b), "error": message, **nav_context(request)},
+        status_code=404)
+
+
+_STATUS_ORDER = {"active": 0, "paused": 1, "draft": 2, "archived": 3}
+
+
+def _last_fires(b) -> dict[str, dict]:
+    """The latest rule fire per strategy for this account, in one query.
+    Display only (the V2 list's "Last fire" column)."""
+    try:
+        rows = b.conn.execute(
+            "SELECT strategy_id, rule_id, ts FROM rule_fires WHERE id IN ("
+            " SELECT MAX(id) FROM rule_fires WHERE account = ? GROUP BY strategy_id)",
+            (b.account,))
+        return {r["strategy_id"]: {"rule_id": r["rule_id"], "ts": r["ts"]} for r in rows}
+    except Exception:  # noqa: BLE001 -- a missing column/table only hides the column
+        return {}
+
+
+def _nearest_level(doc: StrategyDoc, price) -> dict | None:
+    """The rule price level closest to the current price, with its signed
+    distance in percent (level vs price). The same levels the chart draws
+    (api/strategies.price_levels). None without a price or a level."""
+    from allpath_trade.web.api.strategies import price_levels
+
+    if price is None:
+        return None
+    try:
+        p = float(price)
+    except (TypeError, ValueError):
+        return None
+    if p <= 0:
+        return None
+    best = None
+    for level in price_levels(doc):
+        dist = (level["price"] - p) / p * 100
+        if best is None or abs(dist) < abs(best["dist_pct"]):
+            best = {**level, "dist_pct": dist}
+    return best
+
+
+def _list_context(request: Request, b) -> dict:
+    """Everything strategies.html needs. Display only: reads the strategy
+    files, the queue, the rule-fire log and the cached quotes."""
     errors: list[str] = []
     docs = b.strategies.load_all(status=None, errors=errors)
-    return templates.TemplateResponse(request, "strategies.html", {
+    docs = sorted(docs, key=lambda d: (_STATUS_ORDER.get(d.status.value, 9), d.id))
+    cards = _cards_by_id(components(request).data, docs)
+    pending_count: dict[str, int] = {}
+    for row in b.queue.list("pending"):
+        pending_count[row["strategy_id"]] = pending_count.get(row["strategy_id"], 0) + 1
+    by_status: dict[str, int] = {}
+    for d in docs:
+        by_status[d.status.value] = by_status.get(d.status.value, 0) + 1
+    return {
         "page": "strategies", "docs": docs, "errors": errors,
-        "chips": _chips_by_id(b, docs),
-        "cards": _cards_by_id(components(request).data, docs),
-        "error": message, **nav_context(request)}, status_code=404)
+        "chips": _chips_by_id(b, docs), "cards": cards,
+        "nearest": {d.id: _nearest_level(d, cards[d.id]["price"]) for d in docs},
+        "last_fire": _last_fires(b),
+        "pending_by_id": pending_count,
+        "by_status": by_status,
+    }
 
 
 @router.get("/strategies", response_class=HTMLResponse)
 def index(request: Request) -> HTMLResponse:
     b = bundle(request)
-    errors: list[str] = []
-    docs = b.strategies.load_all(status=None, errors=errors)
     return templates.TemplateResponse(request, "strategies.html", {
-        "page": "strategies", "docs": docs, "errors": errors,
-        "chips": _chips_by_id(b, docs),
-        "cards": _cards_by_id(components(request).data, docs),
+        **_list_context(request, b),
         "error": request.query_params.get("error"), **nav_context(request)})
 
 

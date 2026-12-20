@@ -468,3 +468,104 @@ body.v2 .v-table th { text-transform:none; letter-spacing:normal; }
 .perf-chart .s0 { stroke:var(--v-ink); } .perf-chart .s1 { stroke:var(--v-b1); } .perf-chart .s2 { stroke:var(--v-b2); }
 .perf-readout { font-size:11.5px; margin:2px 12px 0; min-height:2.6em; font-variant-numeric:tabular-nums; }
 .perf-more { font-size:12px; margin:0 12px 8px; }
+
+/* ==== Classic pages in the V2 frame ====================================
+   The pages that moved from base.html to base_v2.html (Strategies, Agent
+   chat, Dashboard, Action needed, Reports, Memory, Help, Settings, Setup)
+   still use app.css components (.card, .chip, .badge, tables, buttons,
+   inputs). app.css colours them from its own tokens; on a V2 page those
+   tokens now point at the V2 palette, so the old pieces sit in the same
+   light and dark theme as the Desk without being rewritten. */
+:root { --v-focus-soft: rgba(111,168,255,.14); }
+@media (prefers-color-scheme: light) { :root { --v-focus-soft: rgba(39,99,214,.08); } }
+body.v2 {
+  --bg: var(--v-bg); --surface: var(--v-panel); --surface-2: var(--v-raised);
+  --line: var(--v-line); --line-soft: var(--v-line-2); --text: var(--v-ink);
+  --muted: var(--v-mute); --muted-2: var(--v-mute);
+  --accent: var(--v-focus); --accent-soft: var(--v-focus-soft);
+  --up: var(--v-up); --up-soft: var(--v-up-soft); --down: var(--v-down); --down-soft: var(--v-down-soft);
+  --warn-ink: var(--v-you-ink); --warn-soft: var(--v-you-soft);
+  --radius: var(--v-r-lg); --radius-sm: var(--v-r); --shadow: none;
+}
+/* `main.page.cl`: a classic page's body. Same width and inset as the other
+   V2 pages; sentence-case headings, links that read as links. */
+body.v2 main.page.cl { max-width:1240px; }
+main.page.cl > h2, main.page.cl .sec-h { font-size:13.5px; font-weight:650; margin:18px 0 8px; color:var(--v-ink); }
+main.page.cl .hint, main.page.cl p.muted { font-size:12.5px; }
+main.page.cl .hint { margin:4px 0 10px; color:var(--v-mute); }
+main.page.cl p a:not(.v-btn), main.page.cl td a,
+main.page.cl .hint a, main.page.cl .error a, main.page.cl .flash-ok a { color:var(--v-focus); }
+main.page.cl .card { border-radius:var(--v-r-lg); }
+main.page.cl table { font-size:13px; }
+main.page.cl th { font-size:11.5px; text-transform:none; letter-spacing:normal; }
+main.page.cl td, main.page.cl th { padding:7px 8px; }
+main.page.cl pre { background:var(--v-sunk); border:1px solid var(--v-line-2); border-radius:var(--v-r); }
+main.page.cl .legend { max-width:110ch; }
+.page-head .chip.account-chip { margin-left:0; }
+.you-ink { color:var(--v-you-ink) !important; font-weight:650; }
+/* A summary strip on a page: as many equal cells as fit. */
+.strip.wide { grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); margin-bottom:12px; }
+.strip.wide .v { font-size:18px; }
+/* Main column + side column (the Agent chat, Dashboard, Action needed). */
+.page-grid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(280px, 340px); gap:12px; align-items:start; }
+.page-grid > * { min-width:0; }
+.page-grid > .side { position:sticky; top:60px; }
+@media (max-width: 960px) {
+  .page-grid { grid-template-columns:minmax(0, 1fr); }
+  .page-grid > .side { position:static; }
+}
+/* Side lists (static/pages.js): Action needed and holdings. */
+.side-list { list-style:none; margin:0; padding:0 6px 8px; }
+.side-list .v-empty { padding:6px 8px 10px; }
+.side-item { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:0 10px; padding:6px 8px;
+  border-radius:var(--v-r); text-decoration:none; border:1px solid transparent; }
+.side-item:hover { background:var(--v-raised); border-color:var(--v-line); }
+.side-item .t { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.side-item .p { text-align:right; font-weight:600; font-size:13px; }
+.side-item .s { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; grid-column:1; }
+.side-item .d { text-align:right; font-size:12px; }
+.side-item.you { border-left:3px solid var(--v-you); }
+.side-item.you .s { grid-column:1 / -1; }
+
+/* ---- Strategies list (strategies.html) -------------------------------- */
+.slist-panel { overflow:hidden; }
+.slist-head, .srow { display:grid; gap:10px;
+  grid-template-columns:minmax(220px, 2.4fr) minmax(120px, 1fr) minmax(100px, .9fr) minmax(120px, 1fr) minmax(130px, 1.1fr) minmax(90px, .8fr) 64px; }
+.slist-head { padding:9px 14px 7px; color:var(--v-mute); font-size:12px; border-bottom:1px solid var(--v-line); }
+.slist-head .r, .srow .r { text-align:right; }
+.slist { list-style:none; margin:0; padding:0; }
+.srow { padding:10px 14px; border-bottom:1px solid var(--v-line-2); align-items:start; font-size:13px; }
+.srow:last-child { border-bottom:0; }
+.srow:hover { background:var(--v-raised); }
+.srow.s-paused, .srow.s-draft, .srow.s-archived { background:linear-gradient(90deg, var(--v-sunk), transparent 40%); }
+.srow .k { display:none; }
+.srow .strategy-ticker { font-weight:700; font-size:15px; letter-spacing:.01em; margin-right:8px; text-decoration:none; }
+.srow .sname { color:var(--v-ink-2); text-decoration:none; }
+.srow .strategy-ticker:hover, .srow .sname:hover { text-decoration:underline; }
+.srow .strategy-card-meta { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+.srow .strategy-card-meta .chip, .srow .strategy-card-meta .badge, .srow .strategy-card-meta .bias-chip { margin:0; font-size:11.5px; }
+.srow .strategy-thesis { margin:5px 0 0; font-size:12.5px; line-height:1.45; max-width:60ch; }
+.srow p.hint { margin:4px 0 0; font-size:12px; color:var(--v-you-ink); }
+.srow .c-weight .weightbar { display:block; margin-top:6px; max-width:140px; }
+.srow .pl { font-size:12px; }
+.lvl { display:inline-block; font-size:12px; padding:0 6px; border-radius:4px; border:1px dashed var(--v-line); margin-right:4px; }
+.lvl-stop, .lvl-exit { border-color:var(--v-down); color:var(--v-down); }
+.lvl-target { border-color:var(--v-up); color:var(--v-up); }
+.lvl-add, .lvl-entry { border-color:var(--v-you); color:var(--v-you-ink); }
+@media (max-width: 1100px) {
+  .slist-head { display:none; }
+  .srow { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px 14px; }
+  .srow .c-name { grid-column:1 / -1; }
+  .srow .k { display:block; color:var(--v-mute); font-size:11px; }
+  .srow .r { text-align:left; }
+}
+/* The raw-file page (strategy_detail.html). */
+.raw-status { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0 0 12px; }
+.raw-status form { margin:0; }
+pre.raw-yaml { margin:0 14px 10px; padding:10px 12px; font-size:12px; max-height:60vh; overflow:auto; }
+.strip.wide > div > div { padding:0; background:none; }
+@media (max-width: 860px) {
+  .strip.wide { grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); }
+  .strip.wide .v { font-size:16px; }
+  .srow { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); }
+}
