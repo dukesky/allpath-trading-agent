@@ -385,9 +385,16 @@ def test_new_words_are_on_the_word_list(demo_client):
         assert word in body
 
 
-def test_the_desk_links_to_the_performance_page():
-    from pathlib import Path
+def test_the_desk_shows_performance_with_index_lines(demo_client):
+    body = demo_client.get("/", follow_redirects=True).text
+    assert 'id="perf"' in body and "/static/desk_perf.js?v=" in body
+    assert 'data-symbol="SPY" aria-pressed="true"' in body
+    assert 'data-symbol="QQQ" aria-pressed="true"' in body
+    assert 'href="/dashboard?range=ytd"' in body
+    js = demo_client.get("/static/desk_perf.js")
+    assert js.status_code == 200 and "/portfolio/benchmarks" in js.text
 
-    html = Path("allpath_trade/web/templates/desk.html").read_text()
-    assert 'href="/dashboard?range=ytd"' in html
-    assert "Performance:" in html
+
+def test_the_account_line_comes_back_with_no_comparison(demo_client):
+    d = demo_client.get("/api/v1/portfolio/benchmarks?range=1m&symbols=").json()
+    assert d["benchmarks"] == [] and len(d["account_line"]["points"]) >= 2

@@ -1,6 +1,6 @@
 {% extends "base_v2.html" %}
 {% block title %}Desk · AllPath Trade{% endblock %}
-{% block head %}<script src="/static/desk.js?v={{ desk_js_v }}" defer></script>{% endblock %}
+{% block head %}<script src="/static/desk.js?v={{ desk_js_v }}" defer></script><script src="/static/desk_perf.js?v={{ desk_perf_js_v }}" defer></script>{% endblock %}
 {% block content %}
 <main class="desk{{ ' has-banner' if demo_mode or setup_banner }}" id="desk" data-tab="chart">
   <section class="col-left">
@@ -11,7 +11,26 @@
         <div><div class="k">Cash</div><div class="v v-num" id="s-cash">—</div></div>
         <div style="grid-column:1/-1"><div class="k">Buying power</div><div class="v v-num" id="s-bp" style="font-size:14px">—</div></div>
       </div>
-      <p style="font-size:12px;margin:4px 4px 0"><a href="/dashboard?range=ytd" id="s-performance">Performance: equity history, and how it compares with the S&amp;P 500 and Nasdaq 100</a></p>
+      {# Equity over time next to the S&P 500 and Nasdaq 100 (static/desk_perf.js,
+         GET /api/v1/portfolio/benchmarks). Display only. #}
+      <details class="v-panel perf" id="perf" open>
+        <summary class="v-h"><h2>Performance</h2><span class="grow"></span>
+          <span class="v-seg" role="group" aria-label="Performance range">
+            <button type="button" data-range="1w">1W</button>
+            <button type="button" data-range="1m">1M</button>
+            <button type="button" data-range="ytd" class="on">YTD</button>
+            <button type="button" data-range="1y">1Y</button>
+          </span>
+        </summary>
+        <div class="perf-chips" role="group" aria-label="Compare with">
+          <button type="button" class="perf-chip" data-symbol="SPY" aria-pressed="true">S&amp;P 500</button>
+          <button type="button" class="perf-chip" data-symbol="QQQ" aria-pressed="true">Nasdaq 100</button>
+        </div>
+        <div class="perf-summary" id="perf-summary" aria-live="polite"></div>
+        <div class="perf-chart" id="perf-chart"><p class="v-empty">Loading…</p></div>
+        <p class="perf-readout mute" id="perf-readout"></p>
+        <p class="perf-more"><a href="/dashboard?range=ytd" id="perf-more">Dollar chart, other tickers and notes</a></p>
+      </details>
       <p class="mute" id="s-sentinel" style="font-size:12px;margin:2px 4px 0" title="{{ term_tip('sentinel') }}"></p>
       <div class="v-panel book" style="margin-top:10px">
         <div class="v-h"><h2>Holdings and strategies</h2><span class="grow"></span><a class="aside" href="/strategies">All strategies</a></div>
