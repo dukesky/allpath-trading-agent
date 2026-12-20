@@ -1,6 +1,10 @@
-{% extends "base.html" %}
+{% extends "base_v2.html" %}
+{% set live = False %}
+
 {% block title %}Setup · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/htmx.min.js?v={{ htmx_js_v }}" defer></script>{% endblock %}
 {% block content %}
+<main class="page cl setup-page">
 {# The first-run wizard (setup-wizard T3, reshaped by V2 track C). One page,
    three steps, `?step=N`. A step change is a plain GET; the only script is
    the one at the bottom that shows the fields for the option picked.
@@ -253,4 +257,5 @@
   });
 })();
 </script>
+</main>
 {% endblock %}

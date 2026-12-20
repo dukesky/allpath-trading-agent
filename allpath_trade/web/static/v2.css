@@ -670,3 +670,12 @@ main.page.cl .tab-link { padding:6px 12px; font-size:13px; }
 .help-page .card { padding:0; overflow-x:auto; }
 .help-page .glossary td { font-size:13px; vertical-align:top; }
 @media (max-width: 860px) { .mem-grid { grid-template-columns:minmax(0, 1fr); } }
+
+/* ---- Settings and Setup (V2 frame and type only) ---------------------- */
+body.v2 main.page.settings-page, body.v2 main.page.setup-page { max-width:980px; }
+.settings-page h1, .setup-page h1 { font-size:22px; font-weight:650; letter-spacing:-.02em; margin:0 0 12px; }
+.settings-page > h2, .settings-page h2 { font-size:13.5px; font-weight:650; }
+.settings-page .card, .setup-page .card { border-radius:var(--v-r-lg); }
+.settings-page label, .setup-page label { font-size:13px; }
+.settings-page input, .settings-page select, .settings-page textarea,
+.setup-page input, .setup-page select, .setup-page textarea { font:inherit; font-size:13.5px; }
