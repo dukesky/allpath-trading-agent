@@ -569,3 +569,34 @@ pre.raw-yaml { margin:0 14px 10px; padding:10px 12px; font-size:12px; max-height
   .strip.wide .v { font-size:16px; }
   .srow { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); }
 }
+
+/* ---- Agent chat, full page (chat.html) -------------------------------- */
+.chat-main { display:flex; flex-direction:column; min-height:0; }
+.chat-scroll { max-height:calc(100vh - 340px); max-height:calc(100dvh - 340px); min-height:260px;
+  overflow:auto; padding:12px 16px 6px; }
+.chat-below { border-top:1px solid var(--v-line); padding:8px 14px 10px; }
+.chat-below > .card { margin:4px 0 10px !important; padding:10px 12px; }
+.chat-below .onboarding-card p { margin:2px 0; }
+.chat-below .onboarding-card .examples { flex-direction:row; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.chat-below .onboarding-card .example { font:inherit; font-size:12.5px; background:var(--v-agent-soft); color:var(--v-agent);
+  border:1px solid transparent; border-radius:14px; padding:3px 10px; cursor:pointer; text-align:left; }
+.chat-page #chat-form { margin-top:4px !important; gap:6px; align-items:stretch; flex-wrap:nowrap; }
+.chat-page #chat-input { flex:1; min-width:0; background:var(--v-sunk); border:1px solid var(--v-line);
+  border-radius:var(--v-r); padding:9px 11px; font:inherit; color:var(--v-ink); }
+.chat-page #chat-send { background:var(--v-raised); border:1px solid var(--v-line); color:var(--v-ink); font-weight:600; }
+.chat-page .hint { margin:6px 0 0; font-size:12px; }
+.chat-page .thumbs { margin:4px 0 8px; }
+/* The transcript in the Desk's two voices: you on the right, the agent
+   with the violet rule. */
+.chat-page .msg { margin-bottom:12px; font-size:14px; }
+.chat-page .msg.user span { background:var(--v-raised); border:1px solid var(--v-line);
+  border-radius:var(--v-r-lg) var(--v-r-lg) 3px var(--v-r-lg); padding:7px 11px; max-width:86%; }
+.chat-page .msg.assistant { border-left:2px solid var(--v-agent); padding-left:12px; max-width:none; }
+.chat-page .msg.assistant.failed { border-left-color:var(--v-down); color:var(--v-ink-2); }
+.chat-page #messages > .card { border-left:3px solid var(--v-you); }
+.side-note { font-size:12px; padding:0 14px 10px; margin:0; }
+.side-links { display:flex; flex-wrap:wrap; gap:4px 14px; padding:10px 14px; font-size:13px; }
+.side-links a { color:var(--v-focus); }
+@media (max-width: 960px) {
+  .chat-scroll { max-height:none; overflow:visible; }
+}

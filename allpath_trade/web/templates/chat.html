@@ -1,10 +1,26 @@
-{% extends "base.html" %}
-{% block title %}Chat · AllPath Trade{% endblock %}
+{% extends "base_v2.html" %}
+{% block title %}Agent · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/htmx.min.js?v={{ htmx_js_v }}" defer></script><script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
 {% block content %}
-{# Chat has no <h1> of its own -- this is its "next to the page heading"
-   equivalent (spec §⑥). #}
-<p class="row" style="margin:0 0 10px">{% include "_account_chip.html" %}</p>
+{# The full-page chat (/chat). The same conversation as the Desk's Agent
+   panel, with a side column of what it can act on: what is waiting under
+   Action needed, and the account's holdings (static/pages.js). Every chat
+   feature below (uploads, paste and drop, history, tool activity, the
+   pending-item pointers) is unchanged. #}
+<main class="page cl chat-page">
+<div class="page-head">
+  <h1>Agent</h1>{% include "_account_chip.html" %}
+  <span class="mute" style="font-size:12.5px">your advisor</span>
+  <span class="grow"></span>
+  <a class="v-btn small ghost" href="/memory">What it remembers</a>
+  <a class="v-btn small ghost" href="/">Back to the Desk</a>
+</div>
+<div class="page-grid">
+<section class="v-panel chat-main">
+<div class="chat-scroll" id="chat-scroll">
 {% include "_chat_messages.html" %}
+</div>
+<div class="chat-below">
 {% if demo_prompts and current_account != 'shadow' %}
 {# Keyless `allpath-trade demo` only (allpath_trade/demo_chat.py): the
    questions the scripted stand-in can answer. Never set under `serve`. #}
@@ -517,4 +533,32 @@ approval under <a href="/reviews">Action needed</a>.</p>
   })();
 </script>
 {% endif %}
+</div>
+</section>
+<aside class="side stack" aria-label="What the agent can act on">
+  <div class="v-panel" data-side="pending">
+    <div class="v-h"><h2>Action needed</h2><span class="aside" data-side-count></span><span class="grow"></span><a class="aside" href="/reviews">Full page</a></div>
+    <ul class="side-list" data-side-list><li class="v-empty">Loading…</li></ul>
+  </div>
+  <div class="v-panel" data-side="holdings">
+    <div class="v-h"><h2>Holdings</h2><span class="aside" data-side-count></span><span class="grow"></span><a class="aside" href="/dashboard">Portfolio</a></div>
+    <ul class="side-list" data-side-list><li class="v-empty">Loading…</li></ul>
+    <p class="mute side-note">Open a holding to see its chart and rules on the Desk, with this chat beside it.</p>
+  </div>
+  <div class="v-panel side-links">
+    <a href="/strategies">Strategies</a><a href="/timeline">Timeline</a><a href="/reports">Nightly reports</a><a href="/memory">Memory</a>
+  </div>
+</aside>
+</div>
+</main>
+<script>
+  // Display only: keep the newest message in view inside the scrolling
+  // transcript, on load, when a message is sent, and when the reply lands.
+  (function () {
+    function bottom() { var b = document.getElementById("chat-scroll"); if (b) b.scrollTop = b.scrollHeight; }
+    document.addEventListener("DOMContentLoaded", bottom);
+    document.addEventListener("htmx:beforeRequest", function () { setTimeout(bottom, 0); });
+    document.addEventListener("htmx:afterSwap", bottom);
+  })();
+</script>
 {% endblock %}
