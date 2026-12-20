@@ -47,7 +47,10 @@ def _main_content(body: str) -> str:
     # scoping the "no edit controls" checks to `<main>` keeps proving what
     # they're actually meant to (the memory PAGE's own content has no
     # write path), without a false failure over unrelated nav chrome.
-    return body.split("<main>", 1)[1].split("</main>", 1)[0]
+    # V2 frame: the page's own <main> carries classes (`<main class="page cl ...">`).
+    import re
+
+    return re.split(r"<main[^>]*>", body, maxsplit=1)[1].split("</main>", 1)[0]
 
 
 def test_page_has_no_edit_controls(client):
