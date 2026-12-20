@@ -89,14 +89,14 @@
       </div>
       <div class="v-panel">
         <div class="v-h"><h2>Version history</h2></div>
-        <table class="v-table">
+        <div class="table-scroll"><table class="v-table">
           <tr><th>Version</th><th>When</th><th>Reason</th></tr>
           {% for v in versions %}
           <tr><td>v{{ v['version'] }}</td><td class="muted">{{ v['ts'] | ago }}</td><td class="muted">{{ v['reason'] }}</td></tr>
           {% else %}
           <tr><td colspan="3" class="muted">No revisions recorded yet.</td></tr>
           {% endfor %}
-        </table>
+        </table></div>
       </div>
     </div>
   </div>

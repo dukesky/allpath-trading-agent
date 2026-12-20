@@ -127,7 +127,8 @@
     });
   }
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible" && !source) connect();
+    if (document.visibilityState === "visible" && !source &&
+        document.body.getAttribute("data-live") !== "off") connect();
   });
 
   /* nav pending badge follows the stream on every V2 page */

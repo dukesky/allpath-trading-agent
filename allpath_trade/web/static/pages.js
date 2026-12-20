@@ -57,7 +57,7 @@
     if (d && d.broker_error) list.appendChild(h("li", { class: "mute", style: "padding:4px 10px;font-size:12px", text: d.broker_error }));
     if (!rows.length) { list.appendChild(h("li", { class: "v-empty", text: "No open positions." })); return; }
     rows.forEach(function (p) {
-      var hash = "#t=" + encodeURIComponent(p.ticker) + (p.strategy ? "&s=" + encodeURIComponent(p.strategy) : "");
+      var hash = "#t=" + encodeURIComponent(p.ticker) + (p.strategy && p.strategy.id ? "&s=" + encodeURIComponent(p.strategy.id) : "");
       list.appendChild(h("li", null, h("a", { href: "/" + hash, class: "side-item", title: "Open " + p.ticker + " on the Desk" },
         h("span", { class: "t", text: p.ticker }),
         h("span", { class: "p v-num", text: V.money(p.market_value, 0) }),
@@ -71,13 +71,13 @@
     if (!rows.length) return;
     var by = {};
     ((d && d.positions) || []).forEach(function (p) { by[p.ticker] = p; });
-    var held = 0;
+    var held = 0, seen = {};
     rows.forEach(function (row) {
       var p = by[row.getAttribute("data-ticker")];
       var target = parseFloat(row.getAttribute("data-target"));
       var txt = row.querySelector("[data-weight]");
       var bar = row.querySelector("[data-weightbar]");
-      if (p) held++;
+      if (p && !seen[p.ticker]) { seen[p.ticker] = true; held++; }  // a position, not a strategy row
       var w = p && p.weight_pct !== null && p.weight_pct !== undefined ? p.weight_pct : (p ? null : 0);
       if (txt) {
         V.clear(txt);
