@@ -356,7 +356,12 @@ def create_app(settings: Settings, broker: Broker | None = None,
         if start_scheduler:
             _start_scheduler(app, scheduler_cls)
         _start_telegram(app, telegram_poller_cls)
-        yield
+        try:
+            yield
+        finally:
+            # Ends any open /api/v1/stream connection (cli.serve_http sets it
+            # earlier, on the signal itself; this covers every other server).
+            app.state.shutdown_event.set()
         _stop_telegram(app)
         scheduler = getattr(app.state, "scheduler", None)
         if scheduler is not None:
@@ -367,6 +372,8 @@ def create_app(settings: Settings, broker: Broker | None = None,
     # `builder` is ComponentHolder's own hook, passed through for
     # `allpath-trade demo` (offline data source); None keeps the default.
     app.state.holder = ComponentHolder(settings, broker, builder=builder)
+    # Set on shutdown; long-lived responses (web/api/stream.py) watch it.
+    app.state.shutdown_event = threading.Event()
     # Constructed once, here, and shared for the life of the process --
     # not lazily inside the /chat route anymore. The Telegram poller (Task 3)
     # is handed this exact same object so its messages share the web chat's
@@ -390,6 +397,13 @@ def create_app(settings: Settings, broker: Broker | None = None,
                              llm_builder=llm_builder)
         for account in ACCOUNTS
     }
+    # V2 Track A: the live-event bus behind /api/v1/stream; every account's
+    # ChatService publishes its turn events into it.
+    from allpath_trade.web.bus import EventBus
+
+    app.state.bus = EventBus()
+    for service in app.state.chat_services.values():
+        service.bus = app.state.bus
     app.state.chat_service = app.state.chat_services[DEFAULT_ACCOUNT]
     app.state.chat = app.state.chat_service
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -411,11 +425,17 @@ def create_app(settings: Settings, broker: Broker | None = None,
 
     templates.env.globals["app_css_v"] = static_content_hash(STATIC_DIR / "app.css")
     templates.env.globals["htmx_js_v"] = static_content_hash(STATIC_DIR / "htmx.min.js")
+    # V2 Track A screens.
+    for name in ("v2.css", "v2.js", "day.js", "timeline.js", "desk.js", "workspace.js",
+                 "benchmarks.js"):
+        stem, ext = name.rsplit(".", 1)
+        templates.env.globals[f"{stem}_{ext}_v"] = static_content_hash(STATIC_DIR / name)
 
     # Aliased: `settings` is already this function's own Settings parameter --
     # importing the routes module under that name would shadow it.
     from allpath_trade.web import account_ctx
     from allpath_trade.web.routes import (
+        account_mode,
         approve,
         chat,
         dashboard,
@@ -425,6 +445,7 @@ def create_app(settings: Settings, broker: Broker | None = None,
         setup,
         strategies,
     )
+    from allpath_trade.web.routes import help as help_routes
     from allpath_trade.web.routes import settings as settings_routes
 
     app.include_router(account_ctx.router)
@@ -437,6 +458,17 @@ def create_app(settings: Settings, broker: Broker | None = None,
     app.include_router(reports.router)
     app.include_router(settings_routes.router)
     app.include_router(setup.router)
+    app.include_router(account_mode.router)
+    app.include_router(help_routes.router)
+    from allpath_trade.web.api import router as api_router
+    from allpath_trade.web.routes import v2 as v2_routes
+
+    app.include_router(api_router)
+    app.include_router(v2_routes.router)
+    # V2 track D: /plan and /partials/plan (404 unless a track D flag is on).
+    from allpath_trade.web.routes import plan as plan_routes
+
+    app.include_router(plan_routes.router)
 
     @app.get("/healthz")
     def healthz() -> dict:

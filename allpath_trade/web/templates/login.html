@@ -11,10 +11,12 @@
     <h1>allpath trade</h1>
     <p class="muted">Enter your access token to continue</p>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    {% if link_used %}<p class="hint">That sign-in link has already been used or has expired; each one works once. Enter your access token below.</p>{% endif %}
+    <input type="hidden" name="next" value="{{ next or '/' }}">
     <input type="password" name="token" autofocus autocomplete="current-password">
     <label class="check"><input type="checkbox" name="remember" value="1"> Remember me on this device</label>
     <button type="submit" class="primary">Sign in</button>
-    <p class="hint">The token is printed by <code>allpath-trade serve</code> and stored as <code>WEB_TOKEN</code> in <code>.env</code>.</p>
+    <p class="hint">Your access token is the line that starts with <code>WEB_TOKEN=</code> in the <code>.env</code> file, in the folder you started the app from. If the app is not running yet, <code>allpath-trade start</code> starts it and signs you in by itself.</p>
   </form>
 </body>
 </html>

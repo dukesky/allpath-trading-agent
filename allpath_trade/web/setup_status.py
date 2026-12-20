@@ -36,8 +36,9 @@ SETUP_DISMISSED_KEY = "setup_dismissed"
 #                    inferred from the verb
 # Matched on whole path segments, never as a bare `startswith` -- see
 # `_is_exempt`.
+#   /help            the word list the wizard links to (V2 track C)
 GATE_EXEMPT_PREFIXES = ("/setup", "/login", "/logout", "/static", "/a/",
-                        "/healthz", "/account/switch")
+                        "/healthz", "/account/switch", "/help")
 
 # The `Settings` field holding each provider's key -- the same three names
 # `llm/factory.py` branches on, keyed by the SAME `normalize_llm_provider`
@@ -62,7 +63,13 @@ def llm_key_missing(settings: Settings) -> bool:
     provider's own field, so counting any-key-anywhere as configured would
     send the user out of the wizard into a chat that fails on its first
     message."""
-    field = _PROVIDER_KEY_FIELDS.get(normalize_llm_provider(settings.llm_provider))
+    provider = normalize_llm_provider(settings.llm_provider)
+    if provider == "local":
+        # V2 track C: a local server needs an address and a model name, not
+        # a key -- the two things `llm/factory.py` refuses to build without.
+        return not ((getattr(settings, "llm_base_url", "") or "").strip()
+                    and (settings.chat_model or "").strip())
+    field = _PROVIDER_KEY_FIELDS.get(provider)
     if field is None:
         return True
     return not (getattr(settings, field) or "").strip()
@@ -78,6 +85,15 @@ def alpaca_keys_missing(settings: Settings) -> bool:
                 and (settings.alpaca_secret_key or "").strip())
 
 
+def account_missing(settings: Settings) -> bool:
+    """True while the `paper` slot has nothing to trade on: no practice
+    account (V2 track C, `PRACTICE_MODE`) and no complete Alpaca key pair.
+    With practice mode off this is exactly `alpaca_keys_missing`."""
+    if getattr(settings, "practice_mode", False):
+        return False
+    return alpaca_keys_missing(settings)
+
+
 def setup_missing(settings: Settings) -> list[str]:
     """The human-readable names of what is still unset, in wizard order.
 
@@ -87,7 +103,7 @@ def setup_missing(settings: Settings) -> list[str]:
     missing = []
     if llm_key_missing(settings):
         missing.append("LLM key")
-    if alpaca_keys_missing(settings):
+    if account_missing(settings):
         missing.append("Alpaca keys")
     return missing
 

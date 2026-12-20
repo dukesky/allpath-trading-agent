@@ -160,7 +160,7 @@ def test_serve_starts_uvicorn_with_settings_defaults(tmp_path, monkeypatch):
         run_calls.update(app=app, host=host, port=port, log_level=log_level)
 
     monkeypatch.setattr("allpath_trade.web.app.create_app", fake_create_app)
-    monkeypatch.setattr("uvicorn.run", fake_run)
+    monkeypatch.setattr("allpath_trade.cli.serve_http", fake_run)
 
     code = main(["serve"], broker_factory=lambda settings: FakeBroker())
 
@@ -176,7 +176,7 @@ def test_serve_host_and_port_override_settings(tmp_path, monkeypatch):
 
     monkeypatch.setattr("allpath_trade.web.app.create_app", lambda settings, **kw: "THE-APP")
     monkeypatch.setattr(
-        "uvicorn.run",
+        "allpath_trade.cli.serve_http",
         lambda app, host, port, log_level: run_calls.update(host=host, port=port))
 
     code = main(["serve", "--host", "0.0.0.0", "--port", "9000"],
@@ -191,7 +191,7 @@ def test_serve_prints_the_token_only_on_first_run(tmp_path, capsys, monkeypatch)
     # the token so the operator can log in at all.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("allpath_trade.web.app.create_app", lambda settings, **kw: "THE-APP")
-    monkeypatch.setattr("uvicorn.run", lambda app, host, port, log_level: None)
+    monkeypatch.setattr("allpath_trade.cli.serve_http", lambda app, host, port, log_level: None)
 
     code = main(["serve"], broker_factory=lambda settings: FakeBroker())
 
@@ -209,7 +209,7 @@ def test_serve_does_not_reprint_an_existing_token(tmp_path, capsys, monkeypatch)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text('WEB_TOKEN="already-set-secret"\n')
     monkeypatch.setattr("allpath_trade.web.app.create_app", lambda settings, **kw: "THE-APP")
-    monkeypatch.setattr("uvicorn.run", lambda app, host, port, log_level: None)
+    monkeypatch.setattr("allpath_trade.cli.serve_http", lambda app, host, port, log_level: None)
 
     code = main(["serve"], broker_factory=lambda settings: FakeBroker())
 
@@ -233,7 +233,7 @@ def test_serve_ensures_token_before_constructing_the_app(tmp_path, monkeypatch):
         return "THE-APP"
 
     monkeypatch.setattr("allpath_trade.web.app.create_app", fake_create_app)
-    monkeypatch.setattr("uvicorn.run", lambda app, host, port, log_level: None)
+    monkeypatch.setattr("allpath_trade.cli.serve_http", lambda app, host, port, log_level: None)
 
     code = main(["serve"], broker_factory=lambda settings: FakeBroker())
 

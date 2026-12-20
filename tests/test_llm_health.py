@@ -12,8 +12,12 @@ import pytest
 from allpath_trade.llm.base import LLMError, LLMResponse
 from allpath_trade.llm.factory import _RecordingClient
 from allpath_trade.llm.health import (
+    FAILURE_WORDS,
     LLMOutageAlerter,
     classify_llm_error,
+    failure_kind,
+    friendly_llm_notice,
+    is_llm_error_notice,
     llm_health_line,
 )
 from allpath_trade.store.app_state import TELEGRAM_CHAT_ID_KEY, AppState
@@ -54,6 +58,94 @@ def wrapped(message: str, status: int | None = None) -> LLMError:
 ])
 def test_classify_llm_error(exc, expected):
     assert classify_llm_error(exc) == expected
+
+
+# Out of credit, as the providers actually send it (literal sample bodies).
+# OpenAI says it with HTTP 429, which used to be read as a rate limit.
+OPENAI_NO_CREDITS = (
+    "Error code: 429 - {'error': {'message': 'You have no credits remaining. Add "
+    "credits to continue using the API at https://platform.openai.com/settings/"
+    "organization/billing/.', 'type': 'insufficient_quota', 'param': None, "
+    "'code': 'credit_balance_exhausted'}}")
+OPENAI_QUOTA = (
+    "Error code: 429 - {'error': {'message': 'You exceeded your current quota, please "
+    "check your plan and billing details.', 'type': 'insufficient_quota', "
+    "'param': None, 'code': 'insufficient_quota'}}")
+ANTHROPIC_LOW_BALANCE = (
+    "Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', "
+    "'message': 'Your credit balance is too low to access the Anthropic API. Please "
+    "go to Plans & Billing to upgrade or purchase credits.'}}")
+OPENROUTER_402 = (
+    "Error code: 402 - {'error': {'message': 'Insufficient credits. Add more using "
+    "https://openrouter.ai/settings/credits', 'code': 402}}")
+OPENROUTER_MORE_CREDITS = (
+    "Error code: 402 - {'error': {'message': 'This request requires more credits, or "
+    "fewer max_tokens. You requested up to 4096 tokens, but can only afford 1200.', "
+    "'code': 402}}")
+OPENAI_RATE_LIMIT = (
+    "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-5.2 in "
+    "organization org-x on requests per min (RPM): Limit 500, Used 500.', "
+    "'type': 'requests', 'param': None, 'code': 'rate_limit_exceeded'}}")
+
+
+@pytest.mark.parametrize("body,status", [
+    (OPENAI_NO_CREDITS, 429), (OPENAI_QUOTA, 429), (ANTHROPIC_LOW_BALANCE, 400),
+    (OPENROUTER_402, 402), (OPENROUTER_MORE_CREDITS, 402)])
+def test_out_of_credit_is_credits_for_every_common_provider(body, status):
+    assert classify_llm_error(wrapped(body, status)) == "credits"
+    assert classify_llm_error(wrapped(body)) == "credits"  # status only in the text
+
+
+def test_a_real_rate_limit_is_still_a_rate_limit():
+    assert classify_llm_error(wrapped(OPENAI_RATE_LIMIT, 429)) == "rate_limit"
+
+
+def test_an_openai_no_credit_429_is_recorded_and_alerted_as_credits(tmp_path):
+    """The real-walk case: an OpenAI account without credit. The failure row
+    and the outage alert now say "credits" (they said "rate_limit")."""
+    usage = usage_store(tmp_path)
+    usage.alerter = SpyAlerter()
+    client = _RecordingClient(FailingInner(wrapped(OPENAI_NO_CREDITS, 429)), "chat", usage)
+    with pytest.raises(LLMError):
+        client.complete([{"role": "user", "content": "hi"}])
+    assert usage.failures_for_day() == {"chat": {"count": 1, "classes": ["credits"]}}
+    assert [c[0] for c in usage.alerter.calls] == ["credits"]
+
+
+# -- plain words for the person (display only) -------------------------------
+
+@pytest.mark.parametrize("text,kind", [
+    (OPENAI_NO_CREDITS, "credits"), (ANTHROPIC_LOW_BALANCE, "credits"),
+    (OPENROUTER_402, "credits"),
+    ("Error code: 401 - {'error': {'message': 'Incorrect API key provided'}}", "auth"),
+    (OPENAI_RATE_LIMIT, "rate_limit"),
+    ("Connection error.", "network"), ("Request timed out.", "network"),
+    ("Error code: 500 - upstream exploded", "other"),
+])
+def test_failure_kind_reads_the_stored_notice_text(text, kind):
+    notice = f"(llm error: llm request failed: {text})"
+    assert failure_kind(notice) == kind
+    line = friendly_llm_notice(notice)
+    assert line == FAILURE_WORDS[kind]
+    assert "{" not in line and "Error code" not in line
+
+
+def test_failure_kind_sees_a_connection_error_by_its_type():
+    class APIConnectionError(Exception):
+        pass
+
+    try:
+        raise LLMError("llm request failed: boom") from APIConnectionError("boom")
+    except LLMError as err:
+        assert failure_kind(err) == "network"
+        assert classify_llm_error(err) == "other"  # alerts and llm_failures unchanged
+
+
+def test_friendly_notice_leaves_ordinary_replies_alone():
+    assert friendly_llm_notice("Hello! (llm error: is just text here)") is None
+    assert friendly_llm_notice(None) is None
+    assert friendly_llm_notice("") is None
+    assert is_llm_error_notice("(llm error: x)")
 
 
 # -- the recording choke point records failures ----------------------------

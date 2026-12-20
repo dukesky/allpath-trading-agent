@@ -102,6 +102,11 @@ class AgentSession:
         # the throwaway `messages` list for the turn's first `llm.complete`
         # call, which is also where it is consumed.
         self._pending_images: list[ImageAttachment] | None = None
+        # The LLMError behind the last turn's "(llm error: ...)" notice, or
+        # None when the last turn got an answer. Read by callers that want
+        # to tell a person what went wrong in plain words (ChatService); the
+        # notice itself, stored and returned, is unchanged.
+        self.last_error: LLMError | None = None
         self.history: list[dict] = []
         if store is not None and conversation_id is not None:
             _, through = store.summary(conversation_id)
@@ -150,6 +155,7 @@ class AgentSession:
         # at the one seam that ever merges `extra` in, instead.
         collision = set(extra) & (set(_PROTOCOL_KEYS) | {"images"})
         assert not collision, f"extra keys collide with protocol keys: {collision}"
+        self.last_error = None
         message: dict = {"role": "user", "content": user_text, **extra}
         if images:
             # `display` is what the transcript, session search and the
@@ -203,6 +209,7 @@ class AgentSession:
                 # consolidate) sends text and cannot reach this.
                 raise
             except LLMError as exc:
+                self.last_error = exc
                 notice = f"(llm error: {exc})"
                 self._append({"role": "assistant", "content": notice})
                 return notice

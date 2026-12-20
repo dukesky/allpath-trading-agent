@@ -10,6 +10,8 @@ from fastapi.responses import HTMLResponse
 from allpath_trade import card_brief, market_hours
 from allpath_trade.agent.review import analysis_is_unparseable
 from allpath_trade.agent.shadow_tools import current_shadow_state
+from allpath_trade.config import account_flag
+from allpath_trade.decision_memory import REJECT_REASONS, REJECT_REASONS_FLAG
 from allpath_trade.execution import ExecutionError
 from allpath_trade.store.reviews import (
     OPTION_MARKET_CLOSED_MESSAGE,
@@ -297,11 +299,17 @@ def confirm(request: Request, review_id: str, k: str = "") -> HTMLResponse:
     context["brief"] = card_brief.shown(
         getattr(components(request), "settings", None), row["account"],
         row["decision_brief"])
+    # REJECT_REASONS (V2 track B): only with the flag on for the row's
+    # account does the page offer a reason and a note with Reject.
+    if account_flag(getattr(components(request), "settings", None),
+                    REJECT_REASONS_FLAG, row["account"]):
+        context["reject_reasons"] = REJECT_REASONS
     return templates.TemplateResponse(
         request, "approve_confirm.html", context, headers=_SECURITY_HEADERS)
 
 
-def _resolve(request: Request, review_id: str, token: str, *, reject: bool) -> HTMLResponse:
+def _resolve(request: Request, review_id: str, token: str, *, reject: bool,
+             reason: str = "", note: str = "") -> HTMLResponse:
     rid = _parse_review_id(review_id)
     if rid is None:
         return _invalid_page(request)
@@ -321,6 +329,13 @@ def _resolve(request: Request, review_id: str, token: str, *, reject: bool) -> H
     # nothing is claimed or acted on by this check.
     if not reject:
         preview = b.queue.validate_token(rid, token)
+        # An order prepared for another broker than the one the agent now
+        # trades on can never be approved: say so BEFORE the token is
+        # burned, so the same link can still reject it.
+        refusal = b.queue.broker_mismatch(preview) if preview is not None else None
+        if refusal:
+            return _result_page(request, ok=False, burned=False, account=b.account,
+                                message=f"Not processed: {refusal}")
         if preview is not None and preview["kind"] == "order" and not preview["intent"]:
             return _result_page(
                 request, ok=False, burned=False, account=b.account,
@@ -343,7 +358,7 @@ def _resolve(request: Request, review_id: str, token: str, *, reject: bool) -> H
             next_open = market_hours.next_us_market_open()
             if expires is None or expires < next_open:
                 tail = ("This link will have expired by then — approve it "
-                         "from the Pending page or Telegram.")
+                         "under Action needed in the app, or from Telegram.")
             else:
                 expiry_et = expires.astimezone(market_hours.ET)
                 tail = f"This link works until {expiry_et.strftime('%a %H:%M ET')}."
@@ -362,11 +377,22 @@ def _resolve(request: Request, review_id: str, token: str, *, reject: bool) -> H
     review_id = rid
 
     if reject:
+        # REJECT_REASONS: the note and reason are only read when the flag is
+        # on for the row's account; off, the call is exactly as before.
+        reasons_on = account_flag(getattr(components(request), "settings", None),
+                                  REJECT_REASONS_FLAG, b.account)
+        note = " ".join(note.split())[:300] if reasons_on else ""
+        reason = reason if reasons_on and reason in REJECT_REASONS else ""
         try:
-            b.queue.reject(review_id)
+            if note:
+                b.queue.reject(review_id, note=note)
+            else:
+                b.queue.reject(review_id)
         except ReviewError as exc:
             return _result_page(request, ok=False, account=b.account,
                                 message=f"Not processed: {exc}")
+        if reason or note:
+            b.queue.record_reject_reason(review_id, reason or None, note or None)
         return _result_page(request, ok=True, account=b.account,
                             message=f"Rejected #{review_id}.")
 
@@ -407,9 +433,10 @@ def _resolve(request: Request, review_id: str, token: str, *, reject: bool) -> H
             message=(f"Approved #{review_id}, but no option order was "
                      f"confirmed: {result.summary}"))
     if not result.submitted:
-        reasons = "; ".join(result.decision.reasons)
+        from allpath_trade import safety_words
+
         return _result_page(request, ok=False, account=b.account,
-                            message=f"Rejected by the risk gate: {reasons}")
+                            message=safety_words.blocked_sentence(result.decision.reasons))
     if b.account == "shadow":
         # C3: `ShadowExecutor` wrote a ledger row; it did not route an order
         # anywhere (broker/shadow.py has no brokerage behind it). This is
@@ -430,5 +457,6 @@ def approve(request: Request, review_id: str, k: str = Form("")) -> HTMLResponse
 
 
 @router.post(PREFIX + "/{review_id}/reject", response_class=HTMLResponse)
-def reject(request: Request, review_id: str, k: str = Form("")) -> HTMLResponse:
-    return _resolve(request, review_id, k, reject=True)
+def reject(request: Request, review_id: str, k: str = Form(""),
+           reason: str = Form(""), note: str = Form("")) -> HTMLResponse:
+    return _resolve(request, review_id, k, reject=True, reason=reason, note=note)

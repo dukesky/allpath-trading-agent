@@ -389,14 +389,14 @@ def test_dashboard_shows_an_options_table_for_shadow_only(tmp_path, monkeypatch)
     monkeypatch.setattr("allpath_trade.llm.factory.build_llm",
                         lambda settings, tier="chat", usage_store=None: ScriptedLLM([]))
     client = _client(tmp_path, monkeypatch)
-    paper_before = client.get("/").text
+    paper_before = client.get("/dashboard").text
     ledger = client.app.state.holder.get().accounts["shadow"].broker
     ledger.set_cash(Decimal(1000))
     ledger.set_option_position(CALL, Decimal(2), Decimal("12.30"))
-    assert "Options held" not in client.get("/").text          # paper view
-    assert client.get("/").text == paper_before
+    assert "Options held" not in client.get("/dashboard").text          # paper view
+    assert client.get("/dashboard").text == paper_before
     client.post("/account/switch", data={"account": "shadow"})
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "Options held" in body and "ZZZ 2027-01-15 $150 call" in body
     assert "valued at cost: no price supplied yet" in body and "$2,460.00" in body
     client.__exit__(None, None, None)

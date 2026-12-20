@@ -1,0 +1,85 @@
+{% extends "base_v2.html" %}
+{% block title %}Desk · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/desk.js?v={{ desk_js_v }}" defer></script>{% endblock %}
+{% block content %}
+<main class="desk{{ ' has-banner' if demo_mode or setup_banner }}" id="desk" data-tab="chart">
+  <section class="col-left">
+    <div data-pane="book" class="pane-book">
+      <div class="strip" id="strip" aria-live="polite">
+        <div class="big"><div class="k">Equity</div><div class="v v-num" id="s-equity">—</div></div>
+        <div><div class="k">Today</div><div class="v v-num" id="s-day">—</div></div>
+        <div><div class="k">Cash</div><div class="v v-num" id="s-cash">—</div></div>
+        <div style="grid-column:1/-1"><div class="k">Buying power</div><div class="v v-num" id="s-bp" style="font-size:14px">—</div></div>
+      </div>
+      <p style="font-size:12px;margin:4px 4px 0"><a href="/dashboard?range=ytd" id="s-performance">Performance: equity history, and how it compares with the S&amp;P 500 and Nasdaq 100</a></p>
+      <p class="mute" id="s-sentinel" style="font-size:12px;margin:2px 4px 0" title="{{ term_tip('sentinel') }}"></p>
+      <div class="v-panel book" style="margin-top:10px">
+        <div class="v-h"><h2>Holdings and strategies</h2><span class="grow"></span><a class="aside" href="/strategies">All strategies</a></div>
+        <div class="scroll"><div id="book"><p class="v-empty">Loading…</p></div></div>
+      </div>
+      {% if desk_plan %}
+      <details class="desk-plan" id="desk-plan" open>
+        <summary>Your plan</summary>
+        {% include "_your_plan.html" %}
+        <p class="desk-plan-more"><a href="/plan">Open the Plan page</a></p>
+      </details>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="col-center">
+    {% if desk_notice %}<p class="v-flash {{ 'err' if desk_notice_bad else 'ok' }}" role="status" style="margin:0 10px 8px">{{ desk_notice }}</p>{% endif %}
+    <div id="setup-list" hidden></div>
+    <div id="catchup" hidden></div>
+    <div data-pane="chart" class="v-panel focus">
+      <div class="focus-head" id="focus-head"><h1>Loading…</h1></div>
+      <div class="focus-range" style="display:flex;gap:8px;align-items:center;padding:0 14px;flex-wrap:wrap">
+        <div class="v-seg" role="group" aria-label="Chart range" id="range">
+          <button type="button" data-days="30">1M</button>
+          <button type="button" data-days="90">3M</button>
+          <button type="button" data-days="180" class="on">6M</button>
+          <button type="button" data-days="365">1Y</button>
+        </div>
+        <span class="grow" style="flex:1"></span>
+        <span class="mute" id="chart-note" style="font-size:12px"></span>
+      </div>
+      <div class="chart-wrap" id="chart"></div>
+      <div class="chart-legend" id="legend"></div>
+      <div class="scroll focus-rules" style="flex:1">
+        <div class="v-h"><h3 id="rules-title">Rules</h3><span class="grow"></span><a class="aside" id="ws-link" href="/strategies">Open the strategy</a></div>
+        <div class="rules" id="rules"></div>
+        <div class="thesis" id="thesis"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="col-right">
+    <div data-pane="pending" class="v-panel queue" id="queue-panel">
+      <div class="v-h"><h2>Action needed</h2><span class="aside" id="q-count"></span><span class="grow"></span><a class="aside" href="/reviews">Full page</a></div>
+      <div id="q-flash"></div>
+      <div class="scroll" id="queue"><p class="v-empty">Loading…</p></div>
+    </div>
+    <div data-pane="chat" class="v-panel chat">
+      <div class="v-h"><h2>Agent</h2><span class="aside">your advisor</span><span class="grow"></span><a class="aside" href="/chat">Full chat</a></div>
+      <div class="chat-log" id="chat-log" aria-live="polite"></div>
+      <form class="chat-form" id="chat-form">
+        <div class="ctx" id="chat-ctx"></div>
+        <div class="prompts" id="chat-prompts"></div>
+        <div class="row">
+          <label for="chat-input" class="sr">Message the agent</label>
+          <textarea id="chat-input" rows="1" placeholder="Ask about what you're looking at…" maxlength="8000"></textarea>
+          <button class="v-btn" type="submit" id="chat-send">Send</button>
+        </div>
+      </form>
+    </div>
+  </section>
+</main>
+{% endblock %}
+{% block tabbar %}
+<nav class="tabbar" aria-label="Desk sections">
+  <button type="button" data-tabbtn="book"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Book</button>
+  <button type="button" data-tabbtn="chart" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l5-6 4 3 5-7 4 5"/></svg>Chart</button>
+  <button type="button" data-tabbtn="pending"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>Action needed<span class="count" data-pending-count{% if not pending_count %} hidden{% endif %}>{{ pending_count or '' }}</span></button>
+  <button type="button" data-tabbtn="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Agent</button>
+</nav>
+{% endblock %}

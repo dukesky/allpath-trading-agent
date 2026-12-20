@@ -1,0 +1,29 @@
+{% extends "base_v2.html" %}
+{% block title %}Weekly review {{ review.week_end }} · AllPath Trade{% endblock %}
+{% block content %}
+<main class="page" id="weekly-page">
+  <div class="page-head">
+    <h1>Weekly review <span class="mute">· week ending {{ review.week_end }} · {{ plan_account }}</span></h1>
+    <span class="grow"></span>
+    <a class="v-btn small ghost" href="/plan">Your plan</a>
+  </div>
+  <section class="v-panel">
+    {% for p in paragraphs %}<p>{{ p }}</p>{% endfor %}
+    <p class="mute">The figures are computed from your account and decisions. {{ 'The reading paragraph was written by the model and checked against those figures.' if review.prose_status == 'model' else 'No model-written paragraph is included this week.' }} Nothing here is a forecast or a recommendation to trade.</p>
+  </section>
+  {% if review.facts.decisions %}
+  <section class="v-panel">
+    <div class="v-h">Your decisions this week</div>
+    <ul class="plan-lines">
+      {% for d in review.facts.decisions %}<li>#{{ d.id }} {{ d.what }}: {{ d.status }}{% if d.reason %} ({{ d.reason }}){% endif %}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if others %}
+  <section class="v-panel">
+    <div class="v-h">Earlier weeks</div>
+    <p>{% for w in others %}<a href="/review/week/{{ w }}">{{ w }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

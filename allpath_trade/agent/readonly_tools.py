@@ -124,6 +124,14 @@ def register_readonly_tools(registry: ToolRegistry, *, data: DataSource,
 
     def list_pending_reviews() -> str:
         rows = queue.list()
+        from allpath_trade import owner_status
+
+        if owner_status.advisor_words(queue):
+            # PLAN_PROFILE / IMPULSE_GUARD: the words of the status section
+            # and the UI (real-model walk 6: "#1 aapl-starter/reflection
+            # [revision]" became "a suggested revision" for a NEW draft).
+            # With both flags off the text below is unchanged.
+            return owner_status.pending_list(rows)
         lines = []
         for r in rows:
             prefix = f"#{r['id']} {r['strategy_id']}/{r['rule_id']} [{r['rule_type']}]"

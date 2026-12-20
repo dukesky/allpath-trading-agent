@@ -375,7 +375,9 @@ def review_queued(*, account: str, review_id: int, ticker: str, action: str,
                     effect=compact.get("effect", ""), approve_url=approve_url,
                     web_base_url=compact.get("web_base_url", ""),
                     prefix=_prefix(account),
-                    hold_reason=compact.get("hold_reason", ""), lang=lang)
+                    hold_reason=compact.get("hold_reason", ""), lang=lang,
+                    **({"decision": compact["decision"]} if compact.get("decision")
+                       is not None else {}))
             else:
                 # An option order's `price` is the underlying's: not shown
                 # next to an option action, where it reads as the premium.
@@ -388,7 +390,9 @@ def review_queued(*, account: str, review_id: int, ticker: str, action: str,
                     source=compact.get("source", ""), option_preview=option_preview,
                     no_analysis_reason=no_analysis_reason, stop_warning=stop_warning,
                     approve_url=approve_url, prefix=_prefix(account), lang=lang,
-                    shadow_line=shadow_line)
+                    shadow_line=shadow_line,
+                    **({"decision": compact["decision"]} if compact.get("decision")
+                       is not None else {}))
             return Subject(text, event), card
         except Exception as exc:  # noqa: BLE001 — fall back to the classic card
             print(f"[notify] compact card failed for #{int(review_id)}, sending the "

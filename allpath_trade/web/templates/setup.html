@@ -1,183 +1,256 @@
 {% extends "base.html" %}
 {% block title %}Setup · AllPath Trade{% endblock %}
 {% block content %}
-{# setup-wizard T3. One page, four steps, `?step=N`. Everything a step
-   needs is rendered from the same context regardless of which step is
-   showing, so a step change is a plain GET -- no client-side state, no JS
-   beyond htmx's own Test/Preview swaps. `page="setup"` suppresses the
-   "Setup incomplete" banner (base.html / nav_context): a banner pointing
+{# The first-run wizard (setup-wizard T3, reshaped by V2 track C). One page,
+   three steps, `?step=N`. A step change is a plain GET; the only script is
+   the one at the bottom that shows the fields for the option picked.
+   `page="setup"` suppresses the "Setup incomplete" banner: a banner pointing
    at the page you are already on is noise. #}
-<h1>Set up AllPath Trade</h1>
+<div class="setup-wrap">
+<h1>Welcome to AllPath Trade</h1>
+<p class="muted setup-lead">Three short steps, about five minutes. You need one AI model key and nothing else: no broker account, no real money.</p>
 
 <ol class="setup-progress">
   {% for n, label in steps %}
   <li class="step{{ ' on' if n == step }}{{ ' done' if n < step }}" data-progress="{{ n }}">
-    <span class="n">{{ n }}</span><span class="label">{{ label }}</span>
+    <a href="/setup?step={{ n }}"><span class="n">{{ n }}</span><span class="label">{{ label }}</span></a>
   </li>
   {% endfor %}
 </ol>
 
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if llm_problem_line and step != 1 %}<p class="error" role="status" id="llm-problem">{{ llm_problem_line }} <a href="/settings#model">Open Settings</a></p>{% endif %}
 
 <section class="setup-step" data-step="{{ step }}">
 
 {% if step == 1 %}
-<h2>Connect a model provider</h2>
+<h2>Step 1: connect an AI model</h2>
 <form method="post" action="/setup/step/1" id="llm-form">
   <div class="card">
-    <p class="muted">AllPath needs one API key to think with. Pick a provider,
-    paste its key, and everything else on this page can wait.</p>
-    {# Whole-branch review (Important 1): an install already running on a
-       provider with no radio here (`openai`) must be told so, rather than
-       shown OpenRouter pre-checked as if that were the truth. Neither radio
-       is checked in that case, so nothing is one blank submit away from
-       switching -- and the sentence says where those keys do live. #}
-    {% if other_provider %}
-    <p class="hint">Current provider: {{ other_provider }} (keys managed in Settings).
-    Choosing one below and pasting a key switches to it; leaving this step
-    alone changes nothing.</p>
-    {% endif %}
+    <p class="muted">Your advisor needs an AI model to think with. Pick where it comes from.
+    If you are not sure, choose OpenRouter: one key gives you every model, and you pay only for what you use
+    (a few cents per conversation).</p>
 
-    <label class="check"><input type="radio" name="llm_provider" value="openrouter"
-           {{ 'checked' if provider == 'openrouter' }}> OpenRouter</label>
-    <div class="key-source">
-      <p>Create an account at <a href="https://openrouter.ai" target="_blank" rel="noopener noreferrer">https://openrouter.ai</a>.</p>
-      <p>Add a few dollars of credit — models are pay as you go.</p>
-      <p>Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">https://openrouter.ai/keys</a> and paste it below.</p>
+    <div class="choice-list" role="radiogroup" aria-label="Where your AI model comes from">
+      {% for p in providers %}
+      <label class="choice"><input type="radio" name="llm_provider" value="{{ p.id }}" {{ 'checked' if provider == p.id }}>
+        <span><strong>{{ p.label }}</strong>
+        {% if p.id == 'openrouter' %}<span class="muted"> · recommended · one key for every model</span>
+        {% elif p.id == 'anthropic' %}<span class="muted"> · Claude models, direct</span>
+        {% elif p.id == 'openai' %}<span class="muted"> · GPT models, direct</span>
+        {% else %}<span class="muted"> · runs on your own computer (Ollama, LM Studio), free, no key</span>{% endif %}
+        </span></label>
+      {% endfor %}
+    </div>
+
+    <div class="key-source" data-for="openrouter" hidden>
+      <p>1. Create an account at <a href="https://openrouter.ai" target="_blank" rel="noopener noreferrer">openrouter.ai</a> and add a few dollars of credit.</p>
+      <p>2. Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a> and paste it below.</p>
       <p class="muted">Stored key: {{ masks['openrouter_api_key'] or 'not set' }}</p>
     </div>
-
-    <label class="check"><input type="radio" name="llm_provider" value="anthropic"
-           {{ 'checked' if provider == 'anthropic' }}> Anthropic</label>
-    <div class="key-source">
-      <p>Create an account at <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">https://console.anthropic.com</a>.</p>
-      <p>Add credit under Billing — API access is separate from a Claude subscription.</p>
-      <p>Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">https://console.anthropic.com/settings/keys</a> and paste it below.</p>
+    <div class="key-source" data-for="anthropic" hidden>
+      <p>1. Create an account at <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> and add credit under Billing. (A Claude subscription is separate: it does not pay for use by other apps like this one.)</p>
+      <p>2. Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com/settings/keys</a> and paste it below.</p>
       <p class="muted">Stored key: {{ masks['anthropic_api_key'] or 'not set' }}</p>
     </div>
+    <div class="key-source" data-for="openai" hidden>
+      <p>1. Create an account at <a href="https://platform.openai.com" target="_blank" rel="noopener noreferrer">platform.openai.com</a> and add credit under Billing. (A ChatGPT subscription is separate: it does not pay for use by other apps like this one.)</p>
+      <p>2. Create a key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">platform.openai.com/api-keys</a> and paste it below.</p>
+      <p class="muted">Stored key: {{ masks['openai_api_key'] or 'not set' }}</p>
+    </div>
+    <div class="key-source" data-for="local" hidden>
+      <p>Start your model server first. The address is usually
+      <code>http://localhost:11434/v1</code> for Ollama and <code>http://localhost:1234/v1</code> for LM Studio.</p>
+      <p>Pick a model that can use tools: the advisor uses them to look up prices and write strategy drafts. Your server's model list may call this "tool calling" or "function calling". Small models often give weaker advice.</p>
+      <label for="llm_base_url">Server address</label>
+      <input id="llm_base_url" name="llm_base_url" value="{{ typed_base_url }}" placeholder="http://localhost:11434/v1" autocomplete="off">
+      <label for="llm_model">Model name</label>
+      <input id="llm_model" name="llm_model" value="{{ typed_model }}" placeholder="the name your server shows, for example qwen3:14b" autocomplete="off">
+    </div>
 
-    <label>API key</label>
-    <input name="llm_api_key" type="password" placeholder="Paste your key" autocomplete="off">
-    <p class="hint">One key covers all three model tiers — chat (what you talk
-    to), review (the sentinel's second opinion), and memory (consolidation),
-    today {{ s.chat_model }}, {{ s.review_model }} and {{ s.memory_model }};
-    pick different models later in Settings.</p>
+    <label for="llm_api_key" id="llm-key-label">API key</label>
+    <input id="llm_api_key" name="llm_api_key" type="password" placeholder="Paste your key" autocomplete="off">
+    <p class="hint" data-for="local" hidden>Leave the key empty unless your server asks for one.</p>
+    <p class="hint">The key is saved on this computer only (in the <code>.env</code> file) and is sent only to the provider you picked.
+    <span data-for="openrouter anthropic openai" hidden>A sensible model is chosen for you; you can change it later in Settings.</span></p>
 
     <div class="row" style="margin-top:16px">
       {# `type="button"` keeps Test out of the form's own submit, and
-         `hx-params` is an allowlist over the fully-assembled request (see
-         settings.html's Test buttons for why it, not hx-include, is the
-         right control): only the provider and the typed key are ever sent,
-         and /setup/test-llm saves nothing it receives regardless. #}
+         `hx-params` is an allowlist over the fully-assembled request: only
+         these four fields are ever sent, and /setup/test-llm saves nothing
+         it receives regardless. #}
       <button type="button" hx-post="/setup/test-llm"
-              hx-params="llm_provider,llm_api_key"
+              hx-params="llm_provider,llm_api_key,llm_base_url,llm_model"
               hx-target="#llm-test-result" hx-swap="innerHTML"
-              hx-disabled-elt="this" hx-indicator="#llm-test-indicator">Test</button>
-      <button class="primary" type="submit">Save &amp; continue</button>
-      <span id="llm-test-indicator" class="htmx-indicator hint">Testing…</span>
+              hx-disabled-elt="this" hx-indicator="#llm-test-indicator">Test it</button>
+      <button class="primary" type="submit">Save and continue</button>
+      <span id="llm-test-indicator" class="htmx-indicator hint">Testing… this can take a few seconds.</span>
     </div>
-    <div id="llm-test-result"></div>
+    <div id="llm-test-result" aria-live="polite"></div>
   </div>
 </form>
 {% endif %}
 
 {% if step == 2 %}
-<h2>Connect a paper account</h2>
-<div class="card">
-  <p class="muted">Alpaca's paper account is free, takes about two minutes,
-  and trades imaginary money. Nothing here touches a real brokerage.</p>
-  {% include "_alpaca_signup_steps.html" %}
-</div>
-<form method="post" action="/setup/step/2">
-  <div class="card" style="margin-top:14px">
-    <label>API key <span class="muted">{{ masks['alpaca_api_key'] or 'not set' }}</span></label>
-    <input name="alpaca_api_key" type="password" placeholder="Paste your key" autocomplete="off">
-    <label>Secret key <span class="muted">{{ masks['alpaca_secret_key'] or 'not set' }}</span></label>
-    <input name="alpaca_secret_key" type="password" placeholder="Paste your secret" autocomplete="off">
-    <p class="hint">Leave a field blank to keep the key already stored.
-    Live trading is not configurable here — that stays a deliberate edit to
-    <code>.env</code>.</p>
-    <div class="row" style="margin-top:16px">
-      {# Same hx-params allowlist reasoning as step 1's Test button. #}
-      <button type="button" hx-post="/setup/test-broker"
-              hx-params="alpaca_api_key,alpaca_secret_key"
-              hx-target="#broker-test-result" hx-swap="innerHTML"
-              hx-disabled-elt="this" hx-indicator="#broker-test-indicator">Test connection</button>
-      <button class="primary" type="submit">Save &amp; continue</button>
-      <span id="broker-test-indicator" class="htmx-indicator hint">Connecting…</span>
+<h2>Step 2: choose an account{{ ' to practice on' if s.alpaca_paper }}</h2>
+{% if llm_in_use %}
+<p class="hint" id="llm-in-use">AI model: {{ llm_in_use.label }}, {{ llm_in_use.model }}. It was already set up, so step 1 is done. <a href="/setup?step=1">Change it in step 1</a></p>
+{% endif %}
+<form method="post" action="/setup/step/2" id="account-form">
+  <div class="card">
+    {% if s.alpaca_paper %}
+    <p class="muted">Nothing here uses real money. Both choices are simulations; you can switch later in Settings.</p>
+    {% else %}
+    <p class="error" id="live-alpaca-note">The practice account uses virtual money. But this install is set to a live Alpaca account (ALPACA_PAPER is false in .env), so an order on the Alpaca account here uses real money.</p>
+    {% endif %}
+    <div class="choice-list" role="radiogroup" aria-label="Account">
+      <label class="choice"><input type="radio" name="account_kind" value="practice" {{ 'checked' if account_kind == 'practice' }}>
+        <span><strong>Practice account</strong><span class="muted"> · recommended · built in, ready now, no sign-up</span></span></label>
+      <label class="choice"><input type="radio" name="account_kind" value="alpaca" {{ 'checked' if account_kind == 'alpaca' }}>
+        {% if s.alpaca_paper %}<span><strong>Alpaca paper account</strong><span class="muted"> · optional · a free simulated account run by the broker Alpaca; needs a sign-up and two keys</span></span>
+        {% else %}<span><strong>Alpaca account</strong><span class="muted"> · live, real money · set by ALPACA_PAPER=false in .env</span></span>{% endif %}</label>
     </div>
-    <div id="broker-test-result"></div>
+
+    <div data-for="practice" hidden>
+      <p>The app keeps a practice account for you with virtual money. When you approve an order, the app fills it
+      at the latest market price from Yahoo Finance (free, can be a few minutes behind). Nothing is sent to any broker.</p>
+      {% if alpaca_ready and not practice_in_use %}
+      <label class="check-row" style="display:flex;gap:10px;align-items:flex-start;font-weight:400">
+        <input type="checkbox" name="confirm_switch" value="yes" style="margin-top:3px;width:auto">
+        <span>Yes, switch to the practice account. From now on the agent and the price watcher trade on the built-in practice account instead of your Alpaca account. Your strategies stay as they are, and you can switch back in Settings.</span></label>
+      {% endif %}
+      {% if practice_in_use %}<p class="hint">Your practice account is already open. A new amount applies only if you have not traded in it yet; to start over, use Settings.</p>{% endif %}
+      <label>How much virtual cash do you want to start with?</label>
+      <div class="choice-row">
+        {% for amount in cash_choices %}
+        <label class="pill"><input type="radio" name="practice_cash_choice" value="{{ amount }}" {{ 'checked' if practice_cash == amount|string }}> ${{ '{:,}'.format(amount) }}</label>
+        {% endfor %}
+        <label class="pill"><input type="radio" name="practice_cash_choice" value="other" {{ 'checked' if practice_cash not in cash_choices|map('string')|list }}> Other</label>
+        <input name="practice_cash" value="{{ practice_cash if practice_cash not in cash_choices|map('string')|list else '' }}" placeholder="for example 5000" inputmode="decimal" aria-label="Other amount in dollars" style="max-width:170px">
+      </div>
+      <p class="hint">Tip: pick an amount close to what you might really invest one day. Decisions feel more real that way.</p>
+    </div>
+
+    <div data-for="alpaca" hidden>
+      {% include "_alpaca_signup_steps.html" %}
+      <label for="alpaca_api_key">API key <span class="muted">{{ masks['alpaca_api_key'] or 'not set' }}</span></label>
+      <input id="alpaca_api_key" name="alpaca_api_key" type="password" placeholder="Paste your key" autocomplete="off">
+      <label for="alpaca_secret_key">Secret key <span class="muted">{{ masks['alpaca_secret_key'] or 'not set' }}</span></label>
+      <input id="alpaca_secret_key" name="alpaca_secret_key" type="password" placeholder="Paste your secret" autocomplete="off">
+      <p class="hint">Leave a field blank to keep the key already stored. Use keys from Alpaca's
+      practice side only (Alpaca labels it <strong>Paper Trading</strong>: simulated money).</p>
+      <div class="row" style="margin-top:10px">
+        <button type="button" hx-post="/setup/test-broker"
+                hx-params="alpaca_api_key,alpaca_secret_key"
+                hx-target="#broker-test-result" hx-swap="innerHTML"
+                hx-disabled-elt="this" hx-indicator="#broker-test-indicator">Test connection</button>
+        <span id="broker-test-indicator" class="htmx-indicator hint">Connecting…</span>
+      </div>
+      <div id="broker-test-result" aria-live="polite"></div>
+    </div>
+
+    <div class="row" style="margin-top:16px">
+      <a class="button-link" href="/setup?step=1">Back</a>
+      <button class="primary" type="submit">Save and continue</button>
+    </div>
   </div>
 </form>
 {% endif %}
 
 {% if step == 3 %}
-<h2>Your shadow account</h2>
+<h2>Step 3: meet your advisor</h2>
 <div class="card">
-  <p class="muted">Shadow mirrors your real brokerage. Every buy or sell the
-  agent or a rule decides on is recorded here and you are told to place it
-  yourself — nothing is ever routed.</p>
-  <p class="muted" style="margin-top:10px">Cash {{ shadow.cash | money }} ·
-  {{ shadow.position_count }} position{{ 's' if shadow.position_count != 1 else '' }}</p>
-</div>
-
-<div class="card" style="margin-top:14px">
-  <h3 style="margin-top:0">Tell the agent what you hold</h3>
-  <p class="hint" style="margin-top:0">Open a shadow chat and type or paste your
-  positions. Every ledger change is queued for your approval first.</p>
-  <form method="post" action="/setup/open-chat" style="margin-top:12px">
-    <button class="primary" type="submit">Open Chat</button>
-  </form>
-</div>
-
-<div class="card" style="margin-top:14px">
-  <h3 style="margin-top:0">Or upload a CSV</h3>
-  <p class="hint" style="margin-top:0">Columns: <code>ticker,qty,avg_cost</code>
-  (a header row is optional). One optional <code>CASH,&lt;amount&gt;</code> row
-  sets cash. Importing queues ONE proposal for your approval; nothing is
-  applied until then.</p>
-  {# The same form, endpoint and target div as Settings -> Brokerage: one
-     parser, one preview fragment, one approval path (routes/settings.py's
-     shadow_csv_preview/confirm). Confirming from here lands on Settings,
-     where the queued proposal's notice belongs. #}
-  <form hx-post="/settings/shadow/csv-preview" hx-target="#shadow-csv-result"
-        hx-swap="innerHTML" hx-encoding="multipart/form-data"
-        hx-disabled-elt="this" hx-indicator="#shadow-csv-indicator"
-        style="margin-top:12px">
-    <input type="file" name="csv_file" accept=".csv,text/csv" required>
-    <div class="row" style="margin-top:10px">
-      <button type="submit">Preview</button>
-      <span id="shadow-csv-indicator" class="htmx-indicator hint">Parsing…</span>
-    </div>
-  </form>
-  <div id="shadow-csv-result"></div>
-</div>
-
-<form method="post" action="/setup/step/3" style="margin-top:16px">
-  <button class="primary" type="submit">Continue</button>
-</form>
-{% endif %}
-
-{% if step == 4 %}
-<h2>You are set up</h2>
-<div class="card">
-  <p class="muted">The essentials are done. These three are optional, and
-  each one can be finished later from Settings.</p>
-  <ul class="setup-checklist">
-    <li><a href="/settings#telegram">Pair Telegram</a> — approve proposals from your phone.</li>
-    <li><a href="/settings#email">Add a notification channel</a> — email or push, so you hear about a proposal without watching the dashboard.</li>
-    <li><a href="/chat">Write your first strategy</a> — describe what you want watched and the agent drafts it.</li>
-  </ul>
-  <form method="post" action="/setup/finish" style="margin-top:16px">
-    <button class="primary" type="submit">Finish</button>
-  </form>
+  {% if not llm_ready %}
+  <p class="error">Your advisor cannot talk yet: no AI model is connected. <a href="/setup?step=1">Go back to step 1</a> to add one.</p>
+  {% endif %}
+  {% if not account_ready %}
+  <p class="error">No account is chosen yet. <a href="/setup?step=2">Go back to step 2</a> to pick the practice account.</p>
+  {% endif %}
+  {% if keys_unchecked %}
+  <p class="error" role="status">Your Alpaca keys were saved but not checked: Alpaca could not be reached.
+  Once you are online, press "Test connection" on <a href="/setup?step=2">step 2</a> to make sure they work.</p>
+  {% endif %}
+  {% if not interview_offered %}
+  {# An install that was working before this setup run: the first
+     conversation is only for a new install (onboarding.interview_allowed). #}
+  {% if llm_ready and account_ready %}<p>You are set up{% if practice_in_use %} with a practice account{% endif %}. Your advisor already knows this install, so there are no first questions to answer.</p>{% endif %}
+  <div class="row" style="margin-top:16px">
+    <form method="post" action="/setup/skip">
+      <button class="primary" type="submit">Go to the Desk</button>
+    </form>
+  </div>
+  {% else %}
+  {% if llm_ready and account_ready %}<p>You are set up{% if practice_in_use %} with a practice account{% endif %}. Next, your advisor would like to get to know you.</p>
+  {% else %}<p>Once the steps above are done, your advisor would like to get to know you.</p>{% endif %}
+  <p class="muted">It asks seven short questions, one at a time: how long you are investing for, what you hope for,
+  how big a loss you could sit through, the most one stock may take of your account, how much cash to keep,
+  what you already own or follow, and how involved you want to be.
+  Then it suggests a first short list of stocks and drafts a simple plan for one of them.
+  Nothing is bought or sold unless you approve it.</p>
+  <p class="muted">It takes about five minutes. You can answer "not sure" to anything.</p>
+  <div class="row" style="margin-top:16px">
+    <form method="post" action="/setup/meet">
+      <button class="primary" type="submit"{{ '' if llm_ready else ' disabled' }}>{{ 'Continue the conversation' if interview == 'active' else 'Start the conversation' }}</button>
+    </form>
+    <form method="post" action="/setup/finish">
+      <button type="submit">Skip the questions and look around</button>
+    </form>
+  </div>
+  {% endif %}
+  <p class="hint" style="margin-top:14px">Later, and only if you want: messages on your phone, email alerts, and tracking what you own at your real broker.
+  The home page keeps a short "Finish setting up" list for these.</p>
 </div>
 {% endif %}
 
-{# Every step, including the last: "skip for now" and "finish" set the same
-   flag (routes/setup.py), so leaving early is never a dead end. #}
+{# "Skip for now" leaves the wizard from any step; it sets the same flag as
+   finishing (routes/setup.py), so leaving early is never a dead end. #}
+{% if step != 3 %}
 <form method="post" action="/setup/skip" class="setup-skip">
   <button type="submit">Skip for now</button>
+  <span class="hint">You can come back from Settings at any time. <a href="/help/words">What do these words mean?</a></span>
 </form>
+{% endif %}
 </section>
+</div>
+
+<script>
+// Show the fields that belong to the option picked. Every block carries
+// `data-for="<value> [<value>...]"`; without script they all stay hidden
+// except through this function, so it runs once on load as well.
+(function () {
+  function sync(name) {
+    var picked = document.querySelector('input[name="' + name + '"]:checked');
+    var value = picked ? picked.value : '';
+    var form = picked ? picked.form : document;
+    (form || document).querySelectorAll('[data-for]').forEach(function (el) {
+      el.hidden = el.getAttribute('data-for').split(' ').indexOf(value) === -1;
+    });
+    var label = document.getElementById('llm-key-label');
+    if (label && name === 'llm_provider') label.textContent = value === 'local' ? 'API key (optional)' : 'API key';
+  }
+  // A Test result belongs to exactly what was typed when it ran: change a
+  // field and the result (and the hidden "tested" mark it carries) goes.
+  var llmForm = document.getElementById('llm-form');
+  if (llmForm) {
+    var clear = function (e) {
+      if (!e.target.name || e.target.name.indexOf('llm_') !== 0 || e.target.name === 'llm_test') return;
+      var result = document.getElementById('llm-test-result');
+      if (result) result.innerHTML = '';
+    };
+    llmForm.addEventListener('input', clear);
+    llmForm.addEventListener('change', clear);
+  }
+  ['llm_provider', 'account_kind'].forEach(function (name) {
+    var radios = document.querySelectorAll('input[name="' + name + '"]');
+    if (!radios.length) return;
+    radios.forEach(function (r) { r.addEventListener('change', function () { sync(name); }); });
+    sync(name);
+  });
+  var other = document.querySelector('input[name="practice_cash"]');
+  if (other) other.addEventListener('focus', function () {
+    var r = document.querySelector('input[name="practice_cash_choice"][value="other"]');
+    if (r) r.checked = true;
+  });
+})();
+</script>
 {% endblock %}

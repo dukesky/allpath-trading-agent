@@ -31,7 +31,7 @@ class QueueingOrderSink:
                  notifier: Notifier | None = None,
                  app_state: AppState | None = None,
                  telegram_bot_token: str = "", web_base_url: str = "",
-                 account: str = DEFAULT_ACCOUNT) -> None:
+                 account: str = DEFAULT_ACCOUNT, strategies: object = None) -> None:
         if not is_valid_account(account):
             raise ValueError(f"invalid account: {account!r}")
         self.queue = queue
@@ -58,21 +58,43 @@ class QueueingOrderSink:
         self.app_state = app_state
         self.telegram_bot_token = telegram_bot_token
         self.web_base_url = web_base_url
+        # V2 track D: the account's strategies, for the decision-card context
+        # of a chat order (thesis, target). Only read where DECISION_CARDS is
+        # on for the queue's account; None just leaves those lines out.
+        self.strategies = strategies
+        self.last_review_id: int | None = None
 
     def propose(self, intent: OrderIntent, brief: dict | None = None,
-                brief_drop: dict | None = None) -> str:
+                brief_drop: dict | None = None, cooloff: dict | None = None) -> str:
         """`brief` is an already-accepted decision brief
         (allpath_trade/card_brief.py), or None: stored on the review and
         shown on its card. `brief_drop` is what its check dropped, kept on
-        the review as evidence. Both None leaves everything as it was."""
+        the review as evidence. Both None leaves everything as it was.
+        `cooloff` (IMPULSE_GUARD, allpath_trade/impulse_guard.py) is the
+        cooling-off the owner confirmed for this order; it is stamped on the
+        review so the card can say so."""
         preview = self._preview(intent)
         review_id = self.queue.add(
             strategy_id="", rule_id="", ticker=intent.ticker,
             rule_type="chat", condition="proposed in conversation",
             action=intent.reason,
-            snapshot={"proposed_ts": datetime.now(UTC).isoformat()},
+            snapshot={"proposed_ts": datetime.now(UTC).isoformat(),
+                      **({"cooloff": cooloff} if cooloff else {})},
             intent=intent, source="chat",
             conversation_id=self.conversation_id, risk_preview=preview)
+        self.last_review_id = int(review_id)
+        from allpath_trade import plan_check
+
+        plan_line = also = ""
+        if plan_check.enabled(self.queue):  # PLAN_PROFILE (V2 track D)
+            check = plan_check.record_order(
+                self.queue, int(review_id), broker=self.broker, data=self.data,
+                ticker=intent.ticker, side=intent.side.value, qty=intent.qty,
+                notional=intent.notional)
+            plan_line = plan_check.line(check)
+            if intent.side.value == "buy":
+                also = plan_check.strategy_buys(intent.ticker, strategies=self.strategies,
+                                                queue=self.queue)
         if brief or brief_drop:
             from allpath_trade import card_brief
 
@@ -81,7 +103,10 @@ class QueueingOrderSink:
                 log="order_sink")
         self._notify_queued(review_id, intent, brief)
         return (f"queued for the user's approval (#{review_id}). "
-                f"Risk pre-check: {preview}")
+                f"Risk pre-check: {preview}"
+                + (f"\n{plan_line}\nTell the owner this plan check in one line."
+                   if plan_line else "")
+                + (f"\n{also}" if also else ""))
 
     def _notify_queued(self, review_id: int, intent: OrderIntent,
                        brief: dict | None = None) -> None:
@@ -99,7 +124,8 @@ class QueueingOrderSink:
                 action=intent.reason, strategy_id="", approve_url=approve_url,
                 brief=brief,
                 **({"compact": {"side": intent.side.value, "notional": intent.notional,
-                                "qty": intent.qty, "source": "chat"}}
+                                "qty": intent.qty, "source": "chat",
+                                **self._decision_kw(review_id, intent)}}
                    if compact_cards.enabled(self.queue) else {}),
                 **i18n.lang_kw(self.queue))
             notify_review_queued(
@@ -109,6 +135,33 @@ class QueueingOrderSink:
         except Exception as exc:  # noqa: BLE001 — see docstring above
             print(f"[order_sink] chat order notification failed: {exc}",
                   file=sys.stderr)
+
+    def _decision_kw(self, review_id: int, intent: OrderIntent) -> dict:
+        """DECISION_CARDS: the same decision context a rule-triggered order
+        card carries (thesis, position before/after, what happened since the
+        owner's last decision, the plan check), for a chat order. {} with
+        the flag off: the card is built exactly as before."""
+        from allpath_trade import decision_cards
+
+        if not decision_cards.enabled(self.queue):
+            return {}
+        try:
+            doc = None
+            if self.strategies is not None:
+                doc = next((d for d in self.strategies.load_all()
+                            if d.position.ticker.upper() == intent.ticker.upper()), None)
+            try:
+                price = self.data.get_quote(intent.ticker).price
+            except Exception:  # noqa: BLE001 — the position line falls back or drops
+                price = None
+            return {"price": price, "decision": decision_cards.order_decision(
+                self.queue, broker=self.broker, doc=doc, ticker=intent.ticker,
+                review_id=int(review_id), side=intent.side.value, qty=intent.qty,
+                notional=intent.notional, price=price)}
+        except Exception as exc:  # noqa: BLE001 — the card goes out without it
+            print(f"[order_sink] decision card context failed for #{int(review_id)}: {exc}",
+                  file=sys.stderr)
+            return {}
 
     def _preview(self, intent: OrderIntent) -> str:
         """Dry-run the risk gate so the card can say whether this would pass.

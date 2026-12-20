@@ -154,8 +154,19 @@ ACCOUNT_NOTES: dict[str, str] = {
 }
 
 
-def _account_section(account: str) -> str:
+# V2 track C: the `paper` slot when PRACTICE_MODE is on
+# (allpath_trade/broker/practice.py). Used only for that broker.
+PRACTICE_ACCOUNT_NOTE = (
+    "a PRACTICE account built into this app: virtual cash, no broker and no "
+    "real money anywhere; an approved order is filled at once at the latest "
+    "quote (free market data, possibly delayed), also outside market hours; "
+    "say \"practice\" when you talk about its money or trades")
+
+
+def _account_section(account: str, broker: Broker | None = None) -> str:
     note = ACCOUNT_NOTES.get(account, "unrecognized account")
+    if account == "paper" and getattr(broker, "name", "") == "practice":
+        note = PRACTICE_ACCOUNT_NOTE
     return f"\n## Account\nACCOUNT: {account} — {note}\n"
 
 
@@ -175,6 +186,19 @@ OUTPUT_LANGUAGE_NOTE = """\
 Write everything you produce in English: chat replies, reflection reports
 and their SUMMARY, memory writes, strategy text, and proposal rationales.
 Do this even when the user writes to you in another language.
+"""
+
+
+# AGENT_LANGUAGE=auto (opt-in, chat only): replaces OUTPUT_LANGUAGE_NOTE in
+# the chat prompt. With the setting unset (or `en`) the prompt is exactly
+# what it was. The nightly reflection is never given this note.
+AUTO_LANGUAGE_NOTE = """\
+
+## Output language
+Reply to the owner in the language they write to you in: if their message is
+in Chinese, answer in Chinese; if it is in English, answer in English. Write
+everything else in English: memory writes, strategy text, and proposal
+reasons and rationales (the app's pages and cards are in English).
 """
 
 
@@ -246,7 +270,8 @@ def read_live_positions(broker: Broker) -> tuple[dict[str, Position] | None,
 def build_system_prompt(*, identity: str, broker: Broker, journal: TradeJournal,
                         strategies: StrategyStore, queue: ReviewQueue,
                         memory: MemoryStore | None = None,
-                        account: str | None = None, lang: str = "en") -> str:
+                        account: str | None = None, lang: str = "en",
+                        reply_language: str | None = None) -> str:
     """Frozen snapshot, assembled once per session (stable prompt prefix).
 
     `account` is optional (None omits the section entirely) so every
@@ -259,10 +284,14 @@ def build_system_prompt(*, identity: str, broker: Broker, journal: TradeJournal,
     # own language note in place of the English-only one.
     from allpath_trade.i18n import language_note
 
-    parts = [identity, language_note(lang) or OUTPUT_LANGUAGE_NOTE, MARKET_MECHANICS_NOTE,
+    # `reply_language="auto"` (AGENT_LANGUAGE=auto, only the chat passes
+    # it): replies follow the owner's language. None keeps the old prompt.
+    parts = [identity, (language_note(lang)
+                        or (AUTO_LANGUAGE_NOTE if reply_language == "auto"
+                            else OUTPUT_LANGUAGE_NOTE)), MARKET_MECHANICS_NOTE,
              SCREENSHOT_NOTE, OPTIONS_ACTIONS_NOTE, REARM_NOTE]
     if account is not None:
-        parts.append(_account_section(account))
+        parts.append(_account_section(account, broker))
     parts.append("\n## Current snapshot (as of session start)\n")
     try:
         acct = broker.get_account()

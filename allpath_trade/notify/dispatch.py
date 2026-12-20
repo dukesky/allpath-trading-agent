@@ -154,6 +154,9 @@ def push_telegram_review_queued(*, queue: ReviewQueue, app_state: AppState | Non
             # A compact card (allpath_trade/compact_cards.py): same hint,
             # one short line. Only ever printed here, where replies work.
             from allpath_trade.compact_cards import ORDER_THREAD_HINT as hint
+        if getattr(body, "decision", False):
+            # DECISION_CARDS: the card invites a reply to discuss it.
+            from allpath_trade.decision_cards import DISCUSS_HINT as hint
         if advisor.is_act_row(queue, row):
             hint = ""  # the act line on the card already says what a reply does
         html = to_telegram_html(_prefixed_for_telegram(account, body + i18n.tr(lang, hint)))

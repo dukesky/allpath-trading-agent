@@ -3,6 +3,15 @@
 {% block content %}
 <h1>Dashboard {% include "_account_chip.html" %}</h1>
 {% include "_regime_banner.html" %}
+{% if catchup %}
+{# V2 Track A "since you last looked": shown after a gap of more than 36h,
+   summarised from the event feed (web/timeline.py). #}
+<div class="card catchup-card">
+  <p><strong>While you were away ({{ catchup.away_hours|round|int }}h):</strong> {{ catchup.sentence }}.{% if catchup.pending_now %} {{ catchup.pending_now }} pending now.{% endif %}</p>
+  {% if catchup.headlines %}<ul>{% for e in catchup.headlines %}<li>{{ e.title }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted"><a href="/timeline">Open the timeline</a></p>
+</div>
+{% endif %}
 <p class="{{ 'warn' if sentinel_status.warn else 'muted' }}">{{ sentinel_status.text }} <span class="chip market-pill {{ 'open' if market_open else 'closed' }}"><span class="dot">●</span> Market {{ 'open' if market_open else 'closed' }}</span></p>
 
 {% if breaker_tripped %}
@@ -22,13 +31,13 @@
    other broker failure uses), but this account specifically also gets a
    pointer at exactly what to do next. #}
 <div class="card">
-  <p>Connect your Alpaca paper account → <a href="/setup?step=2">Setup step 2</a></p>
+  <p>No account is connected yet. Choose the built-in practice account (no sign-up) or an Alpaca paper account → <a href="/setup?step=2">Setup step 2</a></p>
 </div>
 {% endif %}
 {% endif %}
 {% if account %}
 <div class="metrics">
-  <div class="card metric"><div class="label">Equity</div><div class="value">{{ account.equity | money }}</div></div>
+  <div class="card metric"><div class="label">{{ 'Practice equity' if practice_mode and current_account == 'paper' else 'Equity' }}</div><div class="value">{{ account.equity | money }}</div></div>
   <div class="card metric"><div class="label">Cash</div><div class="value">{{ account.cash | money }}</div></div>
   <div class="card metric"><div class="label">Buying power</div><div class="value">{{ account.buying_power | money }}</div></div>
 </div>
@@ -37,17 +46,40 @@
 <h2>Equity history</h2>
 <div class="tabs">
   {% for key, label in range_labels.items() %}
-  <a href="/?range={{ key }}" class="tab-link{% if range == key %} on{% endif %}">{{ label }}</a>
+  <a href="/dashboard?range={{ key }}" class="tab-link{% if range == key %} on{% endif %}">{{ label }}</a>
   {% endfor %}
 </div>
+{# Index comparison (web/api/benchmarks.py, static/benchmarks.js): the
+   chips switch the chart to percent change since the range's first day,
+   with SPY/QQQ or any ticker next to the account's own line. Display only.
+   With nothing switched on the chart below is the server-drawn dollar
+   chart, exactly as before, and no market data is fetched for it. #}
+<div class="bench-bar" id="bench" data-range="{{ range }}" data-account="{{ current_account }}">
+  <span class="bench-bar-label" id="bench-label">Compare with</span>
+  <span class="bench-chips" role="group" aria-labelledby="bench-label">
+    <button type="button" class="bench-chip" data-symbol="SPY" aria-pressed="false">S&amp;P 500 (SPY)</button>
+    <button type="button" class="bench-chip" data-symbol="QQQ" aria-pressed="false">Nasdaq 100 (QQQ)</button>
+  </span>
+  <form class="bench-add" id="bench-add" autocomplete="off">
+    <input id="bench-input" name="symbol" placeholder="Add a ticker" aria-label="Add a ticker to compare" maxlength="10" spellcheck="false" autocapitalize="characters" size="11">
+    <button type="submit">Add</button>
+  </form>
+  <span class="bench-msg muted" id="bench-msg" role="status" aria-live="polite"></span>
+</div>
+<div class="equity-head">
 {% if equity_current is not none %}
 <p>
   <span style="font-family:var(--mono); font-size:23px; font-weight:500">{{ equity_current | money }}</span>
   {% if equity_change_str %}<span class="{{ 'up' if equity_up else 'down' }}"> {{ equity_change_str }} ({{ equity_change_pct_str }})</span>{% endif %}
 </p>
 {% endif %}
-<div class="card">{{ equity_svg_markup | svg }}</div>
+<div class="bench-summary" id="bench-summary" hidden></div>
+</div>
+<div class="card equity-card">{{ equity_svg_markup | svg }}<div class="bench-chart" id="bench-chart" hidden></div></div>
+<p class="bench-readout muted" id="bench-readout" hidden></p>
 {% if equity_since %}<p class="muted" style="font-size:12.5px; margin-top:6px">{{ equity_since }}</p>{% endif %}
+<div class="bench-notes muted" id="bench-notes" hidden></div>
+<script src="/static/benchmarks.js?v={{ benchmarks_js_v }}" defer></script>
 
 <h2>Positions</h2>
 {% if positions %}
@@ -144,7 +176,7 @@
   </div>
   {% endif %}
 </a>
-{% else %}<p class="muted">No strategies yet. Ask the agent to draft one in <a href="/chat">Chat</a> — it lands on Pending for your approval and starts as a draft until you activate it.</p>{% endfor %}
+{% else %}<p class="muted">No strategies yet. Tell the agent which stock you are thinking about in <a href="/chat">Chat</a> — its plan lands under Action needed for your approval and starts as a draft until you activate it.</p>{% endfor %}
 {% for e in strategy_errors %}<p class="error">{{ e }}</p>{% endfor %}
 
 {# C3: on shadow, nothing in this table was ever submitted from here -- each

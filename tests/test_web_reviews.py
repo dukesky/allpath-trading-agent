@@ -181,7 +181,8 @@ def test_gate_rejection_is_visible_now_and_on_a_later_visit(client):
         ticker="AAPL", side=OrderSide.SELL, notional="10000", reason="rule r1"))
     r = client.post(f"/reviews/{rid}/approve")
     assert r.status_code == 200
-    assert "rejected by the risk gate" in r.text.lower()
+    assert "you approved it, but it was not placed: stopped by the safety limits" in r.text.lower()
+    assert "you can sell at most what you hold, about $2,000" in r.text.lower()
 
     row = client.app.state.holder.get().queue.get(rid)
     # The review WAS claimed -- approve() flips status before executing --
@@ -193,7 +194,7 @@ def test_gate_rejection_is_visible_now_and_on_a_later_visit(client):
     # tell "blocked by the gate" apart from "the order was filled", even
     # though both persist as status == "approved".
     body = client.get("/reviews").text
-    assert "blocked by the risk gate" in body.lower()
+    assert "you approved it, but it was not placed: stopped by the safety limits" in body.lower()
     assert "order submitted" not in body.lower()
 
 
@@ -251,7 +252,10 @@ def test_chat_sourced_review_does_not_render_a_bare_strategy_slash_rule(client):
              condition="proposed in conversation")
     body = client.get("/reviews").text
     assert "/ — triggered" not in body
-    assert "from chat" in body.lower()
+    # The order is proposed by the agent's propose_order tool, not typed by
+    # the owner: the card says so, and does not claim the owner asked.
+    assert "Proposed by the agent in your conversation" in body
+    assert "you asked for it" not in body.lower()
 
 
 # --- Part C: card readability -------------------------------------------
@@ -499,8 +503,8 @@ def test_approve_stale_revision_leaves_it_pending_with_a_message(client):
 def test_pending_revision_card_does_not_say_triggered_on(client):
     rid = queue_revision(client)
     body = client.get("/reviews").text
-    assert f"#{rid}" in body
-    assert "revision" in body.lower()
+    assert f" {rid}</span>" in body
+    assert "strategy change proposed by the nightly review" in body.lower()
     assert "triggered on" not in body.lower()
 
 
@@ -510,7 +514,7 @@ def test_revision_card_is_english_only(client):
     # card specifically -- only against order-review cards.
     rid = queue_revision(client)
     body = client.get("/reviews").text
-    assert f"#{rid}" in body
+    assert f" {rid}</span>" in body
     assert_english_only(body)
 
 
@@ -613,7 +617,7 @@ def test_revision_card_escapes_script_tags_in_yaml_lines(client):
         new_yaml=CURRENT_S1_YAML.replace(
             'target_weight: 15%', 'target_weight: "<script>alert(1)</script>"'))
     body = client.get("/reviews").text
-    assert f"#{rid}" in body
+    assert f" {rid}</span>" in body
     assert "<script>alert(1)</script>" not in body
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
 
@@ -768,7 +772,7 @@ def new_strategy_yaml(*, authorization=None, status="draft"):
 def test_reflection_card_shows_reflection_chip(client):
     queue_revision(client)
     body = client.get("/reviews").text
-    assert '<span class="chip">reflection</span>' in body
+    assert '<span class="chip">nightly review</span>' in body  # polish: plain words
 
 
 def test_chat_card_shows_chat_chip(client):
@@ -981,7 +985,7 @@ def test_superseded_revision_renders_in_resolved_history_with_note(client):
         source="chat")
     queue.supersede_pending_chat_revision("s1", note="replaced by a newer chat draft")
     body = client.get("/reviews").text
-    assert f"#{old_rid}" in body
+    assert f" {old_rid}</span>" in body
     assert "Superseded" in body
     assert "replaced by a newer chat draft" in body
 
@@ -1018,7 +1022,7 @@ def test_shadow_edit_card_renders_title_and_before_after(client):
     # The card only shows on the CURRENT account's view -- switch first.
     client.post("/account/switch", data={"account": "shadow"})
     body = client.get("/reviews").text
-    assert f"#{rid}" in body
+    assert f" {rid}</span>" in body
     assert "Set cash" in body
     assert "777" in body
 
@@ -1152,7 +1156,7 @@ def test_reset_card_does_not_list_tickers(client):
     client.post("/account/switch", data={"account": "shadow"})
     body = client.get("/reviews").text
 
-    assert f"#{rid}" in body
+    assert f" {rid}</span>" in body
     assert "Tickers" not in body
 
 
@@ -1346,9 +1350,10 @@ def test_regime_chip_paper_auto(client):
 
 
 def test_regime_chip_paper_unset(client):
+    # V2 Track A: the chip is hidden while no regime is set.
     body = client.get("/reviews").text
-    assert "Regime not set" in body
-    assert "No paper-study regime set; revisions follow the fallback flag" in body
+    assert "Regime not set" not in body
+    assert "regime-chip" not in body
 
 
 def test_regime_chip_shadow_follows_effective_flag(client):

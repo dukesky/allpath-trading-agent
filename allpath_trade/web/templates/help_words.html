@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}What do these words mean? · AllPath Trade{% endblock %}
+{% block content %}
+<h1>What do these words mean?</h1>
+<p class="muted" style="max-width:720px">The pages say things in everyday words. Some of them have a precise name
+that you will meet in strategy files, in messages from the agent and in the documentation. Both are listed here.</p>
+<div class="card">
+  <table class="glossary">
+    <thead><tr><th>On the page</th><th>Precise term</th><th>What it means</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr id="{{ row.key | replace(' ', '-') }}"><td><strong>{{ row.plain }}</strong></td>
+          <td>{% if row.precise != row.plain %}<code>{{ row.precise }}</code>{% else %}<span class="muted">the same</span>{% endif %}</td>
+          <td>{{ row.meaning }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="hint"><a href="/">Back to the Desk</a></p>
+{% endblock %}

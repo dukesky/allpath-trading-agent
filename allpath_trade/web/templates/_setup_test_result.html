@@ -1,8 +1,12 @@
-{# setup-wizard T3: htmx-swapped result of a Test button on the wizard.
-   Same shape as _settings_test_result.html, different follow-up sentence
-   (the wizard's save button is "Save & continue", not "Save settings").
-   `message` is always one of routes/setup.py's own strings or a sanitized
-   exception -- never the key that was typed, which `_sanitize_error`
-   redacts before this is ever rendered. #}
-<p class="{{ 'up' if ok else 'down' }}">{{ message }}</p>
-{% if ok %}<p class="hint" style="margin-top:2px">Working. Click "Save &amp; continue" to keep it.</p>{% endif %}
+{# htmx-swapped result of a Test button on the wizard. `message` is one of
+   routes/setup.py's own sentences; `detail` is the sanitized technical
+   error (never the key that was typed, which `_sanitize_error` redacts
+   before this is rendered). #}
+<p class="test-result {{ 'up' if ok else 'down' }}"><strong>{{ 'Passed.' if ok else 'Did not work.' }}</strong> {{ message }}</p>
+{% if ok %}<p class="hint" style="margin-top:2px">Click "Save and continue" to keep it.</p>{% endif %}
+{% if detail %}<details class="hint" style="margin-top:2px"><summary>Technical details</summary>{{ detail }}</details>{% endif %}
+{# The LLM test only: the result rides the step-1 form as a hidden field,
+   so "Save and continue" knows whether what it saves was tested and
+   passed. The page removes this fragment when a field changes. #}
+{% if llm_test and not ok %}<p class="hint" style="margin-top:2px">You can still save and continue, but your advisor cannot answer until this works. The next steps will remind you.</p>{% endif %}
+{% if llm_test %}<input type="hidden" name="llm_test" value="{{ llm_test }}">{% endif %}

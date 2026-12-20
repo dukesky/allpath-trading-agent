@@ -663,7 +663,7 @@ def test_pending_page_shows_the_brief_above_the_collapsed_analysis(tmp_path, mon
     for label, text in (("Why", BRIEF["why"]), ("Risk", BRIEF["risk"]),
                         ("Plan", BRIEF["plan"])):
         assert f"<strong>{label}:</strong> {text}" in card
-    assert card.index("decision-brief") < card.index("<details")
+    assert card.index("decision-brief") < card.index("<details class=\"agent-analysis")
     assert "Long analysis text." in card  # the full analysis is still there
     assert 'action="/reviews/1/approve"' in card
     assert_english_only(card)

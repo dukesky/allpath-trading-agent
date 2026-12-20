@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     alpaca_api_key: str = ""
     alpaca_secret_key: str = ""
     alpaca_paper: bool = True
+    # Practice account (allpath_trade/broker/practice.py, V2 track C): on, the
+    # `paper` account uses a built-in simulated broker with virtual cash and
+    # needs no Alpaca account; the Alpaca keys, if any, are then unused. Off
+    # (the default) is the behaviour before this setting existed. Set by the
+    # setup wizard and by Settings -> Account. PRACTICE_STARTING_CASH is the
+    # amount the practice account was last opened or reset with.
+    practice_mode: bool = False
+    practice_starting_cash: Decimal = Field(default=Decimal(100000), ge=100, le=10000000)
     db_path: Path = Path("allpath-trade.db")
     smtp_host: str = ""
     # 1-65535: the valid TCP port range -- 0 and negative values aren't a
@@ -93,6 +101,37 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    # LLM_PROVIDER=local (V2 track C): any server that speaks the OpenAI chat
+    # API on the user's own machine or network, e.g. Ollama
+    # (http://localhost:11434/v1) or LM Studio (http://localhost:1234/v1).
+    # LLM_BASE_URL is its address; LLM_LOCAL_API_KEY is only for a server
+    # that asks for one. Neither is read for any other provider.
+    llm_base_url: str = ""
+    llm_local_api_key: str = ""
+
+    @field_validator("openrouter_api_key", "openai_api_key", "anthropic_api_key",
+                     "llm_local_api_key")
+    @classmethod
+    def _strip_provider_key(cls, v: str) -> str:
+        # A key pasted with a space or newline around it passed the wizard's
+        # "Test it" (which strips) but failed every real call (401 "Missing
+        # Authentication header"): strip it where settings are read, so the
+        # test and the runtime use the same value.
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("llm_base_url")
+    @classmethod
+    def _llm_base_url_needs_a_scheme(cls, v: str) -> str:
+        if not v:
+            return v
+        stripped = v.strip().rstrip("/")
+        parsed = urlsplit(stripped)
+        if (parsed.scheme.lower() not in ("http", "https") or not parsed.netloc
+                or any(ch.isspace() for ch in stripped)):
+            raise ValueError(
+                "must be empty or a URL with http:// or https:// and a host")
+        return stripped
+
     chat_model: str = "anthropic/claude-sonnet-5.5"
     review_model: str = "anthropic/claude-haiku-4.5"
     # Consolidation decides what enters long-term memory; a bad call there
@@ -264,6 +303,63 @@ class Settings(BaseSettings):
     shadow_pre_trade_consult: bool | None = None
     act_prompt_cards: bool = False
     shadow_act_prompt_cards: bool | None = None
+    # AllPath V2, track B. Every flag below
+    # follows the bare/shadow_ pattern (read through `account_flag`), is off
+    # by default, and must stay off for paper while its study runs.
+    # REFLECTION_DECISION_HISTORY: the reflection briefing lists the last 14
+    # days of decisions (allpath_trade/decision_memory.py) and
+    # propose_strategy_revision refuses a proposal the owner already
+    # rejected, or that is still waiting, unless it says what changed.
+    reflection_decision_history: bool = False
+    shadow_reflection_decision_history: bool | None = None
+    # REVISION_LIFECYCLE: a new reflection proposal replaces older pending
+    # reflection proposals for the same strategy, and each one expires
+    # (status `expired`) after REVISION_EXPIRY_TRADING_DAYS trading days.
+    revision_lifecycle: bool = False
+    shadow_revision_lifecycle: bool | None = None
+    revision_expiry_trading_days: int = Field(default=3, ge=1, le=20)
+    # REJECT_REASONS: after a Telegram Reject the owner can tap a reason
+    # (Not now / Disagree with thesis / Too big / Other); the approve-link
+    # page offers the same choice and a note. Stored on the review.
+    reject_reasons: bool = False
+    shadow_reject_reasons: bool | None = None
+    # DECISION_CARDS: richer compact cards (thesis, position before/after,
+    # what happened since the last decision, recommendation, what happens if
+    # ignored, expiry). Only has an effect where COMPACT_CARDS is on too.
+    decision_cards: bool = False
+    shadow_decision_cards: bool | None = None
+    # DAILY_BRIEF: a two-paragraph Telegram brief after the nightly
+    # reflection (allpath_trade/day_brief.py).
+    daily_brief: bool = False
+    shadow_daily_brief: bool | None = None
+    # CATCH_UP: after more than ~36 h away, the next brief / first reply
+    # opens with "Since you last looked (N days): ...".
+    catch_up: bool = False
+    shadow_catch_up: bool | None = None
+    # IMPULSE_GUARD: a chat trade request that contradicts the owner's plan
+    # or the strategy's own rules is named before anything is drafted.
+    # Advisory only; it never blocks.
+    impulse_guard: bool = False
+    shadow_impulse_guard: bool | None = None
+    # AllPath V2, track D. Same bare/shadow_
+    # pattern, off by default, and off for paper while its study runs.
+    # PLAN_PROFILE: the owner's long-term plan (allpath_trade/plan_profile.py)
+    # -- horizon, goals, size limits, cash floor, the loss they can stand,
+    # their own rules. Chat and the nightly reflection see it, every proposal
+    # carries a one-line plan check (allpath_trade/plan_check.py), and the
+    # agent can only PROPOSE a change to it; the owner confirms.
+    plan_profile: bool = False
+    shadow_plan_profile: bool | None = None
+    # WEEKLY_REVIEW: once a week, one message and a web page per account
+    # (allpath_trade/weekly_review.py): the account against the plan, the
+    # owner's decisions and how the older ones turned out, what the agent
+    # got wrong, habits, at most two suggestions.
+    weekly_review: bool = False
+    shadow_weekly_review: bool | None = None
+    # LESSONS: dated lessons the owner accepted (allpath_trade/lessons.py),
+    # shown to chat and the reflection; the owner can retire one.
+    lessons: bool = False
+    shadow_lessons: bool | None = None
     agent_language: str = "en"
     shadow_agent_language: str | None = None
 
@@ -273,8 +369,12 @@ class Settings(BaseSettings):
         if v is None or v == "":
             return v
         value = v.strip().lower()
-        if value not in ("en", "zh"):
-            raise ValueError("must be en or zh")
+        # `auto` (opt-in; the wizard writes it for a genuinely new install):
+        # chat replies follow the language the owner writes in. Everything
+        # else the app builds (cards, digests, receipts) stays English, as
+        # with `en` (i18n.account_language reads `auto` as `en`).
+        if value not in ("en", "zh", "auto"):
+            raise ValueError("must be en, zh or auto")
         return value
     # Options trading gate: enable options trading when set. .env-only by
     # design -- options trading is an opt-in feature requiring deliberate

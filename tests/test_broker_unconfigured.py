@@ -18,7 +18,8 @@ from allpath_trade.broker.base import (
 from allpath_trade.broker.unconfigured import UnconfiguredBroker
 from allpath_trade.config import Settings
 
-MESSAGE = "Alpaca keys are not set — finish setup"
+MESSAGE = ("No account is connected yet — finish setup (choose the practice "
+           "account, or add Alpaca paper keys)")
 
 
 def test_unconfigured_broker_is_a_broker_named_unconfigured():

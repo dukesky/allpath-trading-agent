@@ -56,7 +56,7 @@ def _lifecycle_chips(doc: StrategyDoc, has_pending: bool) -> list[str]:
     if triggered:
         chips.append(f"{triggered} triggered")
     if has_pending:
-        chips.append("pending review")
+        chips.append("pending")
     return chips
 
 
@@ -138,8 +138,10 @@ def index(request: Request) -> HTMLResponse:
         "error": request.query_params.get("error"), **nav_context(request)})
 
 
-@router.get("/strategies/{strategy_id}", response_class=HTMLResponse)
+@router.get("/strategies/{strategy_id}/classic", response_class=HTMLResponse)
 def detail(request: Request, strategy_id: str) -> HTMLResponse:
+    """The pre-V2 detail page (raw YAML, versions table). V2's strategy
+    workspace now answers at /strategies/{id} (web/routes/v2.py)."""
     c = bundle(request)
     if not is_valid_strategy_id(strategy_id):
         return _not_found(request, c, "Strategy not found")

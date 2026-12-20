@@ -395,6 +395,58 @@ code { font-family:var(--mono); }
 .equity-svg.down polyline { stroke: var(--down); }
 .equity-svg.down .area { fill: var(--down-soft); }
 
+/* --- Index comparison on the equity chart (static/benchmarks.js) -------
+   Each line differs by colour AND dash pattern AND is named in the legend
+   and the summary row, so nothing relies on colour alone. The chart div is
+   the same 200px as the server SVG it replaces, so toggling never moves
+   the page under the chart. */
+:root { --bench-you: var(--text); --bench-1: #7f9cf5; --bench-2: #fbbf24;
+  --bench-3: #2dd4bf; --bench-4: #f472b6; }
+@media (prefers-color-scheme: light) {
+  :root { --bench-1: #2f55c4; --bench-2: #a35f00; --bench-3: #0f7f73; --bench-4: #b8327f; }
+}
+.bench-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  margin:-10px 0 12px; font-size:13px; }
+.bench-bar-label { color:var(--muted); }
+.bench-chips { display:inline-flex; flex-wrap:wrap; gap:6px; }
+.bench-chip { border-radius:999px; padding:3px 11px; font-size:12.5px; color:var(--muted);
+  display:inline-flex; align-items:center; gap:6px; }
+.bench-chip::before { content:""; width:9px; height:9px; border-radius:2px;
+  border:1px solid var(--muted-2); }
+.bench-chip[aria-pressed="true"] { color:var(--text); border-color:var(--accent);
+  background:var(--accent-soft); }
+.bench-chip[aria-pressed="true"]::before { background:var(--accent); border-color:var(--accent); }
+.bench-remove { border-radius:999px; padding:1px 8px; margin-left:-4px; font-size:14px;
+  line-height:1.4; color:var(--muted); }
+.bench-add { display:inline-flex; gap:4px; margin:0; }
+.bench-add input { width:8.5em; padding:3px 8px; font-size:12.5px; text-transform:uppercase; }
+.bench-add input::placeholder { text-transform:none; }
+.bench-add button { padding:3px 10px; font-size:12.5px; }
+.bench-msg { font-size:12.5px; }
+.bench-summary { margin:15px 0; min-height:37px; font-size:14px; line-height:20px; }
+.bench-summary .row { display:flex; flex-wrap:wrap; gap:2px 14px; }
+.bench-summary .item { white-space:nowrap; }
+.bench-summary .item b { font-family:var(--mono); font-weight:600; }
+.bench-summary .bench-gap { color:var(--muted); font-size:12.5px; line-height:17px; }
+.bench-swatch { display:inline-block; vertical-align:middle; margin-right:5px; }
+.bench-chart svg:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.bench-chart text { fill:var(--muted); }
+.bench-chart .zero { stroke:var(--line); stroke-dasharray:3 3; }
+.bench-chart .cursor { stroke:var(--muted-2); }
+.bench-chart .s0 { stroke:var(--bench-you); }
+.bench-chart .s1 { stroke:var(--bench-1); }
+.bench-chart .s2 { stroke:var(--bench-2); }
+.bench-chart .s3 { stroke:var(--bench-3); }
+.bench-chart .s4 { stroke:var(--bench-4); }
+.bench-summary .s0, .bench-notes .s0 { stroke:var(--bench-you); }
+.bench-summary .s1 { stroke:var(--bench-1); }
+.bench-summary .s2 { stroke:var(--bench-2); }
+.bench-summary .s3 { stroke:var(--bench-3); }
+.bench-summary .s4 { stroke:var(--bench-4); }
+.bench-readout { font-size:12.5px; margin:6px 0 0; min-height:1.6em; font-family:var(--mono); }
+.bench-notes { font-size:12.5px; margin-top:6px; }
+.bench-notes p { margin:2px 0; }
+
 /* --- Dashboard strategy cards ------------------------------------------
    Signature detail: each key-level chip is tinted by what it actually
    means for the position (stop/target/add-zone), reusing the same
@@ -538,8 +590,7 @@ details.agent-analysis[open] summary::before { content:"▾ "; }
    rules -- no hardcoded color appears below. */
 
 /* Progress header: the four step names, the current one highlighted, the
-   ones behind it marked done. A list, not a row of links: steps are
-   reached by finishing or skipping them, never by clicking the header. */
+   ones behind it marked done. Each name links to its step. */
 .setup-progress { list-style:none; display:flex; flex-wrap:wrap; gap:8px;
   margin:0 0 22px; padding:0; }
 .setup-progress .step { display:flex; align-items:center; gap:8px;
@@ -582,6 +633,32 @@ details.agent-analysis[open] summary::before { content:"▾ "; }
 .setup-skip { margin-top:20px; }
 .setup-skip button { color:var(--muted); font-size:13px; padding:6px 12px; }
 
+/* V2 track C: the three-step wizard. One column, easy to read on a phone. */
+.setup-wrap { max-width:720px; margin:0 auto; }
+.setup-lead { margin:-6px 0 18px; font-size:14px; line-height:1.6; }
+.setup-progress .step a { display:flex; align-items:center; gap:8px; color:inherit;
+  text-decoration:none; }
+.setup-step h2 { margin-top:0; }
+.setup-step .card p { line-height:1.6; }
+.choice-list { display:flex; flex-direction:column; gap:8px; margin:14px 0 12px; }
+.choice { display:flex; align-items:flex-start; gap:10px; padding:11px 13px; margin:0;
+  border:1px solid var(--line); border-radius:10px; cursor:pointer; font-size:14px;
+  line-height:1.5; color:var(--text); }
+.choice input { margin-top:3px; flex:0 0 auto; width:auto; }
+.choice:has(input:checked) { border-color:var(--accent); background:var(--accent-soft); }
+.choice:focus-within { outline:2px solid var(--accent); outline-offset:1px; }
+.choice-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 4px; }
+.pill { display:inline-flex; align-items:center; gap:6px; padding:7px 13px; margin:0;
+  border:1px solid var(--line); border-radius:999px; cursor:pointer; font-size:13.5px;
+  color:var(--text); }
+.pill input { width:auto; margin:0; }
+.pill:has(input:checked) { border-color:var(--accent); background:var(--accent-soft); }
+.button-link { display:inline-flex; align-items:center; padding:8px 14px; font-size:13.5px;
+  color:var(--muted); text-decoration:none; border:1px solid var(--line); border-radius:8px; }
+.test-result { margin:12px 0 0; font-size:13.5px; line-height:1.55; }
+.setup-skip { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.setup-step .row form { margin:0; }
+
 @media (max-width:640px) {
   nav { gap:14px; padding:13px 16px; }
   main { padding:20px 16px 48px; }
@@ -590,3 +667,46 @@ details.agent-analysis[open] summary::before { content:"▾ "; }
   .metrics { gap:10px; }
   .strategy-card-price { order:2; }
 }
+
+/* V2 track C: a plain word whose precise term is in the tooltip. */
+abbr.term { text-decoration:underline dotted; text-underline-offset:3px; cursor:help; }
+.glossary td { vertical-align:top; padding:8px 10px; line-height:1.5; }
+.glossary td:first-child { white-space:nowrap; }
+/* On a phone the three columns do not fit 375px: each word becomes a block
+   (the word, then its precise term, then the meaning). */
+@media (max-width: 600px) {
+  .glossary thead { display:none; }
+  .glossary tr { display:block; padding:8px 0; border-bottom:1px solid var(--line); }
+  .glossary td { display:block; padding:2px 4px; }
+  .glossary td:first-child { white-space:normal; }
+}
+.words-link { font-size:12.5px; }
+/* A word jumped to from another page (/help/words#cooling-off) starts below
+   the sticky top bar, not under it; the bar is taller once it wraps. */
+.glossary tr[id] { scroll-margin-top:72px; }
+@media (max-width: 860px) { .glossary tr[id] { scroll-margin-top:140px; } }
+/* On a phone the Settings sections wrap to more rows, as the top nav does,
+   instead of scrolling sideways with the last ones cut off. */
+@media (max-width: 860px) {
+  #settings-tabs { flex-wrap:wrap; overflow-x:visible; row-gap:4px; }
+  #settings-tabs .tab-link { padding:7px 10px; white-space:nowrap; }
+  #settings-tabs .tabs-more { flex:1 1 auto; min-width:0; max-width:100%; flex-wrap:wrap;
+    white-space:normal; margin-left:0; }
+}
+.tabs-more { display:inline-flex; align-items:center; gap:4px; flex-wrap:nowrap; flex:0 0 auto;
+  white-space:nowrap; margin-left:6px; }
+.tabs-more summary { flex:0 0 auto; }
+.tabs-more summary { cursor:pointer; color:var(--muted); font-size:13px; padding:6px 8px; list-style:none; }
+.tabs-more summary::before { content:"▸ "; }
+.tabs-more[open] summary::before { content:"▾ "; }
+.tabs-more summary::-webkit-details-marker { display:none; }
+.advanced-block { margin-top:14px; border-top:1px solid var(--line); padding-top:10px; }
+.advanced-block summary { cursor:pointer; font-size:13.5px; color:var(--muted); }
+.empty-state { max-width:640px; }
+.empty-state p { line-height:1.6; }
+
+/* A rule's condition in plain words; the exact rule folds out (rule_words.py). */
+details.exact-rule { display:inline; font-size:12px; }
+details.exact-rule > summary { display:inline; cursor:pointer; list-style:none; text-decoration:underline dotted; }
+details.exact-rule > summary::-webkit-details-marker { display:none; }
+details.exact-rule[open] > code { display:block; margin-top:2px; }

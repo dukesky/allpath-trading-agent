@@ -14,6 +14,7 @@ from allpath_trade.execution import refresh_pending_fills
 from allpath_trade.notify import events
 from allpath_trade.sentinel import SentinelReport
 from allpath_trade.store.accounts import DEFAULT_ACCOUNT
+from allpath_trade.config import account_flag
 from allpath_trade.store.app_state import (
     SENTINEL_HEARTBEAT_KEY,
     SENTINEL_LAST_OK_KEY,
@@ -795,6 +796,24 @@ def run_daily_jobs(components, verbose: bool = False) -> bool:
         ok = run_checkin_step(components, verbose=verbose) and ok
     except Exception as exc:  # noqa: BLE001 — a failed check-in must not stop the rest
         print(f"[checkin:shadow] failed: {exc}", file=sys.stderr)
+        ok = False
+
+    try:  # V2 daily brief (off unless DAILY_BRIEF for an account)
+        from allpath_trade.day_brief import send_day_briefs
+
+        ok = send_day_briefs(components, verbose=verbose) and ok
+    except Exception as exc:  # noqa: BLE001 — a failed brief must not stop the rest
+        print(f"[brief] failed: {exc}", file=sys.stderr)
+        ok = False
+
+    try:  # V2 weekly review (off unless WEEKLY_REVIEW for an account; Fridays)
+        if any(account_flag(components.settings, "weekly_review", a)
+               for a in components.accounts):
+            from allpath_trade.weekly_review import run_weekly_step
+
+            ok = run_weekly_step(components, verbose=verbose) and ok
+    except Exception as exc:  # noqa: BLE001 — a failed review must not stop the rest
+        print(f"[weekly] failed: {exc}", file=sys.stderr)
         ok = False
 
     try:

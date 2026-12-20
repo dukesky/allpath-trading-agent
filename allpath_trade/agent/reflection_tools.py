@@ -37,6 +37,9 @@ def register_reflection_tools(registry: ToolRegistry, *, strategies: StrategySto
                               views_for: Callable[[str], list[dict]] | None = None,
                               card_brief: bool = False,
                               compact_brief: bool = False,
+                              decision_history: bool = False,
+                              lifecycle_days: int | None = None,
+                              plan_broker: object = None,
                               ) -> None:
     """Registers the one tool a reflection session gets for changing a
     strategy: `propose_strategy_revision`. There is deliberately no
@@ -69,13 +72,28 @@ def register_reflection_tools(registry: ToolRegistry, *, strategies: StrategySto
     (`ReviewQueue.compact_cards`) gets `card_format = 'compact'` recorded on
     each revision queued here: no notification is sent for a reflection
     revision, so the Pending page's compact card is the card it is shown
-    with. With the flag off nothing is written."""
+    with. With the flag off nothing is written.
+
+    `decision_history` (REFLECTION_DECISION_HISTORY, allpath_trade/
+    decision_memory.py): the tool takes an optional `new_evidence` and
+    refuses a proposal that repeats one the owner rejected, or one still
+    waiting for them, unless `new_evidence` says what changed since.
+    `lifecycle_days` (REVISION_LIFECYCLE): each queued proposal gets an
+    expiry that many trading days out and supersedes the older pending
+    reflection proposals for the same strategy. Both default off: the tool,
+    its schema and what it writes are exactly as before.
+
+    `plan_broker` (PLAN_PROFILE, allpath_trade/plan_check.py): the account's
+    broker, given only with the flag on. Each queued proposal then gets a
+    plan check stored on it, and the tool result carries the line. None
+    (the default) changes nothing."""
 
     def propose_strategy_revision(strategy_id: str, new_yaml: str, rationale: str,
                                   view_alignment: str | None = None,
                                   brief_why: str | None = None,
                                   brief_risk: str | None = None,
-                                  brief_plan: str | None = None) -> str:
+                                  brief_plan: str | None = None,
+                                  new_evidence: str | None = None) -> str:
         rationale = rationale.strip()[:_MAX_RATIONALE_CHARS]
         if not rationale:
             return "error: rationale is required"
@@ -196,6 +214,18 @@ def register_reflection_tools(registry: ToolRegistry, *, strategies: StrategySto
             if alignment:
                 rationale = f"View alignment: {alignment}\n\n{rationale}"[:_MAX_RATIONALE_CHARS]
 
+        evidence = None
+        if decision_history:
+            from allpath_trade import decision_memory
+
+            evidence = " ".join(str(new_evidence or "").split())[
+                :decision_memory.MAX_EVIDENCE_CHARS] or None
+            refusal = decision_memory.veto_check(
+                queue, strategy_id=strategy_id, old_yaml=old_yaml, new_yaml=new_yaml,
+                new_evidence=evidence, rationale=rationale)
+            if refusal:
+                return f"error: {refusal}"
+
         diff = "\n".join(difflib.unified_diff(
             old_yaml.splitlines(), new_yaml.splitlines(),
             fromfile=f"{strategy_id} (current)", tofile=f"{strategy_id} (proposed)",
@@ -211,7 +241,26 @@ def register_reflection_tools(registry: ToolRegistry, *, strategies: StrategySto
         rid = queue.add_strategy_revision(
             strategy_id=strategy_id, ticker=doc.position.ticker,
             old_yaml=old_yaml, new_yaml=new_yaml, diff=diff, rationale=rationale,
-            is_new=False)
+            is_new=False, **({"new_evidence": evidence} if evidence else {}))
+        plan_line = ""
+        if plan_broker is not None:
+            # PLAN_PROFILE (allpath_trade/plan_check.py): the plan check is
+            # stored on the review and returned to the agent.
+            from allpath_trade import plan_check
+
+            plan_line = plan_check.line(plan_check.record_revision(
+                queue, int(rid), broker=plan_broker, strategy_id=strategy_id,
+                old_yaml=old_yaml, new_yaml=new_yaml))
+        replaced = ""
+        if lifecycle_days is not None:
+            from allpath_trade import decision_memory
+
+            try:
+                replaced = decision_memory.on_reflection_proposal(
+                    queue, int(rid), strategy_id, trading_days=lifecycle_days)
+            except Exception as exc:  # noqa: BLE001 — the proposal is queued either way
+                print(f"[reflection] lifecycle bookkeeping failed for #{rid}: {exc}",
+                      file=sys.stderr)
         if card_brief:
             from allpath_trade import card_brief as _brief
 
@@ -229,7 +278,8 @@ def register_reflection_tools(registry: ToolRegistry, *, strategies: StrategySto
         if on_proposed is not None:
             on_proposed(int(rid))
         return (f"Revision queued for user approval (#{rid}). It will not "
-                "take effect unless approved.")
+                "take effect unless approved." + replaced
+                + (f"\n{plan_line}" if plan_line else ""))
 
     t = "string"
     properties: dict = {"strategy_id": {"type": t}, "new_yaml": {"type": t},
@@ -245,6 +295,10 @@ def register_reflection_tools(registry: ToolRegistry, *, strategies: StrategySto
 
         properties.update(COMPACT_REVISION_TOOL_PROPERTIES if compact_brief
                           else TOOL_PROPERTIES)
+    if decision_history:
+        from allpath_trade.decision_memory import NEW_EVIDENCE_PROPERTY
+
+        properties["new_evidence"] = NEW_EVIDENCE_PROPERTY
     registry.register(
         "propose_strategy_revision",
         "Propose a revision to an existing strategy's YAML, based on "

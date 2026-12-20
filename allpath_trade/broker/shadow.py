@@ -240,6 +240,16 @@ class ShadowLedger(Broker):
             self._audit(now, ticker,
                        f"set_position {ticker}: {before} -> {qty}@{avg_cost}")
 
+    def hand_edits_after(self, day: date) -> int:
+        """How many hand edits (cash, holdings, options: the `adjust` audit
+        rows) were made after the calendar date `day` (stamps are UTC).
+        Read only by the dashboard's index comparison, which says so when
+        an edit moved the equity line for a reason other than prices."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM shadow_orders WHERE side = 'adjust' AND ts >= ?",
+            ((day + timedelta(days=1)).isoformat(),)).fetchone()
+        return int(row["n"]) if row else 0
+
     def set_cash(self, amount: Decimal) -> None:
         # Deliberately no non-negative guard here (unlike set_position's
         # qty/avg_cost guards above) -- this covers cash only. A shadow

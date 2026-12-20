@@ -116,6 +116,25 @@ def _vision_hint(chat_model: str, provider: str) -> bool:
     return modalities is None or "image" in modalities
 
 
+def _llm_problem_line(request: Request) -> str:
+    """The Desk checklist's "The AI model is not answering yet: ..." line,
+    or "". Same source and same clearing (onboarding.llm_problem: a later
+    successful call, or a successful turn, removes it). Install-wide, like
+    the checklist. Rendered in `_chat_messages.html`, so the fragment a turn
+    returns drops it as soon as the model answers."""
+    from allpath_trade import onboarding
+    from allpath_trade.web.setup_status import llm_key_missing
+
+    try:
+        c = components(request)
+        if llm_key_missing(c.settings):
+            return ""
+        problem = onboarding.llm_problem(c.app_state, getattr(c, "llm_usage", None))
+    except Exception:  # noqa: BLE001 -- a status line must not break the page
+        return ""
+    return onboarding.llm_problem_line(problem) if problem else ""
+
+
 def _render(request: Request, template: str, *, include_activity: bool,
             notice: str | None = None, status_code: int = 200) -> HTMLResponse:
     b = bundle(request)
@@ -176,7 +195,13 @@ def _render(request: Request, template: str, *, include_activity: bool,
     # Process-wide, not account-scoped: `bundle()` above can be an
     # AccountComponents (shadow), which deliberately carries no `settings`.
     settings = components(request).settings
+    from allpath_trade.web.note_words import kinds_from, note_display
+
+    kind_of = kinds_from(components(request).conn, current_account(request))
     return templates.TemplateResponse(request, template, {
+        # A system note in plain words (display only; web/note_words.py).
+        "note_words": lambda line: note_display(line, kind_of),
+        "llm_problem_line": "" if llm_error else _llm_problem_line(request),
         "page": "chat", "messages": messages,
         "activity": activity, "pending": pending, "llm_error": llm_error,
         "onboarding": onboarding, "hint_import": hint_import,

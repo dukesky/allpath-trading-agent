@@ -49,13 +49,27 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                           app_state: AppState | None = None,
                           telegram_bot_token: str = "",
                           account: str = DEFAULT_ACCOUNT,
-                          card_brief: bool = False) -> None:
+                          card_brief: bool = False,
+                          conversations: object = None,
+                          notify_owner: Callable[..., None] | None = None,
+                          guard_queue: ReviewQueue | None = None) -> None:
     # `card_brief` (CARD_REASON_BRIEF on for this account, see
     # allpath_trade/card_brief.py): draft_strategy and propose_order take
     # optional `brief_*` arguments, written in the same tool call as the
     # reason, checked against it and stored on the queued review. Off (the
     # default) leaves both tool schemas and every card as they were; the
     # arguments are then ignored even if a model sends them.
+
+    # IMPULSE_GUARD: only in web/Telegram chat (an order sink), and only when
+    # app.py turned it on for the sink's account (`ReviewQueue.impulse_guard`).
+    # `guard_queue` (the terminal `allpath-trade chat`, which has no order
+    # sink): the account's queue, so the same pause applies before its
+    # blocking confirm() when the flag is on for that account.
+    guard_q = getattr(order_sink, "queue", None) if order_sink is not None else guard_queue
+    guard_on = getattr(guard_q, "impulse_guard", False) is True
+    guard_from = order_sink if order_sink is not None else executor
+    guard_broker = getattr(guard_from, "broker", None)
+    guard_data = getattr(guard_from, "data", None)
 
     def _checked_brief(why, risk, plan, sources: list[str]) -> _brief.Checked | None:
         if not card_brief:
@@ -100,6 +114,11 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                     "old_yaml": old_text, "new_yaml": new_text, "is_new": is_new,
                     "rationale": reason, "web_base_url": web_base_url,
                     "effect": dry_run(new_text, doc.id) if dry_run else ""}}
+                from allpath_trade import decision_cards
+
+                if decision_cards.enabled(queue):  # DECISION_CARDS
+                    compact_kwargs["compact"]["decision"] = (
+                        decision_cards.revision_decision(queue, queue.get(review_id)))
             subject, body = events.review_queued(
                 account=account, review_id=review_id, ticker=doc.position.ticker,
                 action=action, strategy_id=doc.id, approve_url=approve_url,
@@ -190,6 +209,14 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                 # failure must return an error string, not lose the drafted
                 # YAML (it's still right there in the conversation).
                 return f"error: could not queue draft: {exc}"
+            plan_line = ""
+            if order_sink is not None:
+                from allpath_trade import plan_check
+
+                if plan_check.enabled(queue):  # PLAN_PROFILE (V2 track D)
+                    plan_line = plan_check.line(plan_check.record_revision(
+                        queue, int(rid), broker=order_sink.broker, strategy_id=strategy_id,
+                        old_yaml=old_text, new_yaml=new_text, is_new=is_new))
             checked = _checked_brief(brief_why, brief_risk, brief_plan,
                                      [reason, old_text, new_text, doc.position.ticker])
             brief = None
@@ -197,11 +224,24 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                 brief = _brief.store(queue, int(rid), checked, log="action_tools")
             _notify_chat_draft_queued(doc, rid, is_new=is_new, brief=brief,
                                       old_text=old_text, new_text=new_text, reason=reason)
-            msg = (f"Draft queued for your approval as #{rid} — open Pending "
-                   "(or tap the link in the notification). It will not "
-                   "take effect until you approve it.")
-            if superseded is not None:
-                msg += f" (replaced draft #{superseded})"
+            from allpath_trade import owner_status
+
+            if owner_status.advisor_words(queue):
+                # PLAN_PROFILE / IMPULSE_GUARD: the UI's words (real-model
+                # walk 6 called it "card 1" and "Pending"). Flags off: as before.
+                msg = (f"Queued as strategy draft {rid}; it waits under Action needed "
+                       "for the owner's approval. Approving it only saves it as a draft; "
+                       "its rules do nothing until it is turned on from its strategy page.")
+                if superseded is not None:
+                    msg += f" It replaces strategy draft {superseded}."
+            else:
+                msg = (f"Draft queued for your approval as #{rid} — open Pending "
+                       "(or tap the link in the notification). It will not "
+                       "take effect until you approve it.")
+                if superseded is not None:
+                    msg += f" (replaced draft #{superseded})"
+            if plan_line:
+                msg += f"\n{plan_line}\nTell the owner this plan check in one line."
             return msg
         if not confirm(f"Save strategy '{strategy_id}' v{doc.version}?"
                        f" Reason: {reason}\n{diff or new_text}"):
@@ -221,7 +261,8 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
     def propose_order(ticker: str, side: str, reason: str,
                       qty: str | None = None, notional: str | None = None,
                       brief_why: str | None = None, brief_risk: str | None = None,
-                      brief_plan: str | None = None) -> str:
+                      brief_plan: str | None = None,
+                      plan_confirmed: bool | None = None) -> str:
         try:
             intent = OrderIntent(
                 ticker=ticker, side=OrderSide(side.lower()),
@@ -230,6 +271,72 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                 reason=reason)
         except (ValidationError, ValueError, InvalidOperation) as exc:
             return f"error: invalid order: {exc}"
+        del plan_confirmed  # track B's model-set confirmation: no longer read
+        confirmed_cooloff = None
+        if guard_on:
+            # IMPULSE_GUARD (allpath_trade/impulse_guard.py): a trade against
+            # the owner's own plan is recorded as a cooling-off, not queued.
+            # It is queued once the owner has said yes in a LATER message --
+            # checked here against the stored turns, never taken from a tool
+            # argument.
+            from allpath_trade import impulse_guard, owner_confirm
+
+            cooloffs = impulse_guard.CooloffStore(
+                guard_q._conn, guard_q._account)  # noqa: SLF001
+            waiting = cooloffs.open_for(intent.ticker, intent.side.value, intent.qty,
+                                        intent.notional)
+            if waiting is not None:
+                ok, said = owner_confirm.confirmed_later(
+                    conversations, conversation_id, waiting["after_turn_id"],
+                    proposed_in=waiting["conversation_id"], ref=str(waiting["id"]),
+                    kind="order",
+                clash=owner_confirm.id_clash(guard_q._conn, guard_q._account, "order", waiting["id"]),  # noqa: SLF001
+                need_ref=owner_confirm.needs_number(
+                        guard_q._conn, guard_q._account,  # noqa: SLF001
+                        waiting["after_turn_id"]))
+                if notify_owner is None:
+                    ok, said = False, "the owner confirms this on the Plan page"
+                if not ok:
+                    return impulse_guard.still_waiting(waiting["conflicts"], waiting["id"], said)
+                confirmed_cooloff = impulse_guard.stamp(waiting, via="chat")
+                confirm_text = said
+            else:
+                found, _check = impulse_guard.find_conflicts(
+                    queue=guard_q, strategies=strategies, broker=guard_broker,
+                    data=guard_data, ticker=intent.ticker, side=intent.side.value,
+                    qty=intent.qty, notional=intent.notional)
+                if found:
+                    # The safety limits would stop it even after a yes: say
+                    # so up front (display and advice only; the gate decides).
+                    safety: list[str] = []
+                    if order_sink is not None and getattr(order_sink, "gate", None) is not None:
+                        from allpath_trade import safety_words
+
+                        safety = safety_words.preview(
+                            order_sink.gate, broker=order_sink.broker, data=order_sink.data,
+                            journal=order_sink.journal, ticker=intent.ticker,
+                            side=intent.side.value, qty=intent.qty, notional=intent.notional)
+                    record = cooloffs.create(
+                        ticker=intent.ticker, side=intent.side.value, qty=intent.qty,
+                        notional=intent.notional, reason=reason, conflicts=found,
+                        conversation_id=conversation_id,
+                        after_turn_id=owner_confirm.mark(conversations, conversation_id))
+                    if notify_owner is not None:
+                        # Keyed by ticker and side: a request that replaces
+                        # another replaces its notice too.
+                        notify_owner(
+                            impulse_guard.notice(record, i18n.of(guard_q), safety=safety),
+                            key=f"cooloff:{intent.ticker}:{intent.side.value}",
+                            on_lost=lambda: cooloffs.drop(record["id"], via="never shown"))
+                    refused = impulse_guard.refusal(found, record["id"], safety=safety)
+                    from allpath_trade import plan_check
+
+                    if plan_check.enabled(guard_q) and intent.side.value == "buy":
+                        # PLAN_PROFILE: a strategy that can buy this too.
+                        also = plan_check.strategy_buys(intent.ticker, strategies=strategies,
+                                                        queue=guard_q)
+                        refused = f"{refused}\n{also}" if also else refused
+                    return refused
         if order_sink is not None:
             # Web chat: no blocking confirm() here — queue it and return, the
             # user resolves it with a button. The terminal path below is
@@ -237,25 +344,60 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
             checked = _checked_brief(
                 brief_why, brief_risk, brief_plan,
                 [reason, intent.ticker, str(intent.qty or ""), str(intent.notional or "")])
+            if confirmed_cooloff is not None:
+                brief_args = ((checked.brief, checked.drop) if checked is not None
+                              and (checked.brief or checked.drop) else ())
+                # Claim, then queue (impulse_guard.CooloffStore.propose_confirmed):
+                # a confirm on the Plan page at the same moment makes one card,
+                # not two, and a failed queue leaves the pause open.
+                claimed, result, rid = cooloffs.propose_confirmed(
+                    confirmed_cooloff["id"], order_sink,
+                    lambda: order_sink.propose(intent, *brief_args, cooloff=confirmed_cooloff),
+                    via="chat", text=confirm_text)
+                if not claimed:
+                    return (f"not queued again: paused order {confirmed_cooloff['id']} was "
+                            "already confirmed or dropped elsewhere (for example on the Plan "
+                            "page). Do not propose it again; check Pending for its card.")
+                if rid is None:
+                    return (f"not queued: {result}\nPaused order {confirmed_cooloff['id']} "
+                            "is still open. Tell the owner plainly why it was not queued; "
+                            "they can confirm it again later.")
+                return (f"{result}\nThe owner confirmed this after the pause; the card says "
+                        "so. They still approve or reject it on the card.")
             if checked is not None and (checked.brief or checked.drop):
                 return order_sink.propose(intent, checked.brief, checked.drop)
             return order_sink.propose(intent)
         size = f"qty {intent.qty}" if intent.qty else f"${intent.notional}"
-        if not confirm(f"Submit order: {intent.side.value} {size} "
-                       f"{intent.ticker}? Reason: {reason}"):
-            return "user declined"
+        if confirmed_cooloff is not None:
+            # Terminal chat with IMPULSE_GUARD: the owner confirmed the pause
+            # in a later message; claim it, then still ask before placing.
+            if not cooloffs.confirm(confirmed_cooloff["id"], via="chat", text=confirm_text):
+                return (f"not placed: paused order {confirmed_cooloff['id']} was already "
+                        "confirmed or dropped elsewhere (for example on the Plan page).")
+        submitted = False
         try:
-            # The user confirmed this exact order just above (TDSC F2).
-            result = executor.execute(intent, human_approved=True)
-        except ExecutionError as exc:
-            return f"execution error: {exc}"
-        if result.submitted:
-            oid = result.order.id if result.order else ""
-            if account == "shadow":
-                return (f"recorded order {oid} in the shadow ledger — the user must "
-                        "place it in their brokerage themselves").strip()
-            return f"submitted order {oid}".strip()
-        return "rejected by risk gate: " + "; ".join(result.decision.reasons)
+            if not confirm(f"Submit order: {intent.side.value} {size} "
+                           f"{intent.ticker}? Reason: {reason}"):
+                return "user declined"
+            try:
+                # The user confirmed this exact order just above (TDSC F2).
+                result = executor.execute(intent, human_approved=True)
+            except ExecutionError as exc:
+                return f"execution error: {exc}"
+            submitted = bool(result.submitted)
+            if submitted:
+                oid = result.order.id if result.order else ""
+                if account == "shadow":
+                    return (f"recorded order {oid} in the shadow ledger — the user must "
+                            "place it in their brokerage themselves").strip()
+                return f"submitted order {oid}".strip()
+            return "rejected by risk gate: " + "; ".join(result.decision.reasons)
+        finally:
+            # A claimed pause whose order was not submitted (declined, an
+            # execution error, a risk-gate refusal, or anything raised) is
+            # opened again, so the owner can still confirm it later.
+            if confirmed_cooloff is not None and not submitted:
+                cooloffs.reopen(confirmed_cooloff["id"])
 
     t = "string"
     brief_properties = dict(_brief.TOOL_PROPERTIES) if card_brief else {}
@@ -281,13 +423,19 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
             "reason": {"type": t}, **brief_properties},
          "required": ["strategy_id", "yaml_text", "reason"]},
         draft_strategy)
+    guard_properties: dict = {}
+    order_description = ("Propose a market order (buy/sell). The user must confirm; "
+                         "the order then passes the deterministic risk gate.")
+    if guard_on:
+        from allpath_trade import impulse_guard
+
+        order_description += impulse_guard.GUIDANCE
     registry.register(
         "propose_order",
-        "Propose a market order (buy/sell). The user must confirm; the order "
-        "then passes the deterministic risk gate.",
+        order_description,
         {"type": "object", "properties": {
             "ticker": {"type": t}, "side": {"type": t, "enum": ["buy", "sell"]},
             "qty": {"type": t}, "notional": {"type": t}, "reason": {"type": t},
-            **brief_properties},
+            **brief_properties, **guard_properties},
          "required": ["ticker", "side", "reason"]},
         propose_order)

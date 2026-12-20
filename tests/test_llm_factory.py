@@ -171,3 +171,76 @@ def test_recording_client_swallows_a_broken_usage_store(tmp_path):
 
     assert out.text == "hi"
     assert inner.calls == 1
+
+
+# -- V2 track C: LLM_PROVIDER=local, an OpenAI-compatible server -------------
+
+
+def test_local_provider_builds_an_openai_compatible_client_without_a_key():
+    from allpath_trade.llm.openai_compat import OpenAICompatClient
+
+    settings = Settings(_env_file=None, llm_provider="local",
+                        llm_base_url="http://localhost:11434/v1/", chat_model="qwen3:14b")
+    client = build_llm(settings, tier="chat")
+    assert isinstance(client, OpenAICompatClient)
+    assert client.model == "qwen3:14b"
+    assert str(client._client.base_url).rstrip("/") == "http://localhost:11434/v1"
+    assert client._client.api_key == "local"
+
+
+def test_local_provider_needs_an_address_and_a_model():
+    with pytest.raises(LLMConfigError, match="LLM_BASE_URL"):
+        build_llm(Settings(_env_file=None, llm_provider="local", chat_model="m"))
+    with pytest.raises(LLMConfigError, match="no model name"):
+        build_llm(Settings(_env_file=None, llm_provider="local",
+                           llm_base_url="http://localhost:1234/v1", chat_model=""))
+
+
+def test_local_address_must_be_a_url():
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, llm_base_url="localhost:11434")
+
+
+def test_provider_defaults_are_ids_the_repo_already_ships():
+    from allpath_trade.llm.providers import PROVIDERS
+    from allpath_trade.web.models_catalog import FALLBACK_MODELS
+
+    defaults = Settings(_env_file=None)
+    assert PROVIDERS["openrouter"].default_models() == {
+        "chat_model": defaults.chat_model, "review_model": defaults.review_model,
+        "memory_model": defaults.memory_model}
+    for provider in ("anthropic", "openai"):
+        for model in PROVIDERS[provider].default_models().values():
+            assert model in FALLBACK_MODELS[provider]
+
+
+# Real-model walk 3: a key with a space around it passed "Test it" (which
+# strips) but every real call sent the raw value and got a 401.
+
+def test_settings_strip_whitespace_around_provider_keys():
+    s = Settings(_env_file=None, openrouter_api_key="  sk-or-x\n",
+                 openai_api_key=" sk-o ", anthropic_api_key="\tsk-a ",
+                 llm_local_api_key=" loc ", llm_base_url=" http://localhost:11434/v1/ ")
+    assert (s.openrouter_api_key, s.openai_api_key, s.anthropic_api_key,
+            s.llm_local_api_key) == ("sk-or-x", "sk-o", "sk-a", "loc")
+    assert s.llm_base_url == "http://localhost:11434/v1"
+
+
+def test_build_llm_sends_the_stripped_key(monkeypatch):
+    captured = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr("allpath_trade.llm.openai_compat.OpenAI", FakeOpenAI)
+    s = settings()
+    # A settings object built without validation (model_copy) still sends
+    # the stripped value.
+    build_llm(s.model_copy(update={"openrouter_api_key": " sk-or-x "}), tier="chat")
+    assert captured["api_key"] == "sk-or-x"
+
+
+def test_a_key_of_only_spaces_counts_as_missing():
+    with pytest.raises(LLMConfigError, match="OPENROUTER_API_KEY"):
+        build_llm(settings().model_copy(update={"openrouter_api_key": "   "}))

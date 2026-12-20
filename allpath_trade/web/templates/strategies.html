@@ -1,8 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Strategies · AllPath Trade{% endblock %}
 {% block content %}
+{% from "_term.html" import term %}
 <h1>Strategies {% include "_account_chip.html" %}</h1>
-<p class="hint" style="margin-top:0">draft: not yet live · active: evaluated on every sentinel pass during market hours · paused: temporarily off · archived: kept for reference</p>
+<p class="hint" style="margin-top:0">A {{ term('strategy') }} is a written plan for one stock.
+<strong>draft</strong>: saved, not switched on · <strong>active</strong>: the {{ term('sentinel') }} checks its rules while the market is open ·
+<strong>paused</strong>: switched off for now · <strong>archived</strong>: kept for reference.
+<a class="words-link" href="/help/words">What do these words mean?</a></p>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% for d in docs %}
 {% set card = cards[d.id] %}
@@ -29,11 +33,17 @@
   </div>
   {% if d.thesis %}<p class="muted strategy-thesis">{{ d.thesis | thesis_excerpt }}</p>{% endif %}
   {% if d.status.value == 'draft' %}
-  <p class="hint">Draft strategies are not evaluated by the sentinel — activate to arm its rules.</p>
+  <p class="hint">This is a draft: nothing is watching it yet. Open it and press Activate to switch it on.</p>
   {% elif d.status.value == 'paused' %}
-  <p class="hint">Paused strategies are not evaluated by the sentinel — resume to arm its rules.</p>
+  <p class="hint">Paused: nothing is watching it. Open it and press Resume to switch it back on.</p>
   {% endif %}
 </a>
-{% else %}<p class="muted">No strategies yet. Ask the agent to draft one in <a href="/chat">Chat</a> — it lands on Pending for your approval and starts as a draft until you activate it.</p>{% endfor %}
+{% else %}<div class="card empty-state">
+  <p><strong>No strategies yet.</strong></p>
+  <p class="muted">Tell the agent which stock you are thinking about and why, in your own words, for example
+  "I think Microsoft will keep growing; help me buy a little on dips." It writes the plan, you read it and approve it,
+  and then you switch it on.</p>
+  <p><a class="button-link" href="/#tab=chat">Talk to the agent</a></p>
+</div>{% endfor %}
 {% for e in errors %}<p class="error">{{ e }}</p>{% endfor %}
 {% endblock %}

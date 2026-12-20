@@ -537,6 +537,12 @@ class Sentinel:
                              ticker=ticker, rule_type=rule_type.value,
                              condition=condition, action=action,
                              snapshot=snapshot, intent=intent)
+        from allpath_trade import plan_check
+
+        if plan_check.enabled(self.queue):  # PLAN_PROFILE: stored before any card is built
+            plan_check.record_order(
+                self.queue, int(rid), broker=self.broker, data=self.data, ticker=ticker,
+                side=intent.side.value, qty=intent.qty, notional=intent.notional, price=price)
         if self.review_agent is None:
             self._notify_queued(doc, rid, ticker, action, "", price=price, intent=intent)
             return TriggerOutcome(strategy_id=doc.id, rule_id=rule_id,
@@ -852,7 +858,8 @@ class Sentinel:
             recommendation = f"{analysis.recommendation} — {analysis.reasoning[:300]}"
             self._notify_queued(doc, rid, ticker, action, recommendation,
                                 price=price, intent=intent, kind=kind,
-                                option_preview=option_preview, brief=brief)
+                                option_preview=option_preview, brief=brief,
+                                confidence=str(getattr(analysis, "confidence", "") or ""))
             return TriggerOutcome(**base, disposition="queued",
                                   detail="analysis attached: " + recommendation)
 
@@ -863,6 +870,7 @@ class Sentinel:
             try:
                 result = self.queue.approve(rid, by_agent=True)
             except ExecutionError as exc:
+                self._mark_agent(rid)
                 detail = f"agent-approved but execution failed: {exc}"
                 self._notify_order(doc, ticker, intent.side.value, False, detail)
                 return TriggerOutcome(**base, disposition="error", detail=detail)
@@ -870,6 +878,7 @@ class Sentinel:
                 detail = f"review already resolved elsewhere: {exc}"
                 self._notify_order(doc, ticker, intent.side.value, False, detail)
                 return TriggerOutcome(**base, disposition="error", detail=detail)
+            self._mark_agent(rid)
             detail = (f"agent-approved; {self._placed}" if result.submitted else
                       "agent-approved; risk gate rejected: "
                       + "; ".join(result.decision.reasons))
@@ -884,6 +893,7 @@ class Sentinel:
             detail = f"review already resolved elsewhere: {exc}"
             self._notify_order(doc, ticker, intent.side.value, False, detail)
             return TriggerOutcome(**base, disposition="error", detail=detail)
+        self._mark_agent(rid)
         # The agent actively decided not to act, and the review is already
         # resolved, so there's no order to report — but the rule the user
         # wrote still fired, and this is the only place they'd learn that.
@@ -1004,7 +1014,7 @@ class Sentinel:
                        recommendation: str, *, price: Decimal | None = None,
                        intent: OrderIntent | None = None, kind: str = "order",
                        option_preview: str = "", no_analysis_reason: str = "",
-                       brief: dict | None = None) -> None:
+                       brief: dict | None = None, confidence: str = "") -> None:
         # Ops 2026-11-06: an order review with no recommendation went out
         # looking like any other card, and 21 were approved blind while the
         # LLM was out of credits. Every order kind is meant to carry the
@@ -1044,7 +1054,9 @@ class Sentinel:
                 "side": intent.side.value if intent is not None else "",
                 "notional": intent.notional if intent is not None else None,
                 "qty": intent.qty if intent is not None else None,
-                "price": price}} if compact_cards.enabled(self.queue) else {}),
+                "price": price,
+                **self._decision_kw(doc, review_id, ticker, intent, price, confidence)}}
+               if compact_cards.enabled(self.queue) else {}),
             **i18n.lang_kw(self.queue), **self._act_kw(kind, price))
         # notify_email gates the email/ntfy leg only (see _send's own
         # docstring) -- notify_review_queued (notify/dispatch.py) is the
@@ -1057,6 +1069,39 @@ class Sentinel:
             telegram_bot_token=self.telegram_bot_token, review_id=review_id,
             subject=subject, body=body, account=self.account,
             notify_email=doc.notify_email)
+
+    def _mark_agent(self, rid: int) -> None:
+        """V2 track B bookkeeping: the agent, not the owner, resolved `rid`.
+        A no-op unless the queue records resolvers."""
+        try:
+            mark = getattr(self.queue, "mark_resolved_by", None)
+            if mark is not None and getattr(self.queue, "record_resolver", False) is True:
+                mark(int(rid), "agent")
+        except Exception as exc:  # noqa: BLE001 — bookkeeping only
+            print(f"[sentinel] could not record resolver for #{int(rid)}: {exc}",
+                  file=sys.stderr)
+
+    def _decision_kw(self, doc: StrategyDoc, review_id: int, ticker: str,
+                     intent: OrderIntent | None, price: Decimal | None,
+                     confidence: str) -> dict:
+        """DECISION_CARDS (allpath_trade/decision_cards.py): `{"decision":
+        ...}` for the compact card, or {} (flag off: the old call)."""
+        from allpath_trade import decision_cards
+
+        if not decision_cards.enabled(self.queue):
+            return {}
+        try:
+            return {"decision": decision_cards.order_decision(
+                self.queue, broker=self.broker, doc=doc, ticker=ticker,
+                review_id=int(review_id),
+                side=intent.side.value if intent is not None else "",
+                qty=intent.qty if intent is not None else None,
+                notional=intent.notional if intent is not None else None,
+                price=price, confidence=confidence)}
+        except Exception as exc:  # noqa: BLE001 — the card goes out without it
+            print(f"[sentinel] decision card context failed for #{int(review_id)}: {exc}",
+                  file=sys.stderr)
+            return {}
 
     def _act_kw(self, kind: str, price: Decimal | None) -> dict[str, str]:
         """Act-prompt cards: the "your move" line for a stock order card of

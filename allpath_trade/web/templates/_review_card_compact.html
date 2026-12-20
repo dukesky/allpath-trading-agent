@@ -12,12 +12,12 @@
 <div class="card compact-card" id="review-{{ item['id'] }}" style="margin-bottom:12px">
   <div class="row">
     <strong>{{ cc['title'] }}</strong>
-    <span class="muted">#{{ item['id'] }}</span>
+    <span class="muted">{{ kind_words.get(item['kind'], 'item') }} {{ item['id'] }}</span>
     <span style="margin-left:auto" class="muted">{{ item['ts'] | ago }}</span>
   </div>
   {% if item['kind'] == 'strategy_revision' %}
   <div class="row" style="margin:4px 0">
-    <span class="chip">{{ item['source'] or '?' }}</span>
+    <span class="chip">{{ source_words.get(item['source'], item['source']) or '?' }}</span>
     {% if item['is_new'] %}<span class="badge">New strategy</span>{% endif %}
   </div>
   <p style="font-size:14px;margin:8px 0 4px"><strong>{{ cc['header'] }}</strong></p>
@@ -46,7 +46,7 @@
   <p class="muted" style="font-size:13px;margin:8px 0 0">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>
   {% endif %}
   <details class="compact-details" style="margin-top:10px">
-    <summary style="font-size:13px">Full reason and YAML diff</summary>
+    <summary style="font-size:13px">Full reason and the exact change to the strategy file</summary>
     <p style="font-size:13px;margin:8px 0"><strong>Rationale:</strong> {{ item['snapshot']['rationale'] }}</p>
     {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}
   </details>
@@ -72,18 +72,18 @@
     <span class="{{ pc.price_class }}">Now {{ pc.current_price | money }}{% if pc.day_change_pct is not none %} ({{ "%+.1f"|format(pc.day_change_pct) }}% today){% endif %}</span>
     {% endif %}
     {% if pc.deviation_pct is not none %}<span class="muted">{{ "%+.1f"|format(pc.deviation_pct) }}% since trigger</span>{% endif %}
-    <span class="muted review-market-note">{{ 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}</span>
+    <span class="muted review-market-note">{{ 'Practice account — fills at once at the latest price' if practice_mode and current_account == 'paper' else 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}</span>
   </div>
   {% endif %}
   <details class="compact-details" style="margin-top:10px">
     <summary style="font-size:13px">Details: rule, plan and full analysis</summary>
-    <p class="muted" style="font-size:13px;margin:8px 0 6px">
+    <div class="muted" style="font-size:13px;margin:8px 0 6px">
       {% if item['source'] == 'chat' %}
-      From chat — triggered on <code>{{ item['condition'] }}</code>
+      Proposed by the agent in your conversation
       {% else %}
-      {{ item['strategy_id'] }}/{{ item['rule_id'] }} — triggered on <code>{{ item['condition'] }}</code>
+      {{ item['strategy_id'] }}/{{ item['rule_id'] }} — {% with cond=item['condition'], lead='triggered when', raw_lead='triggered on' %}{% include "_rule_condition.html" %}{% endwith %}
       {% endif %}
-    </p>
+    </div>
     {% if item['source'] == 'chat' and item['action'] %}
     <p class="review-reason">{{ item['action'] }}</p>
     {% endif %}

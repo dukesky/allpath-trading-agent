@@ -120,12 +120,13 @@ def test_switch_sets_cookie_and_redirects_to_referer(client):
     assert r.cookies.get(ACCOUNT_COOKIE) == "shadow"
 
 
-def test_switch_cookie_is_httponly_and_samesite_strict(client):
+def test_switch_cookie_is_httponly_and_samesite_lax(client):
+    # V2 Track A: Lax, matching the session cookie (deep links).
     r = client.post("/account/switch", data={"account": "shadow"},
                     follow_redirects=False)
     set_cookie = r.headers["set-cookie"]
     assert "HttpOnly" in set_cookie
-    assert "samesite=strict" in set_cookie.lower()
+    assert "samesite=lax" in set_cookie.lower()
 
 
 def test_switch_with_no_referer_redirects_to_dashboard(client):
@@ -169,30 +170,33 @@ def test_garbled_account_cookie_reads_as_paper(client):
 
 
 def test_switcher_visible_on_every_page(client):
-    for path in ("/", "/chat", "/reviews", "/strategies", "/memory", "/reports", "/settings"):
+    # V2 Track A: the Desk and the timeline joined the list; the switcher
+    # form now carries the V2 class too.
+    for path in ("/", "/dashboard", "/timeline", "/chat", "/reviews", "/strategies",
+                 "/memory", "/reports", "/settings"):
         body = client.get(path).text
-        assert 'class="account-switcher"' in body, path
+        assert 'class="v-acct account-switcher"' in body, path
 
 
 # --- per-page cross-account isolation ---------------------------------------
 
 def test_dashboard_shows_only_current_account_strategy(client):
-    body = _get(client, "/", "paper")
+    body = _get(client, "/dashboard", "paper")
     assert "PAPRSTRATMARK" in body
     assert "SHDWSTRATMARK" not in body
 
-    body = _get(client, "/", "shadow")
+    body = _get(client, "/dashboard", "shadow")
     assert "SHDWSTRATMARK" in body
     assert "PAPRSTRATMARK" not in body
 
 
 def test_dashboard_shows_only_current_account_trades(client):
     _seed(client)
-    body = _get(client, "/", "paper")
+    body = _get(client, "/dashboard", "paper")
     assert "PAPRTRADEMARK" in body
     assert "SHDWTRADEMARK" not in body
 
-    body = _get(client, "/", "shadow")
+    body = _get(client, "/dashboard", "shadow")
     assert "SHDWTRADEMARK" in body
     assert "PAPRTRADEMARK" not in body
 
@@ -264,17 +268,17 @@ def test_other_account_pending_dot_shows_on_the_switcher(client):
     # the switcher's shadow button should carry the "other account has
     # pending" dot (and vice versa).
     body = _get(client, "/", "paper")
-    assert '<span class="dot"></span></button>' in body.split("acct-shadow")[1][:80]
+    assert '<span class="dot"></span></button>' in body.split("acct-shadow")[1][:400]
 
     body = _get(client, "/", "shadow")
-    assert '<span class="dot"></span></button>' in body.split("acct-paper")[1][:80]
+    assert '<span class="dot"></span></button>' in body.split("acct-paper")[1][:400]
 
 
 def test_pending_badge_counts_only_current_account(client):
     _seed(client)
+    # V2 Track A: the count rides the Desk nav item (Pending lives there).
     body = _get(client, "/", "paper")
-    assert '<a href="/reviews" class="">Pending<span class="badge">1</span></a>' in body \
-        or '<span class="badge">1</span>' in body
+    assert '<span class="count" data-pending-count title="1 need your action">1</span>' in body
 
 
 def test_account_chip_next_to_page_heading_reflects_current_account(client):

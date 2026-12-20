@@ -4,7 +4,7 @@
 
 **一个能对话的个人股票助手：它提方案、讲理由，下单前先问你。**
 
-*自部署、开源、默认模拟盘。密钥和数据都留在你自己的机器上。*
+*自部署、开源、只用模拟账户。密钥和数据都留在你自己的机器上。*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -13,8 +13,8 @@
 [![CI](https://github.com/dukesky/allpath-trading-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dukesky/allpath-trading-agent/actions/workflows/ci.yml)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#参与贡献)
 
-[一分钟试用](#一分钟试用无需任何密钥) ·
-[快速上手](#快速上手) ·
+[快速开始](#快速开始) ·
+[进阶设置（英文）](docs/advanced-setup.md) ·
 [架构](#架构) ·
 [安全模型](#安全模型) ·
 [论文](#论文) ·
@@ -31,24 +31,57 @@
 </p>
 <p align="center"><sub><code>allpath-trade demo</code> 里的聊天（示例数据，不需要 LLM 密钥：回答是预设脚本，工具调用和审批流程是真的）。问它为什么提议一笔订单，让它起草一条策略，再到 Pending 批准。</sub></p>
 
-## 一分钟试用（无需任何密钥）
+## 快速开始
+
+**这是什么。** AllPath 是一个跑在你自己电脑上的个人股票助手。你用平常的话告诉它你的想法和长期计划，它把这些整理成写清楚规则的策略，替你盯着价格，并提出订单和修改建议。任何买入、卖出或改动都要等你批准；而且一切都发生在模拟账户里：这个软件不会动用真实的钱。
+
+**你需要准备什么。**
+
+- 一台 Mac、Windows 或 Linux 电脑，大约十分钟。
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)：一个用来安装和运行本应用的小工具（官网上一条命令就能装好）。
+- 一个 AI 模型的密钥，来自 [OpenRouter](https://openrouter.ai/keys)、[Anthropic](https://console.anthropic.com/settings/keys) 或 [OpenAI](https://platform.openai.com/api-keys)。按用量付费给模型服务商，一次对话通常只要几美分。也可以用 Ollama 或 LM Studio 在本机跑免费的本地模型。
+- 就这些。不需要券商账户。
+
+**启动。** 打开终端，依次运行：
 
 ```bash
 git clone https://github.com/dukesky/allpath-trading-agent.git
+```
+
+```bash
 cd allpath-trading-agent
+```
+
+```bash
+uv run allpath-trade start
+```
+
+第一次运行会先下载需要的依赖，然后在浏览器里打开应用，并且已经帮你登录好。使用期间请保持这个终端窗口开着；要停止时在终端里按 Ctrl-C。
+
+**你会看到什么。**
+
+1. **连接 AI 模型（AI model）。** 选一个服务商，粘贴密钥，点 "Test it"。结果要么是清楚的 "Passed"，要么是一句话告诉你哪里不对。
+2. **选择账户（Account）。** 内置的练习账户（practice account）马上就能用：选好起始的虚拟资金即可。（Alpaca 模拟盘账户是可选的升级，以后可以在 Settings 里再加。）
+3. **认识你的顾问（Your advisor）。** 它会一次问一个、共五个简短的问题：你打算投资多久、希望这笔钱为你做什么、能承受多大的下跌、你已经持有或关注什么、你想参与到什么程度。然后它会给出一份简短的关注名单，并起草一条简单的策略等你批准。这些问题可以跳过。
+
+之后你会来到 Desk：左边是你的练习账户，中间是图表和规则，右边是等你决定的事项（Action needed）和与顾问的对话。Desk 上还有一份简短的 "Finish setting up" 清单，列出可选的附加功能（手机消息、邮件提醒、记录你在真实券商那里的持仓），什么时候想弄都可以。
+
+以后要再次启动，在同一个文件夹里运行 `uv run allpath-trade start` 即可。你的设置、策略和练习账户都保存在这个文件夹里。
+
+### 只想先看看？（完全不需要密钥）
+
+```bash
 uv run allpath-trade demo
 ```
 
-打开 <http://localhost:8790>，用 `demo` 登录。你会看到一个示例组合、三条策略、一笔附带 agent 分析的待批订单、一条策略修订提案和一份夜间报告。demo 跑在独立的临时目录里，成交是模拟的、行情是离线示例数据：不需要 Alpaca 账户，不需要 LLM 密钥，也不会有任何请求到达券商。（需要先装 [uv](https://docs.astral.sh/uv/getting-started/installation/)；`uv run` 首次运行会自动装好依赖。）
-
-没有密钥也能聊天：一个小的预设脚本会基于示例数据、通过真实的工具调用回答几条建议问题，所以你让它起草的策略会真的出现在 Pending 等你批准；其他问题会得到一句如实说明"这是无密钥 demo"的回复。在 Settings 页面填入 LLM 密钥后，同一个聊天就换成真实模型。
+打开 <http://localhost:8790>，用 `demo` 登录。你会看到一个示例组合、三条策略、一笔附带 agent 分析的待批订单、一条策略修订提案和一份夜间报告。demo 跑在独立的临时目录里，用的是示例行情；里面没有任何东西属于你，也不会有任何请求到达券商。聊天会按预设脚本回答几条建议问题，让你看到起草好的策略是怎样进入审批的。
 
 <p align="center">
   <img src="docs/images/demo/pending.png" alt="Pending 页面：规则触发后，agent 解释为什么建议买入，在你点 Approve 之前什么都不会发生；夜间反思还提议上调一个止损，以 diff 形式展示。" width="900">
 </p>
 <p align="center"><sub>来自 <code>allpath-trade demo</code> 的 Pending 页面（示例数据，非真实账户）。规则触发，agent 给出看法，你批准之前不会成交；昨晚的反思想修改它自己的一条策略，同样要等你点头。</sub></p>
 
-想接入自己的账户？运行 `uv run allpath-trade serve`，setup 向导会引导你填 LLM 密钥和免费的 Alpaca 模拟盘密钥。详见[快速上手](#快速上手)。
+想把它跑在家里的服务器上、用 Docker、从手机访问，或者接入 Alpaca 模拟盘账户：见[进阶设置](docs/advanced-setup.md)（英文）。
 
 ## 它能做什么
 
@@ -82,6 +115,7 @@ AllPath 的论文 **AllPath: Layered Verification for a Deployed, Self-Revising 
 
 ## 目录
 
+- [快速开始](#快速开始)
 - [为什么不用 X？](#为什么不用-x)
 - [概述](#概述)
 - [核心特性](#核心特性)
@@ -231,90 +265,16 @@ LLM / 策略规则  →  订单意图  →  风控守门（确定性）  →  �
 |---|---|
 | 通往券商的唯一路径 | `Executor.execute()` 是唯一能提交订单的代码路径；LLM 只能产出 `OrderIntent` |
 | 确定性事前检查 | 单笔金额上限、单股仓位上限、当日交易次数上限、现金储备均由普通代码硬性执行——环节中没有模型 |
-| 模拟盘优先 | 真实交易默认关闭，需显式开启（`allow_live`），开启后仍受风控守门约束 |
+| 只用模拟账户 | 订单只会发往内置的练习账户或 Alpaca 模拟盘账户。风控闸门拒绝任何发往非模拟券商的订单（`allow_live` 是关闭的，应用里也没有任何地方会打开它） |
 | 止损保底 | 硬规则不经过 LLM 执行——不会因模型或 API 故障而失灵 |
 | 完整可审计 | 每笔交易、拒单和错误连同完整决策理由记录在本地 |
 | 本地密钥 | LLM 与券商密钥存于本地 `.env`（已 gitignore），不向任何地方传输 |
 
 ## 快速上手
 
-只是想看看？[`allpath-trade demo`](#一分钟试用无需任何密钥) 不需要任何密钥。要接入自己的账户：装好之后直接运行 `serve` 并打开对应网址——首次运行的
-setup 向导会依次引导你填 LLM 密钥、Alpaca 模拟盘密钥、导入 Shadow 持仓，
-全程不用手动编辑 `.env`。下面的步骤是手动路径，`chat`/`status` 这类终端
-命令仍然需要它。
+对大多数人来说，开头的[快速开始](#快速开始)就是全部设置：运行 `uv run allpath-trade start`，然后在浏览器里走完三个简短的步骤。
 
-### 前置条件
-
-- Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)
-- 一个 LLM API 密钥：[OpenRouter](https://openrouter.ai/keys)（默认）、[Anthropic](https://console.anthropic.com/settings/keys) 或任何 OpenAI 兼容的服务商，按量付费，主要花在聊天和夜间反思上
-- 一个免费的 [Alpaca 模拟盘账户](https://app.alpaca.markets/paper/dashboard/overview)
-- 编译时启用 FTS5 的 SQLite（Python ≥ 3.11 官方构建默认包含）——记忆搜索功能需要
-
-### 安装
-
-```bash
-git clone https://github.com/dukesky/allpath-trading-agent.git
-cd allpath-trading-agent
-uv sync
-```
-
-### 配置
-
-```bash
-cp .env.example .env
-# 编辑 .env，填入 ALPACA_API_KEY / ALPACA_SECRET_KEY
-```
-
-所有密钥只存在这个本地文件里。`ALPACA_PAPER=true` 为默认值；真实交易还需在风控限制中开启 `allow_live`。如果你只用 Web 界面，这一步可以跳过——`serve` 不需要 Alpaca 密钥也能启动，密钥由它的 setup 向导收集（见下文）；CLI（`status`、`chat`）仍然直接从 `.env` 读密钥。
-
-### 验证
-
-```bash
-uv run allpath-trade status
-uv run allpath-trade chat   # 与 agent 对话（需要在 .env 中配置 LLM 与 Alpaca 密钥）
-```
-
-预期输出：模拟盘账户净值、现金、购买力、持仓与最近的交易日志。
-
-### 运行 Web 界面
-
-```bash
-uv run allpath-trade serve
-```
-
-`serve` 现在即使没配 Alpaca 密钥也能启动。打开 `http://localhost:8791`——
-全新安装会自动跳出首次运行的 setup 向导，依次引导：LLM 密钥 → Alpaca
-模拟盘密钥（附带"去哪拿密钥"的步骤说明和每步一个 Test 按钮）→ 导入你的
-Shadow 持仓 → 完成。任何一步都可以跳过；在两组密钥都存好之前，每个页面
-都会带一条"Setup incomplete"横幅和返回链接，Settings → Access 里也有一条
-"Re-run setup"链接可以随时回来继续。
-
-访问 token 在启动时打印，并保存为 `.env` 中的
-`WEB_TOKEN`。要从手机在同一网络下访问，绑定到所有网卡：
-
-```bash
-uv run allpath-trade serve --host 0.0.0.0
-```
-
-哨兵在同一进程内运行，所以这一条命令同时覆盖了监控、记忆沉淀和 Web 界面。
-
-### 用 Docker 运行
-
-机器上没有 Python 和 uv 也可以用 Docker。两个服务都只发布在 `127.0.0.1`。
-
-```bash
-docker compose --profile demo up     # 无密钥 demo：http://localhost:8790，用 demo 登录
-```
-
-```bash
-docker compose --profile app up -d   # 你自己的安装：http://localhost:8791
-```
-
-```bash
-docker compose --profile app logs app   # 首次启动时访问 token 打印在这里
-```
-
-`app` profile 把 `.env`、SQLite 数据库、`strategies/` 和 `memory/` 存在 `allpath-data` volume 里，重建镜像不会丢，默认仍是模拟盘。容器第一次启动时，如果项目目录里有 `.env`，会被复制进 volume 一次；之后应用和 setup 向导读写的是 volume 里的那份，再改宿主机上的文件不会生效（请在 Web 界面里改设置）。换端口：`ALLPATH_PORT=8800 docker compose --profile app up -d`（demo 用 `ALLPATH_DEMO_PORT`）。demo profile 不保存任何数据。
+其余内容都在 [docs/advanced-setup.md](docs/advanced-setup.md)（英文）：作为常驻服务器运行（`serve`）、Docker、从手机访问、Alpaca 模拟盘账户和期权、终端命令，以及每一项 `.env` 设置。
 
 ## Web 界面
 
@@ -335,8 +295,8 @@ cookie 带 `HttpOnly` 和 `SameSite=Strict`。没有内置 HTTPS，所以只在�
 | Settings | LLM / 券商密钥（只写，从不回显）；模型下拉框数据来自缓存的 OpenRouter 模型目录；邮件与 ntfy 推送通知设置，附带"保存并测试"按钮、逐通道报告发送结果；哨兵检查间隔、记忆沉淀开关 |
 
 Agent 在 Chat 里提出的订单不会直接送到券商——它们会进入 Pending 队列，与
-哨兵软规则触发的流程完全一样，只有你批准后才会真正下单。切换到真实交易在
-Web 界面里不可达，仍需直接编辑 `.env`（见[安全模型](#安全模型)）。
+哨兵软规则触发的流程完全一样，只有你批准后才会真正下单。订单只会进入模拟
+账户：风控闸门拒绝任何发往非模拟券商的订单（见[安全模型](#安全模型)）。
 
 策略修改走同一条路：无论在网页 Chat 页面还是 Telegram 里，请 agent 起草
 一个全新策略或修订现有策略，都会进入 Pending，以与当前文件的逐行 diff
@@ -503,7 +463,7 @@ uv run allpath-trade memory show   # 查看 agent 记忆文件
 
 ## 免责声明
 
-本项目是以 MIT 协议发布的自部署软件，**不构成投资建议**。交易存在重大亏损风险。你需对自己的交易决策、密钥保管及券商服务条款的合规性承担全部责任。请从模拟盘开始；仅在完全理解并接受风险后再开启真实交易。
+本项目是以 MIT 协议发布的自部署软件，**不构成投资建议**。交易存在重大亏损风险。你需对自己的交易决策、密钥保管及券商服务条款的合规性承担全部责任。AllPath 只在模拟账户上运行（内置的练习账户或 Alpaca 模拟盘账户）；你在真实券商那里怎么操作，由你自己决定。
 
 ## 协议
 

@@ -34,3 +34,7 @@ dist/
 .claude/launch.json
 .claude/worktrees/
 .superpowers/
+
+# One-copy-per-folder lock and start-command marker (allpath_trade/instance_lock.py, cli.py)
+*.db.instance.lock
+.allpath-start.json

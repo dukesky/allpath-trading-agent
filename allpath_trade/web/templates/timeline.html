@@ -1,0 +1,19 @@
+{% extends "base_v2.html" %}
+{% block title %}Timeline · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/timeline.js?v={{ timeline_js_v }}" defer></script>{% endblock %}
+{% block content %}
+<main class="page" id="timeline">
+  <div class="page-head">
+    <h1>Timeline</h1>
+    <span class="grow"></span>
+    {% if weekly_latest %}<a class="v-btn small ghost" id="tl-weekly" href="/review/week/{{ weekly_latest }}">Weekly review, week ending {{ weekly_latest }}</a>{% elif weekly_on %}<span class="mute" id="tl-weekly" style="font-size:12.5px">Your first weekly review comes after Friday's close.</span>{% endif %}
+    <div class="v-seg" role="group" aria-label="Show">
+      <button type="button" data-filter="" class="on">Everything</button>
+      <button type="button" data-filter="rule_fire,review_created,review_resolved,order,fill,plan_edit">Trading</button>
+      <button type="button" data-filter="report,memory,strategy_version,observation">Agent</button>
+    </div>
+  </div>
+  <div id="tl-body" class="v-panel"><p class="v-empty">Loading…</p></div>
+  <p style="text-align:center;margin-top:12px"><button type="button" class="v-btn ghost" id="tl-more">Show the two weeks before</button></p>
+</main>
+{% endblock %}

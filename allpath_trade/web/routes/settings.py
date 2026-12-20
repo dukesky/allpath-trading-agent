@@ -22,6 +22,7 @@ from allpath_trade.config import (
     normalize_llm_provider,
 )
 from allpath_trade.llm.prices import PRICES_UPDATED, estimate_cost
+from allpath_trade.llm.providers import PROVIDERS
 from allpath_trade.notify import events
 from allpath_trade.notify.dispatch import notify_review_queued
 from allpath_trade.notify.email import EmailNotifier
@@ -37,7 +38,7 @@ from allpath_trade.web.templating import templates
 router = APIRouter()
 
 # Plain values: rendered, editable, rewritten on every save.
-PLAIN_FIELDS = ["llm_provider", "chat_model", "review_model", "memory_model",
+PLAIN_FIELDS = ["llm_provider", "llm_base_url", "chat_model", "review_model", "memory_model",
                 "smtp_host", "smtp_port", "smtp_user", "smtp_from", "notify_to",
                 "ntfy_url", "sentinel_interval_minutes", "context_budget_tokens",
                 "web_base_url"]
@@ -50,25 +51,30 @@ BOOLEAN_FIELDS = ["daily_consolidation", "consolidate_after_chat"]
 
 # Secret values: never rendered back. A blank field means "leave it alone".
 SECRET_FIELDS = ["openrouter_api_key", "openai_api_key", "anthropic_api_key",
+                 "llm_local_api_key",
                  "alpaca_api_key", "alpaca_secret_key", "smtp_password",
                  "telegram_bot_token"]
 
 # The page's 7 sections, now tabs (see settings.html) -- ordered as they
 # appear left-to-right in the tab bar. Keys are also the `#hash` each tab's
 # link uses, so the client-side switcher script and this list must agree.
+# V2 track C: the things most people touch come first, in everyday words;
+# the rest sit behind an "Advanced" toggle (ADVANCED_TABS). The keys are
+# unchanged, so every `/settings#<key>` link still lands on its section.
 TABS = [
-    ("model", "Model"),
-    ("brokerage", "Brokerage"),
-    ("email", "Email notifications"),
-    ("push", "Push notifications"),
+    ("model", "AI model"),
+    ("brokerage", "Account"),
     ("telegram", "Telegram"),
-    ("sentinel", "Sentinel and memory"),
+    ("email", "Email"),
+    ("push", "Phone alerts"),
+    ("sentinel", "Price watcher and memory"),
     ("access", "Access"),
     # Read-only -- no fields of its own, so unlike every other tab it has no
     # entries to add to PLAIN_FIELDS/BOOLEAN_FIELDS/SECRET_FIELDS/
     # FIELD_TO_TAB below (nothing here is ever posted back).
-    ("usage", "Usage"),
+    ("usage", "Usage and cost"),
 ]
+ADVANCED_TABS = ("sentinel", "access", "usage")
 DEFAULT_TAB = TABS[0][0]
 
 # field name -> tab it lives on. Used only to pick which tab a validation
@@ -77,7 +83,8 @@ DEFAULT_TAB = TABS[0][0]
 # failure on that field would silently fall back to the default tab instead
 # of opening the one the user actually needs to fix.
 FIELD_TO_TAB = {
-    "llm_provider": "model", "chat_model": "model", "review_model": "model",
+    "llm_provider": "model", "llm_base_url": "model", "llm_local_api_key": "model",
+    "chat_model": "model", "review_model": "model",
     "memory_model": "model", "openrouter_api_key": "model",
     "openai_api_key": "model", "anthropic_api_key": "model",
     "alpaca_api_key": "brokerage", "alpaca_secret_key": "brokerage",
@@ -140,7 +147,20 @@ def _mask(value: str) -> str:
     return "•" * 8
 
 
+_PLAIN_FIELD_ERRORS = {
+    "llm_base_url": ("The server address for a local model does not look right. "
+                     "It should look like http://localhost:11434/v1."),
+}
+
+
 def _validation_message(exc: ValidationError) -> str:
+    fields = [str(e["loc"][0]) for e in exc.errors() if e.get("loc")]
+    if len(fields) == 1 and fields[0] in _PLAIN_FIELD_ERRORS:
+        return "Could not save. " + _PLAIN_FIELD_ERRORS[fields[0]]
+    return _technical_validation_message(exc)
+
+
+def _technical_validation_message(exc: ValidationError) -> str:
     return "Could not save: " + describe_validation_error(exc)
 
 
@@ -253,7 +273,14 @@ def _shadow_ledger_summary(b) -> dict:
 
 
 def _shadow_context(c) -> dict:
-    return {"shadow": _shadow_ledger_summary(c.accounts["shadow"])}
+    # V2 track C: the practice account's summary rides along (None unless
+    # PRACTICE_MODE is on), since every render of this page takes this dict.
+    from allpath_trade.web.routes.account_mode import practice_summary
+    from allpath_trade.web.setup_status import alpaca_keys_missing
+
+    return {"shadow": _shadow_ledger_summary(c.accounts["shadow"]),
+            "practice": practice_summary(c),
+            "alpaca_ready": not alpaca_keys_missing(c.settings)}
 
 
 def _notify_shadow_edit_queued(c, b, review_id: int, action_title: str) -> None:
@@ -281,6 +308,16 @@ def _notify_shadow_edit_queued(c, b, review_id: int, action_title: str) -> None:
         print(f"[settings] shadow edit notification failed: {exc}", file=sys.stderr)
 
 
+def _listening(request: Request, s: Settings) -> dict:
+    """What the Access section says the app listens on. `allpath-trade start`
+    (V2 track C) binds 127.0.0.1 on a port of its own choosing, whatever
+    WEB_HOST/WEB_PORT say; every other start shows the settings as before."""
+    started = getattr(request.app.state, "started_on", None)
+    if started:
+        return {"address": f"{started[0]}:{started[1]}", "local_only": True}
+    return {"address": f"{s.web_host}:{s.web_port}", "local_only": False}
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: str = "", notice: str = "",
                   error: str = "") -> HTMLResponse:
@@ -304,9 +341,70 @@ def settings_page(request: Request, saved: str = "", notice: str = "",
         "model_options": models_catalog.list_models(
             normalize_llm_provider(s.llm_provider)),
         "provider": normalize_llm_provider(s.llm_provider),
+        "providers": list(PROVIDERS.values()),
         "telegram_status": _telegram_status(c.app_state.get(TELEGRAM_CHAT_ID_KEY)),
-        "tabs": TABS, "active_tab": DEFAULT_TAB,
+        "listening": _listening(request, s),
+        "tabs": TABS, "advanced_tabs": ADVANCED_TABS, "active_tab": DEFAULT_TAB,
+        "advisor_features": _advisor_rows(request, s),
+        # The daily brief is a Telegram message: without a bot token and a
+        # paired chat it is never sent (day_brief.py), so say so beside it.
+        "telegram_ready": bool(s.telegram_bot_token
+                               and c.app_state.get(TELEGRAM_CHAT_ID_KEY)),
+        "safety_lines": _safety_lines(s),
         **_usage_context(c), **_shadow_context(c), **nav_context(request)})
+
+
+def _safety_lines(s: Settings) -> list[str]:
+    """The paper account's safety limits in plain words (read-only)."""
+    from allpath_trade import safety_words
+    from allpath_trade.risk.gate import limits_for_account
+
+    try:
+        return safety_words.limit_lines(limits_for_account(s, "paper"))
+    except Exception:  # noqa: BLE001 -- a hint line must not break the page
+        return []
+
+
+def _advisor_rows(request: Request, s: Settings) -> list[dict] | None:
+    """The "Advisor features" group, or None (not rendered): see
+    `advisor_features.panel_shown`. Every existing Alpaca install whose
+    `.env` sets none of the bare keys (a SHADOW_ one alone included)."""
+    from allpath_trade import advisor_features
+
+    store = request.app.state.holder.store()
+    if not advisor_features.panel_shown(store, s):
+        return None
+    return advisor_features.settings_rows(s, store)
+
+
+@router.post("/settings/advisor")
+async def save_advisor(request: Request) -> Response:
+    """Each advisor flag on or off (bare form: every account). Refused when
+    the group is not shown, so a stray post cannot add keys to `.env`."""
+    from allpath_trade import advisor_features
+    from allpath_trade.web.settings_apply import apply_settings
+
+    if not advisor_features.panel_shown(request.app.state.holder.store(),
+                                        request.app.state.holder.get().settings):
+        return RedirectResponse("/settings#brokerage", status_code=303)
+    form = await request.form()
+    updates = {f: "true" if form.get(f) else "false" for f in advisor_features.FIELDS}
+    error = apply_settings(request, updates)
+    if error:
+        return RedirectResponse(f"/settings?error={quote(error)}#brokerage", status_code=303)
+    return RedirectResponse("/settings?saved=1#brokerage", status_code=303)
+
+
+@router.post("/settings/shadow/track")
+def track_real_holdings(request: Request) -> Response:
+    """V2 integration: show the Shadow switch on a practice install."""
+    from allpath_trade import onboarding
+
+    request.app.state.holder.get().app_state.set(onboarding.SHADOW_KEY, "on")
+    return RedirectResponse(
+        "/settings?notice=" + quote("Shadow is on. Switch to it with \"Shadow\" at the top "
+                                    "right and tell the advisor what you own.") + "#brokerage",
+        status_code=303)
 
 
 @router.post("/settings")
@@ -321,6 +419,13 @@ async def save(request: Request) -> Response:
     for field in PLAIN_FIELDS:
         if field in form:
             updates[field] = str(form[field]).strip()
+    # V2 track C: LLM_BASE_URL (the local-server address) is only written
+    # when it changes, so saving this page on an install that never used a
+    # local model leaves its `.env` without the key, as before.
+    if updates.get("llm_base_url") and "://" not in updates["llm_base_url"]:
+        updates["llm_base_url"] = "http://" + updates["llm_base_url"]
+    if updates.get("llm_base_url") == (current.llm_base_url or ""):
+        del updates["llm_base_url"]
     for field in SECRET_FIELDS:
         value = str(form.get(field, "")).strip()
         if field == "smtp_password":
@@ -359,6 +464,7 @@ async def save(request: Request) -> Response:
             update={f: updates[f] for f in PLAIN_FIELDS if f in updates})
         return templates.TemplateResponse(request, "settings.html", {
             "page": "settings", "s": display, "saved": False,
+            "safety_lines": _safety_lines(current),
             "error": _validation_message(exc),
             "masks": {f: _mask(str(getattr(current, f, ""))) for f in SECRET_FIELDS},
             # display.llm_provider, not current.llm_provider -- the user may
@@ -369,11 +475,14 @@ async def save(request: Request) -> Response:
             "model_options": models_catalog.list_models(
                 normalize_llm_provider(display.llm_provider)),
             "provider": normalize_llm_provider(display.llm_provider),
+            "providers": list(PROVIDERS.values()),
             "telegram_status": _telegram_status(c.app_state.get(TELEGRAM_CHAT_ID_KEY)),
             # Reopen the tab the first invalid field actually lives on --
             # otherwise the error banner at the top of the page points at a
             # hidden panel and the user has no idea what to fix.
-            "tabs": TABS, "active_tab": _error_tab(exc),
+            "listening": _listening(request, current),
+            "tabs": TABS, "advanced_tabs": ADVANCED_TABS, "active_tab": _error_tab(exc),
+            "advisor_features": _advisor_rows(request, current),
             **_usage_context(c), **_shadow_context(c), **nav_context(request)},
             status_code=400)
 

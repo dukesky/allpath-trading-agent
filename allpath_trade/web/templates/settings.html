@@ -28,42 +28,150 @@
        placeholder="provider/model-slug" disabled style="display:none">
 {% endmacro %}
 
+{# V2 track C: common sections first; the rest behind "Advanced". Every
+   section keeps its key, so `/settings#telegram` and friends still work. #}
 <div class="tabs" id="settings-tabs">
-  {% for key, label in tabs %}
+  {% for key, label in tabs if key not in advanced_tabs %}
   <a href="#{{ key }}" class="tab-link{% if active_tab == key %} on{% endif %}" data-tab="{{ key }}">{{ label }}</a>
   {% endfor %}
+  <details class="tabs-more" id="settings-advanced"{% if active_tab in advanced_tabs %} open{% endif %}>
+    <summary>Advanced</summary>
+    {% for key, label in tabs if key in advanced_tabs %}
+    <a href="#{{ key }}" class="tab-link{% if active_tab == key %} on{% endif %}" data-tab="{{ key }}">{{ label }}</a>
+    {% endfor %}
+  </details>
+</div>
+<p class="hint" style="margin-top:-6px"><a class="words-link" href="/help/words">What do these words mean?</a></p>
+
+<div data-panel="brokerage"{% if active_tab != 'brokerage' %} hidden{% endif %}>
+  {# V2 track C: which account the agent trades on. Its own forms, outside
+     the settings <form>, like the shadow-ledger actions below: each one
+     takes effect at once (routes/account_mode.py). #}
+  <h2>Practice account</h2>
+  <div class="card" id="practice-card">
+    {% if practice %}
+    <p><strong>In use.</strong> The agent trades on the practice account built into this app:
+    virtual money, no broker, nothing real.</p>
+    <p class="muted">Cash {{ practice.cash | money if practice.cash is not none else '—' }} ·
+    total value {{ practice.equity | money if practice.equity is not none else '—' }} ·
+    {{ practice.position_count }} position{{ 's' if practice.position_count != 1 else '' }}</p>
+    <p class="hint">Orders you approve are filled by this app at the latest price from Yahoo Finance
+    (free, can be delayed by a few minutes). No order leaves this computer.</p>
+    <form method="post" action="/settings/account/practice-reset" class="row" style="margin-top:12px"
+          onsubmit="return confirm('Start the practice account over? Every practice position is removed and cash is set to the amount you entered.')">
+      <label for="practice-reset-cash" style="margin:0">Start over with $</label>
+      <input id="practice-reset-cash" name="practice_cash" value="{{ '%.0f' | format(s.practice_starting_cash) }}" inputmode="decimal" style="max-width:140px">
+      <button class="danger" type="submit">Reset practice account</button>
+    </form>
+    <form method="post" action="/settings/account/alpaca" style="margin-top:14px">
+      <button type="submit"{{ '' if alpaca_ready else ' disabled' }}>Switch to my Alpaca paper account</button>
+      <p class="hint">{% if alpaca_ready %}Your Alpaca paper keys are saved. Switching keeps the practice account, and you can come back to it.{% else %}Optional upgrade: an Alpaca paper account gives you a second, broker-run simulation. Enter its two keys below, press "Save settings", then switch here.{% endif %}</p>
+    </form>
+    {% else %}
+    <p class="muted">Not in use. {% if alpaca_ready %}The agent trades on your Alpaca paper account.{% else %}No account is connected yet.{% endif %}</p>
+    <p class="hint">The practice account needs no sign-up anywhere: virtual money, orders filled by this app
+    at the latest price from Yahoo Finance. Nothing reaches a broker.</p>
+    <form method="post" action="/settings/account/practice" class="row" style="margin-top:12px"
+          onsubmit="return confirm('Use the practice account? From now on the agent and the price watcher trade on the built-in practice account instead of {{ 'your Alpaca paper account' if alpaca_ready else 'an Alpaca account' }}. Your strategies stay as they are. You can switch back here.')">
+      <label for="practice-cash" style="margin:0">Practice cash $</label>
+      <input id="practice-cash" name="practice_cash" value="{{ '%.0f' | format(s.practice_starting_cash) }}" inputmode="decimal" style="max-width:140px">
+      <button type="submit">Use the practice account</button>
+    </form>
+    {% endif %}
+  </div>
+  {# Read-only: the safety limits (risk gate) every order is checked
+     against when you approve it. Set in the .env file, not here. #}
+  <h2 id="safety-limits">Safety limits</h2>
+  <div class="card" id="safety-limits-card">
+    <p class="hint" style="margin-top:0">Every order is checked against these when you approve it. An order over a limit is not placed, even after you approve it.</p>
+    <ul style="margin:6px 0 6px 18px;padding:0">
+      {% for line in safety_lines %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    <p class="hint">To change them, edit <code>MAX_ORDER_VALUE</code>, <code>MAX_POSITION_WEIGHT</code> (a share, 0.25 = 25%), <code>MAX_DAILY_TRADES</code> or <code>MIN_CASH_RESERVE</code> in the app's <code>.env</code> file, then restart the app.</p>
+  </div>
+  {% if advisor_features %}
+  {# V2 integration: the advisor features a new practice install starts
+     with (allpath_trade/advisor_features.py). Shown on a practice install
+     or once a bare key is set in .env (advisor_features.panel_shown); its
+     own form, saved at once. #}
+  <h2 id="advisor-features">Advisor features</h2>
+  <form method="post" action="/settings/advisor" class="card" id="advisor-card">
+    <p class="hint" style="margin-top:0">What your advisor does for you on top of the basics. Each one applies to every account. Turn off what you do not want.</p>
+    {% for f in advisor_features %}
+    <label class="check-row" style="display:flex;gap:10px;align-items:flex-start;margin:8px 0;font-weight:400">
+      <input type="checkbox" name="{{ f.field }}" value="true"{{ ' checked' if f.on }} style="margin-top:3px;width:auto">
+      <span><b>{{ f.label }}</b><br><span class="hint" style="margin:0">{{ f.line }}</span>
+        {%- if f.shadow_own %}
+        <br><span class="hint" style="margin:0">The Shadow account has its own setting for this (SHADOW_{{ f.field|upper }} in .env); this switch does not change it there.</span>
+        {%- endif %}
+        {%- if f.field == 'daily_brief' and not telegram_ready %}
+        <br><span class="hint" style="margin:0" id="brief-needs-telegram">It needs Telegram, which is not connected yet, so no brief is sent. Set it up under <a href="#telegram">Telegram</a>.</span>
+        {%- endif %}</span>
+    </label>
+    {% endfor %}
+    <button type="submit">Save advisor features</button>
+  </form>
+  {% endif %}
 </div>
 
 <form method="post" action="/settings">
   <section data-panel="model"{% if active_tab != 'model' %} hidden{% endif %}>
-  <h2>Model</h2>
+  <h2>AI model</h2>
+  {% if s.agent_language in ('auto', 'zh') %}
+  {# Shown only when a reply language was chosen (AGENT_LANGUAGE), so an
+     install that never set one sees this page as before. #}
+  <p class="hint" id="reply-language">Reply language: {% if s.agent_language == 'auto' %}the advisor answers in the language you write in (Chinese if you write Chinese, English if you write English). Cards and pages stay in English.{% else %}the advisor writes to you in Chinese.{% endif %} Set by <code>AGENT_LANGUAGE</code> in the <code>.env</code> file.</p>
+  {% endif %}
   <div class="card">
-    <label>Provider</label>
-    <select name="llm_provider">
-      {% for p in ['openrouter', 'openai', 'anthropic'] %}
+    <p class="muted" style="margin-top:0">The agent thinks with an AI model. One provider and one key are enough.</p>
+    <label for="llm_provider">Where the model comes from</label>
+    <select name="llm_provider" id="llm_provider">
+      {% for p in providers %}
       {# `provider` is LLM_PROVIDER read through config.normalize_llm_provider,
          the same reading llm/factory.py and the setup gate use (M1) -- an
          `.env` saying `OpenRouter` must highlight the openrouter option
          here rather than leave the select showing the first one blind. #}
-      <option value="{{ p }}" {{ 'selected' if provider == p }}>{{ p }}</option>
+      <option value="{{ p.id }}" {{ 'selected' if provider == p.id }}>{{ p.label }}{{ ' (Ollama, LM Studio…)' if p.id == 'local' }}</option>
       {% endfor %}
+      {% if provider not in providers | map(attribute='id') | list %}<option value="{{ provider }}" selected>{{ provider }} (not recognised)</option>{% endif %}
     </select>
-    <label>OpenRouter API key <span class="muted">{{ masks['openrouter_api_key'] or 'not set' }}</span></label>
-    <input name="openrouter_api_key" type="password" placeholder="Replace" autocomplete="off">
-    <label>OpenAI API key <span class="muted">{{ masks['openai_api_key'] or 'not set' }}</span></label>
-    <input name="openai_api_key" type="password" placeholder="Replace" autocomplete="off">
-    <label>Anthropic API key <span class="muted">{{ masks['anthropic_api_key'] or 'not set' }}</span></label>
-    <input name="anthropic_api_key" type="password" placeholder="Replace" autocomplete="off">
-    <label>Chat model</label>{{ model_select('chat_model', s.chat_model, model_options) }}
-    <label>Sentinel review model</label>{{ model_select('review_model', s.review_model, model_options) }}
-    <label>Memory model</label>{{ model_select('memory_model', s.memory_model, model_options) }}
-    <p class="hint">Changing provider and saving refreshes this list on the next visit. Pick "Custom…" to type a slug that isn't in the list.</p>
+    {# Each provider's own fields. The script at the bottom shows the block
+       for the provider picked; every field stays in the form either way,
+       so what is saved does not depend on what is showing. #}
+    <div data-provider="openrouter">
+      <label>OpenRouter API key <span class="muted">{{ masks['openrouter_api_key'] or 'not set' }}</span></label>
+      <input name="openrouter_api_key" type="password" placeholder="Replace" autocomplete="off">
+    </div>
+    <div data-provider="openai">
+      <label>OpenAI API key <span class="muted">{{ masks['openai_api_key'] or 'not set' }}</span></label>
+      <input name="openai_api_key" type="password" placeholder="Replace" autocomplete="off">
+    </div>
+    <div data-provider="anthropic">
+      <label>Anthropic API key <span class="muted">{{ masks['anthropic_api_key'] or 'not set' }}</span></label>
+      <input name="anthropic_api_key" type="password" placeholder="Replace" autocomplete="off">
+    </div>
+    <div data-provider="local">
+      <label>Server address</label>
+      <input name="llm_base_url" value="{{ s.llm_base_url }}" placeholder="http://localhost:11434/v1" autocomplete="off">
+      <label>API key <span class="muted">(only if your server asks for one) · {{ masks['llm_local_api_key'] or 'not set' }}</span></label>
+      <input name="llm_local_api_key" type="password" placeholder="Replace" autocomplete="off">
+      <p class="hint">For a local server, type the model's name into all three boxes under "Choose the models yourself" (pick "Custom…").</p>
+    </div>
+    <p class="hint">To try a new key before saving it, use <a href="/setup?step=1">the guided setup</a>: it has a "Test it" button and picks matching models for you.</p>
+    <details class="advanced-block"{{ ' open' if provider == 'local' }}>
+      <summary>Choose the models yourself</summary>
+      <p class="hint">The agent uses three models. If you change the provider here, change these three to models of that provider too.</p>
+      <label>For talking with you <span class="muted">(chat model)</span></label>{{ model_select('chat_model', s.chat_model, model_options) }}
+      <label>For a second opinion when a rule fires <span class="muted">(review model)</span></label>{{ model_select('review_model', s.review_model, model_options) }}
+      <label>For the nightly review and long-term memory <span class="muted">(memory model)</span></label>{{ model_select('memory_model', s.memory_model, model_options) }}
+      <p class="hint">Changing provider and saving refreshes these lists on the next visit. Pick "Custom…" to type a model name that is not in the list.</p>
+    </details>
   </div>
   </section>
 
   <section data-panel="brokerage"{% if active_tab != 'brokerage' %} hidden{% endif %}>
   <div class="row section-header" style="margin:0 0 14px">
-    <h2 style="margin:0">Brokerage</h2>
+    <h2 style="margin:0">Alpaca paper account <span class="muted" style="font-weight:400">(optional)</span></h2>
     {# setup-wizard T3 (spec §②): the same four signup steps the wizard's
        step 2 shows, from the one shared include -- someone who skipped the
        wizard and came straight here needs them just as much. #}
@@ -76,18 +184,23 @@
     </details>
   </div>
   <div class="card">
-    <p class="muted">Alpaca · {{ 'paper' if s.alpaca_paper else 'LIVE' }}</p>
+    <p class="muted">Alpaca · {{ 'paper' if s.alpaca_paper else 'LIVE' }}{% if practice and alpaca_ready %} · keys saved; the agent is using the practice account above{% elif practice %} · not needed while you use the practice account above{% endif %}</p>
+    {# A practice install with no Alpaca keys does not need any of this:
+       the fields and their Alpaca-only explanation stay folded away. #}
+    {% set alpaca_folded = practice and not alpaca_ready %}
+    {% if alpaca_folded %}<details id="alpaca-keys"><summary>Connect an Alpaca paper account instead</summary>{% endif %}
     <label>API key <span class="muted">{{ masks['alpaca_api_key'] or 'not set' }}</span></label>
     <input name="alpaca_api_key" type="password" placeholder="Replace" autocomplete="off">
     <label>Secret key <span class="muted">{{ masks['alpaca_secret_key'] or 'not set' }}</span></label>
     <input name="alpaca_secret_key" type="password" placeholder="Replace" autocomplete="off">
-    <p class="hint">Switching to live trading is not available here. Edit <code>ALPACA_PAPER</code> in <code>.env</code> — connecting real money should take a deliberate step.</p>
+    <p class="hint">Use the two keys from Alpaca's practice side (Alpaca labels it <strong>Paper Trading</strong>: simulated money). This app trades simulated money only; there is no switch for a live account here.</p>
+    {% if alpaca_folded %}</details>{% endif %}
   </div>
   </section>
 
   <section data-panel="email"{% if active_tab != 'email' %} hidden{% endif %}>
   <div class="row section-header" style="margin:0 0 14px">
-    <h2 style="margin:0">Email notifications</h2>
+    <h2 style="margin:0">Email</h2>
     <details class="help-toggle">
       <summary aria-label="Setup help">?</summary>
       <div class="hint">
@@ -138,7 +251,7 @@
 
   <section data-panel="push"{% if active_tab != 'push' %} hidden{% endif %}>
   <div class="row section-header" style="margin:0 0 14px">
-    <h2 style="margin:0">Push notifications</h2>
+    <h2 style="margin:0">Phone alerts</h2>
     <details class="help-toggle">
       <summary aria-label="Setup help">?</summary>
       <div class="hint">
@@ -198,11 +311,12 @@
   </section>
 
   <section data-panel="sentinel"{% if active_tab != 'sentinel' %} hidden{% endif %}>
-  <h2>Sentinel and memory</h2>
+  <h2>Price watcher and memory</h2>
   <div class="card">
-    <label>Check interval (minutes)</label><input name="sentinel_interval_minutes" value="{{ s.sentinel_interval_minutes }}" type="number">
-    <label>Context budget (tokens)</label><input name="context_budget_tokens" value="{{ s.context_budget_tokens }}" type="number">
-    <label class="check"><input type="checkbox" name="daily_consolidation" value="true" {{ 'checked' if s.daily_consolidation }}> Consolidate memory after the close</label>
+    <p class="muted" style="margin-top:0">The price watcher (precise term: sentinel) checks your active strategies' rules on a timer while the market is open.</p>
+    <label>How often it checks (minutes)</label><input name="sentinel_interval_minutes" value="{{ s.sentinel_interval_minutes }}" type="number">
+    <label>How much of a long conversation the agent keeps in view (context budget, in <a href="/help/words#tokens">tokens</a>)</label><input name="context_budget_tokens" value="{{ s.context_budget_tokens }}" type="number">
+    <label class="check"><input type="checkbox" name="daily_consolidation" value="true" {{ 'checked' if s.daily_consolidation }}> Tidy up the agent's long-term memory after the market closes</label>
     {# F3: this setting only gates the terminal `chat` command's end-of-session
        flush (cli.py's cmd_chat _finish()) -- the web chat has no "end of
        chat" to hang that same gate off of (see Compactor.on_before_compact's
@@ -214,15 +328,18 @@
        leaves the box unchecked because they only meant "don't consolidate
        my terminal sessions" should not silently lose the mid-conversation
        safety net in their browser as a side effect. #}
-    <label class="check"><input type="checkbox" name="consolidate_after_chat" value="true" {{ 'checked' if s.consolidate_after_chat }}> Consolidate after each terminal chat session</label>
+    <label class="check"><input type="checkbox" name="consolidate_after_chat" value="true" {{ 'checked' if s.consolidate_after_chat }}> Also tidy it up after each chat in the terminal (the <code>chat</code> command)</label>
   </div>
   </section>
 
   <section data-panel="access"{% if active_tab != 'access' %} hidden{% endif %}>
   <h2>Access</h2>
   <div class="card">
-    <p class="muted">Listening on {{ s.web_host }}:{{ s.web_port }}</p>
-    <label>Base URL for approval links</label>
+    <p class="muted">Listening on {{ listening.address }}</p>
+    {% if listening.local_only %}<p class="hint">Started with <code>allpath-trade start</code>, so only this computer can open the app.
+    To open it from a phone, run it with <code>allpath-trade serve --host 0.0.0.0</code> on a network you trust; the links below only work then.
+    See <code>docs/advanced-setup.md</code>.</p>{% endif %}
+    <label>Address for approval links (base URL)</label>
     <input name="web_base_url" value="{{ s.web_base_url }}" placeholder="http://192.168.1.20:8791">
     <p class="hint">Optional. When set, notifications about items waiting for
     your approval include a one-time link you can tap to approve or reject
@@ -239,9 +356,10 @@
      entry point at all. A plain link, not a button: it navigates, and it
      sits inside the settings <form>, where a <button> would submit it. #}
   <div class="card">
-    <p class="muted">Walk through the guided first-run setup again --
-    LLM key, then Alpaca keys. Nothing is cleared by opening it.</p>
+    <p class="muted">Walk through the guided setup again: AI model, account,
+    then meeting your advisor. Nothing is cleared by opening it.</p>
     <p><a href="/setup">Re-run setup</a></p>
+    <p class="hint">Hid the "Finish setting up" list on the Desk and want it back? Use the button under "Reset access token" below.</p>
   </div>
   </section>
 
@@ -256,13 +374,13 @@
    `[data-panel]` tab-switcher script toggles it the same way regardless of
    where in the DOM it sits. #}
 <div data-panel="usage"{% if active_tab != 'usage' %} hidden{% endif %}>
-  <h2>Usage</h2>
+  <h2>Usage and cost</h2>
   {% for days in usage_windows_order %}
   {% set w = usage_windows[days] %}
   <div class="card">
     <h3 style="margin-top:0">Last {{ days }} days</h3>
     {% if not w.has_usage %}
-    <p class="muted">No LLM calls recorded yet.</p>
+    <p class="muted">No AI model calls recorded yet.</p>
     {% else %}
     <table>
       <thead>
@@ -295,7 +413,7 @@
   <div class="card">
     <h3 style="margin-top:0">Daily tokens (last 14 days)</h3>
     {% if not usage_daily %}
-    <p class="muted">No LLM calls recorded yet.</p>
+    <p class="muted">No AI model calls recorded yet.</p>
     {% else %}
     <table>
       <thead><tr><th>Day (UTC)</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
@@ -337,6 +455,9 @@
     <form method="post" action="/settings/reset-token">
       <button class="danger" type="submit">Reset access token</button>
     </form>
+    <form method="post" action="/setup/checklist">
+      <button type="submit">Show the "Finish setting up" list again</button>
+    </form>
   </div>
 </div>
 
@@ -348,11 +469,23 @@
    POST rather than waiting on "Save settings" -- there is no draft state to
    lose either way. #}
 <div data-panel="brokerage"{% if active_tab != 'brokerage' %} hidden{% endif %}>
-  <h2>Shadow ledger</h2>
+  <h2>Your real holdings <span class="muted" style="font-weight:400">(shadow account, optional)</span></h2>
+  <p class="hint" style="margin-top:0">A notebook of what you own at your real broker, so the agent can advise on it. You enter the holdings;
+  the app never connects to that broker and never places an order there.
+  {%- if shadow_hidden %} Press the button below to add a "Shadow" switch at the top right.
+  {%- else %} Switch to it with "Shadow" at the top right.{% endif %}</p>
+  {% if shadow_hidden %}
+  {# V2 integration: a practice install hides the Shadow switch until the
+     owner asks for it here (or the shadow ledger holds anything). #}
+  <form method="post" action="/settings/shadow/track" class="card" id="shadow-track">
+    <p class="hint" style="margin-top:0">Off for now, so the top bar only shows your practice account.</p>
+    <button type="submit">Track what I own at my real broker</button>
+  </form>
+  {% else %}
   <div class="card">
     <p class="muted">Cash {{ shadow.cash | money }} · {{ shadow.position_count }} position{{ 's' if shadow.position_count != 1 else '' }}</p>
     <p class="muted" style="font-size:13px">
-      Last audit: {{ shadow.last_audit_ts | ago if shadow.last_audit_ts else 'never' }}
+      Last change recorded: {{ shadow.last_audit_ts | ago if shadow.last_audit_ts else 'never' }}
       {%- if shadow.oldest_price_ts %} · oldest price as of {{ shadow.oldest_price_ts | ago }}{% endif %}
     </p>
   </div>
@@ -362,7 +495,7 @@
     optional). One optional <code>CASH,&lt;amount&gt;</code> row sets cash.
     Every row is validated before anything is queued -- any error and
     nothing is queued at all. Importing queues ONE proposal for your
-    approval on the Pending page; nothing is applied until then.</p>
+    approval under Action needed; nothing is applied until then.</p>
     <form hx-post="/settings/shadow/csv-preview" hx-target="#shadow-csv-result"
           hx-swap="innerHTML" hx-encoding="multipart/form-data"
           hx-disabled-elt="this" hx-indicator="#shadow-csv-indicator">
@@ -375,15 +508,16 @@
     <div id="shadow-csv-result"></div>
   </div>
   <div class="card">
-    <h3 style="margin-top:0">Reset ledger</h3>
+    <h3 style="margin-top:0">Clear all holdings</h3>
     <p class="hint">Clears every position and sets cash to $0 -- queued for
-    your approval like any other ledger edit; nothing changes until you
+    your approval like any other change to these holdings; nothing changes until you
     approve it.</p>
     <form method="post" action="/settings/shadow/reset"
-          onsubmit="return confirm('Reset the shadow ledger? This queues clearing every position and setting cash to $0 for your approval. Continue?')">
-      <button class="danger" type="submit">Reset ledger</button>
+          onsubmit="return confirm('Clear all holdings in the shadow account? This queues clearing every position and setting cash to $0 for your approval. Continue?')">
+      <button class="danger" type="submit">Clear all holdings</button>
     </form>
   </div>
+  {% endif %}
 </div>
 
 <script>
@@ -413,6 +547,12 @@
     links.forEach(function (a) {
       a.classList.toggle('on', a.getAttribute('data-tab') === key);
     });
+    // An advanced section opened by a link or the hash unfolds its group.
+    var advanced = document.getElementById('settings-advanced');
+    if (advanced && advanced.querySelector('.tab-link[data-tab="' + key + '"]')) advanced.open = true;
+    // On a narrow screen the tab bar scrolls sideways: keep the active tab in view.
+    var active = document.querySelector('#settings-tabs .tab-link.on');
+    if (active && active.scrollIntoView) active.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
 
   links.forEach(function (a) {
@@ -438,6 +578,20 @@
   window.addEventListener('hashchange', function () {
     showTab(window.location.hash.replace('#', ''));
   });
+})();
+
+// V2 track C: show the fields of the provider picked. Display only -- every
+// provider's fields stay in the form.
+(function () {
+  var select = document.getElementById('llm_provider');
+  if (!select) return;
+  function sync() {
+    document.querySelectorAll('[data-provider]').forEach(function (el) {
+      el.hidden = el.getAttribute('data-provider') !== select.value;
+    });
+  }
+  select.addEventListener('change', sync);
+  sync();
 })();
 
 // Exactly one of the select/text pair for a given model field is ever

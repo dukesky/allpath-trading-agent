@@ -4,7 +4,7 @@ A first-time visitor has no LLM key, and the product's promise is "talk to
 it". With no key configured, the demo's chat runs on `DemoLLM`: a handful of
 recognised questions drive the REAL tool loop (`AgentSession`, the tool
 registry, the review queue) against the sandboxed sample data, so a strategy
-draft asked for in chat really lands on the Pending page. Everything else
+draft asked for in chat really lands under Action needed. Everything else
 gets one honest sentence saying this is a scripted demo and how to add a key.
 
 Reachable only through `cli.prepare_demo`, which hands `build_demo_llm` to
@@ -50,7 +50,7 @@ SAMPLE_CHAT = (
      "source": "demo"},
     {"role": "assistant", "content": (
         f"{LABEL}\n\n"
-        "Two things are waiting for you on **Pending**:\n\n"
+        "Two things are waiting for you under **Action needed**:\n\n"
         "- **NVDA buy, $2,000.** The `add-on-pullback` rule fired (price under "
         "215, weight under 12%). The strategy is `confirm`, so the order "
         "waits for your click.\n"
@@ -236,7 +236,7 @@ class DemoLLM(LLMClient):
         body = "\n".join(f"{i}. {r}" for i, r in enumerate(reasons, start=1))
         return LLMResponse(text=(
             f"{LABEL}\n\nOrder #{row['id']} ({row['action']}) is waiting on "
-            f"**Pending**. Why I proposed it:\n\n{body}\n\n"
+            f"**Action needed**. Why I proposed it:\n\n{body}\n\n"
             "Reject it there if the pullback looks like more than noise to you."))
 
     def _risk(self, _question, results, available) -> LLMResponse:
@@ -295,7 +295,7 @@ class DemoLLM(LLMClient):
             "- **Authorization:** `confirm`, so even after the rule fires the "
             "order waits for your click.\n"
             "- **Status:** `draft`. It is not saved or watched yet.\n\n"
-            "Open **Pending** to read the YAML diff and approve or reject it."))
+            "Open **Action needed** to read the YAML diff and approve or reject it."))
 
 
 def build_demo_llm(settings, tier: str = "chat", usage_store=None) -> LLMClient:

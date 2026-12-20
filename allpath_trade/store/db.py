@@ -385,6 +385,90 @@ CREATE TABLE IF NOT EXISTS shadow_equity_daily (
     equity TEXT NOT NULL,
     cash TEXT NOT NULL
 );
+
+-- AllPath V2 track D. Five tables of its own;
+-- each stays empty for an account whose track D flags are off.
+-- The owner's long-term plan (allpath_trade/plan_profile.py), one row per
+-- account, and the edits proposed to it. An edit is applied only when the
+-- owner confirms it.
+CREATE TABLE IF NOT EXISTS plan_profiles (
+    account TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    updated_ts TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plan_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    source TEXT NOT NULL,            -- 'chat' | 'interview' | 'web'
+    conversation_id INTEGER,
+    after_turn_id INTEGER,           -- the owner's latest chat turn when proposed
+    changes TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    base_version INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'proposed',  -- proposed|accepted|declined|replaced|expired
+    resolved_ts TEXT,
+    resolved_via TEXT,
+    applied_version INTEGER
+);
+
+-- A chat order that conflicts with the plan waits here until the owner
+-- confirms it in a later message (allpath_trade/impulse_guard.py).
+CREATE TABLE IF NOT EXISTS trade_cooloffs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    conversation_id INTEGER,
+    after_turn_id INTEGER,
+    ticker TEXT NOT NULL,
+    side TEXT NOT NULL,
+    qty TEXT,
+    notional TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    conflicts TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',      -- open|confirmed|dropped|expired
+    resolved_ts TEXT,
+    resolved_via TEXT,
+    confirm_text TEXT,
+    review_id INTEGER
+);
+
+-- Lessons the owner accepted (allpath_trade/lessons.py), each tied to the
+-- decision or event it came from.
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    text TEXT NOT NULL,
+    source_ref TEXT NOT NULL DEFAULT '',      -- 'review:42' | 'weekly:2026-12-18' | 'trade:7' | ''
+    source_note TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL,                     -- 'weekly' | 'agent' | 'owner'
+    conversation_id INTEGER,
+    after_turn_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'proposed',  -- proposed|active|declined|retired|expired
+    resolved_ts TEXT,
+    resolved_via TEXT,
+    retired_ts TEXT,
+    retired_via TEXT
+);
+
+-- The weekly review (allpath_trade/weekly_review.py): the facts computed in
+-- code, the prose the model wrote around them, and the text that was sent.
+CREATE TABLE IF NOT EXISTS weekly_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    week_end TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    facts TEXT NOT NULL,
+    prose TEXT NOT NULL DEFAULT '{}',
+    text TEXT NOT NULL,
+    prose_status TEXT NOT NULL DEFAULT '',    -- 'model' | 'fallback: <why>'
+    sent_ts TEXT,
+    UNIQUE (account, week_end)
+);
 """
 
 
@@ -463,6 +547,24 @@ _MIGRATIONS = [
     # Holdings sync (allpath_trade/holdings_sync.py): see the column's own
     # comment in SCHEMA. Existing rows read 0 (cost known).
     "ALTER TABLE shadow_positions ADD COLUMN cost_unknown INTEGER NOT NULL DEFAULT 0",
+    # AllPath V2 track B (allpath_trade/decision_memory.py). All NULL unless
+    # the matching flag is on for the row's account: why the owner rejected
+    # a review (REJECT_REASONS: not_now | thesis | too_big | other, plus
+    # their own words), and when a reflection revision expires
+    # (REVISION_LIFECYCLE). NULL expires_ts = never expires.
+    "ALTER TABLE pending_reviews ADD COLUMN reject_reason TEXT",
+    "ALTER TABLE pending_reviews ADD COLUMN reject_reason_text TEXT",
+    "ALTER TABLE pending_reviews ADD COLUMN expires_ts TEXT",
+    # 'agent' when the review agent resolved the row on its own (auto
+    # strategy, soft rule). Written only for an account with a V2 track B
+    # reading flag on (ReviewQueue.record_resolver); NULL otherwise.
+    "ALTER TABLE pending_reviews ADD COLUMN resolved_by TEXT",
+    # Which broker an order card was prepared for ('practice',
+    # 'alpaca-paper', 'alpaca-live', 'shadow', ...), written when an order
+    # is queued; approving it on a different one is refused (a practice <->
+    # Alpaca switch in between). NULL = every row queued before this
+    # column existed: no restriction, exactly as before.
+    "ALTER TABLE pending_reviews ADD COLUMN queued_broker TEXT",
 ]
 
 # LOUD REMINDER for whoever adds the next account-scoped (or any other)
@@ -770,17 +872,65 @@ def _rebuild_search_index(conn: LockedConnection) -> None:
         conn.execute("ALTER TABLE search_index_v2 RENAME TO search_index")
 
 
+class MigrationError(RuntimeError):
+    """The database could not be brought up to the schema this code needs.
+    Raised at startup (`connect`) so a half-migrated database never runs."""
+
+
+# Tables the code depends on that older databases do not have (SCHEMA creates
+# them with IF NOT EXISTS); checked after migrating, with every column the
+# ALTERs in _MIGRATIONS add.
+_REQUIRED_TABLES = ("plan_profiles", "plan_edits", "trade_cooloffs", "lessons",
+                    "weekly_reviews")
+
+
+def _added_column(stmt: str) -> tuple[str, str] | None:
+    words = stmt.split()
+    if len(words) >= 6 and [w.upper() for w in words[:2]] == ["ALTER", "TABLE"] \
+            and [w.upper() for w in words[3:5]] == ["ADD", "COLUMN"]:
+        return words[2], words[5]
+    return None
+
+
+def _verify_schema(conn: LockedConnection, errors: list[str]) -> None:
+    missing = []
+    for table in _REQUIRED_TABLES:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                        (table,)).fetchone() is None:
+            missing.append(f"table {table}")
+    columns: dict[str, set[str]] = {}
+    for stmt in _MIGRATIONS:
+        added = _added_column(stmt)
+        if added is None:
+            continue
+        table, column = added
+        if table not in columns:
+            columns[table] = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in columns[table]:
+            missing.append(f"column {table}.{column}")
+    if missing:
+        detail = f" Errors while migrating: {'; '.join(errors)}." if errors else ""
+        raise MigrationError(
+            "The database is not fully migrated; refusing to start. Missing: "
+            f"{', '.join(missing)}.{detail} Restore a backup or fix the database, "
+            "then start again.")
+
+
 def _migrate(conn: LockedConnection) -> None:
+    errors: list[str] = []
     for stmt in _MIGRATIONS:
         try:
             conn.execute(stmt)
-        except sqlite3.OperationalError:
-            pass  # column already exists
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc).lower():
+                errors.append(f"{stmt!r}: {exc}")
+            # else: the column already exists -- the expected, idempotent case
     # Constraint rebuilds run after the plain ALTERs above so the `account`
     # column they depend on is already backfilled on a legacy DB.
     _rebuild_reports(conn)
     _rebuild_rule_states(conn)
     _rebuild_search_index(conn)
+    _verify_schema(conn, errors)
 
 
 def connect(path: Path | str) -> LockedConnection:

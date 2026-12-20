@@ -6,41 +6,14 @@
   <title>{% block title %}AllPath Trade{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
   <script src="/static/htmx.min.js?v={{ htmx_js_v }}" defer></script>
+  <link rel="stylesheet" href="/static/v2.css?v={{ v2_css_v }}">
 </head>
 <body>
-  <nav>
-    <span class="brand">allpath trade</span>
-    <a href="/" class="{{ 'on' if page == 'dashboard' }}">Dashboard</a>
-    <a href="/chat" class="{{ 'on' if page == 'chat' }}">Chat</a>
-    <a href="/reviews" class="{{ 'on' if page == 'reviews' }}">Pending{% if pending_count %}<span class="badge">{{ pending_count }}</span>{% endif %}</a>
-    <a href="/strategies" class="{{ 'on' if page == 'strategies' }}">Strategies</a>
-    <a href="/memory" class="{{ 'on' if page == 'memory' }}">Memory</a>
-    <a href="/reports" class="{{ 'on' if page == 'reports' }}">Reports</a>
-    <a href="/settings" class="{{ 'on' if page == 'settings' }}">Settings</a>
-    {# shadow-dual-active T5: the global account switcher (spec §⑥), on
-       every page -- posts back to the SAME page via `_safe_redirect_
-       target`'s Referer read (account_ctx.py). #}
-    <form method="post" action="/account/switch" class="account-switcher">
-      <button type="submit" name="account" value="paper"
-              class="acct-paper{{ ' on' if current_account == 'paper' }}">PAPER{% if other_account == 'paper' and other_account_pending %}<span class="dot"></span>{% endif %}</button>
-      <button type="submit" name="account" value="shadow"
-              class="acct-shadow{{ ' on' if current_account == 'shadow' }}">SHADOW{% if other_account == 'shadow' and other_account_pending %}<span class="dot"></span>{% endif %}</button>
-    </form>
-    {# regime-switch T4: the paper study's regime (or, on shadow, the
-       revision auto-apply setting) -- muted chip, tooltip carries the
-       definition. Omitted when nav_context could not compute it. #}
-    {% if regime_chip %}<span class="chip regime-chip" title="{{ regime_title }}">{{ regime_chip }}</span>{% endif %}
-  </nav>
-  {# setup-wizard T2: only ever rendered for someone who chose "skip for
-     now" in the wizard -- anyone who hasn't is redirected to /setup before
-     any page carrying this banner is reached (web/auth.py's gate). It is
-     the only way back to the wizard from an ordinary page, so it stays put
-     until setup is actually finished, not until it is acknowledged. #}
-  {% if demo_mode %}
-  <p class="setup-banner">Demo mode — sample data and simulated fills; nothing reaches a broker. Run <code>allpath-trade serve</code> to connect your own accounts.</p>
-  {% elif setup_banner %}
-  <p class="setup-banner">Setup incomplete — {{ setup_missing | join(', ') }} missing · <a href="/setup">Finish setup</a></p>
-  {% endif %}
+  {# V2 Track A: the same reduced nav as the V2 screens (Desk, Timeline,
+     Strategies, Agent, Settings). The classic pages keep their own layout
+     below it. #}
+  {% set live = False %}
+  {% include "_v2_nav.html" %}
   <main>{% block content %}{% endblock %}</main>
 </body>
 </html>

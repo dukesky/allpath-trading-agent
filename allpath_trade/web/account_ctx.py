@@ -113,12 +113,15 @@ def set_account_cookie(response, account: str) -> None:
     Extracted from `switch_account` below so the setup wizard's "Open Chat"
     (web/routes/setup.py) sets the exact same cookie with the exact same
     flags rather than a second, hand-rolled `set_cookie` that could drift
-    from this one: HttpOnly (no page JS ever reads it) and SameSite=Strict
+    from this one: HttpOnly (no page JS ever reads it) and SameSite=Lax
     (a third-party page can never flip which account this browser is
-    looking at). Callers pass an already-validated account name -- this is
+    looking at: the switch is a POST). Callers pass an already-validated account name -- this is
     the writer, not the validator.
     """
-    response.set_cookie(ACCOUNT_COOKIE, account, httponly=True, samesite="strict",
+    # Lax (V2 Track A), matching the session cookie: under Strict a deep
+    # link from Telegram arrived with no account cookie and silently showed
+    # the paper account even when the link was about a shadow row.
+    response.set_cookie(ACCOUNT_COOKIE, account, httponly=True, samesite="lax",
                         max_age=_COOKIE_MAX_AGE_SECONDS)
 
 

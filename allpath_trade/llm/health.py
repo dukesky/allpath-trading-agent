@@ -31,8 +31,18 @@ ALERT_THROTTLE = timedelta(hours=3)
 _ALERT_KEY = "llm_alert_last:{}"
 
 _STATUS_IN_TEXT = re.compile(r"\b(?:error code|status)[:\s]+(\d{3})\b", re.IGNORECASE)
-_CREDITS_TEXT = re.compile(r"openrouter_credits|insufficient credits|"
-                           r"out of credits|credit balance|more credits",
+# Out of credit, as the common providers say it (a 429 from OpenAI, a 400
+# from Anthropic, a 402 from OpenRouter). Checked before the rate-limit
+# test: OpenAI sends "no credits" as HTTP 429.
+#   OpenAI:     'type': 'insufficient_quota', 'code': 'credit_balance_exhausted',
+#               "You have no credits remaining." / "You exceeded your current quota"
+#   Anthropic:  "Your credit balance is too low to access the Anthropic API."
+#   OpenRouter: 402 "Insufficient credits", reason 'openrouter_credits',
+#               "This request requires more credits"
+_CREDITS_TEXT = re.compile(r"openrouter_credits|insufficient[ _]credits|"
+                           r"out of credits|credit[ _]balance|more credits|"
+                           r"no credits remaining|insufficient_quota|"
+                           r"exceeded your current quota",
                            re.IGNORECASE)
 _LIMIT_TEXT = re.compile(r"key limit|daily limit|spending limit|rate limit",
                          re.IGNORECASE)
@@ -72,6 +82,76 @@ def classify_llm_error(exc: BaseException) -> str:
     if status == 429 or _LIMIT_TEXT.search(text):
         return "rate_limit"
     return "other"
+
+
+# -- plain words for a failed call (display only) ----------------------------
+#
+# What a person sees when the model did not answer. Nothing here changes what
+# is stored, sent to Telegram or fed back to the model: AgentSession still
+# stores its "(llm error: ...)" notice byte for byte, and the web/API layer
+# swaps it for one of these lines when it renders the transcript.
+
+LLM_ERROR_PREFIX = "(llm error:"
+
+_NETWORK_TEXT = re.compile(r"connection error|connecterror|connection refused|"
+                           r"connection reset|timed out|timeout|"
+                           r"name or service not known|nodename nor servname|"
+                           r"temporary failure in name resolution|getaddrinfo|"
+                           r"network is unreachable", re.IGNORECASE)
+
+FAILURE_WORDS: dict[str, str] = {
+    "credits": ("The AI model did not answer: its account has run out of credit. "
+                "Add credit with your AI provider, or use a different key in "
+                "Settings \N{RIGHTWARDS ARROW} AI model."),
+    "auth": ("The AI model did not answer: it did not accept the key. Check or "
+             "replace the key in Settings \N{RIGHTWARDS ARROW} AI model."),
+    "rate_limit": ("The AI model did not answer: it is getting too many requests "
+                   "right now. Try again in a minute."),
+    "network": ("The AI model did not answer: it could not be reached. Check your "
+                "internet connection (or that your model server is running) and "
+                "try again."),
+    "other": ("The AI model did not answer this time. Try again in a moment; if it "
+              "keeps happening, check Settings \N{RIGHTWARDS ARROW} AI model."),
+}
+
+# Shorter reasons, for "The AI model is not answering yet: <reason>."
+FAILURE_REASONS: dict[str, str] = {
+    "credits": "its account has run out of credit",
+    "auth": "it did not accept the key",
+    "rate_limit": "it is getting too many requests right now",
+    "network": "it could not be reached",
+    "other": "it did not answer the last request",
+    "untested": "the key was saved without a successful test",
+}
+
+
+def failure_kind(exc_or_text: BaseException | str) -> str:
+    """credits | auth | rate_limit | network | other, for the words shown to
+    a person. `classify_llm_error` plus "network", which the outage alerts
+    and `llm_failures` do not distinguish (they stay as they were)."""
+    exc = (exc_or_text if isinstance(exc_or_text, BaseException)
+           else Exception(str(exc_or_text)))
+    kind = classify_llm_error(exc)
+    if kind != "other":
+        return kind
+    names = " ".join(type(e).__name__ for e in (exc, exc.__cause__) if e is not None)
+    if "Connection" in names or "Timeout" in names or _NETWORK_TEXT.search(
+            f"{exc} {exc.__cause__ or ''}"):
+        return "network"
+    return "other"
+
+
+def is_llm_error_notice(content: object) -> bool:
+    """Whether a stored assistant message is AgentSession's failure notice."""
+    return isinstance(content, str) and content.startswith(LLM_ERROR_PREFIX)
+
+
+def friendly_llm_notice(content: object) -> str | None:
+    """The plain line to show in place of a stored "(llm error: ...)" notice,
+    or None when `content` is not one."""
+    if not is_llm_error_notice(content):
+        return None
+    return FAILURE_WORDS[failure_kind(str(content))]
 
 
 class LLMOutageAlerter:

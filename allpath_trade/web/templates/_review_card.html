@@ -26,7 +26,7 @@
     {% if item['kind'] == 'strategy_revision' %}{{ 'new strategy' if item['is_new'] else 'revise strategy' }}{% elif item['source'] == 'chat' %}Proposed trade{% else %}{{ item['action'] }}{% endif %} · {{ item['ticker'] }}
     {%- endif -%}
     </strong>
-    <span class="muted">#{{ item['id'] }}</span>
+    <span class="muted">{{ kind_words.get(item['kind'], 'item') }} {{ item['id'] }}</span>
     <span style="margin-left:auto" class="muted">{{ item['ts'] | ago }}</span>
   </div>
   {% if item['kind'] == 'shadow_edit' %}
@@ -47,7 +47,7 @@
        mislabel any future/unexpected source value as reflection instead
        of surfacing it. `'?'` only covers a genuinely missing/empty value,
        never a substitute for an unrecognized-but-present one. #}
-    <span class="chip">{{ item['source'] or '?' }}</span>
+    <span class="chip">{{ source_words.get(item['source'], item['source']) or '?' }}</span>
     {% if item['is_new'] %}<span class="badge">New strategy</span>{% endif %}
   </div>
   {% endif %}
@@ -58,19 +58,19 @@
      name for a shadow_edit row, see add_shadow_edit), so it's skipped
      here entirely rather than gated per-branch. #}
   {% if item['kind'] != 'shadow_edit' %}
-  <p class="muted" style="font-size:13px;margin:6px 0">
+  <div class="muted" style="font-size:13px;margin:6px 0">
     {% if item['kind'] == 'strategy_revision' %}
     {% if item['source'] == 'chat' %}
     Strategy draft from your chat for {{ item['strategy_id'] }}
     {% else %}
-    Strategy revision proposed by reflection for {{ item['strategy_id'] }}
+    Strategy change proposed by the nightly review for {{ item['strategy_id'] }}
     {% endif %}
     {% elif item['source'] == 'chat' %}
-    From chat — triggered on <code>{{ item['condition'] }}</code>
+    Proposed by the agent in your conversation
     {% else %}
-    {{ item['strategy_id'] }}/{{ item['rule_id'] }} — triggered on <code>{{ item['condition'] }}</code>
+    {{ item['strategy_id'] }}/{{ item['rule_id'] }} — {% with cond=item['condition'], lead='triggered when', raw_lead='triggered on' %}{% include "_rule_condition.html" %}{% endwith %}
     {% endif %}
-  </p>
+  </div>
   {% endif %}
   {# Minor 2: a strategy_revision row's `action` is the fixed "revise
      strategy" sentinel, not free-text worth echoing as a reason -- the
@@ -120,7 +120,7 @@
     {% endif %}
     {% if pc.deviation_pct is not none %}<span class="muted">{{ "%+.1f"|format(pc.deviation_pct) }}% since trigger</span>{% endif %}
     {% if pc.est_shares is not none %}<span class="muted">&asymp; {{ "%.2f"|format(pc.est_shares) }} shares at current price</span>{% endif %}
-    <span class="muted review-market-note">{{ 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}</span>
+    <span class="muted review-market-note">{{ 'Practice account — fills at once at the latest price' if practice_mode and current_account == 'paper' else 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}</span>
   </div>
   {% endif %}
   {% if item['kind'] == 'strategy_revision' %}

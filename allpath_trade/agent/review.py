@@ -83,6 +83,10 @@ class ReviewAnalysis(BaseModel):
     # What that check dropped (raw brief text and reason), for
     # `pending_reviews.brief_drop`. Also excluded from the dump.
     brief_drop: Any = Field(default=None, exclude=True)
+    # DECISION_CARDS (allpath_trade/decision_cards.py): "low" | "medium" |
+    # "high", only asked for by an agent built with `confidence=True`. Card
+    # text only; excluded from the `agent_analysis` dump.
+    confidence: Any = Field(default=None, exclude=True)
 
     def is_unparseable(self) -> bool:
         """The flag, or the reasoning prefix that rows attached before the
@@ -103,7 +107,8 @@ class ReviewAgent:
                  max_iters: int = 8, memory: MemoryStore | None = None,
                  broker: Broker | None = None, *, card_brief: bool = False,
                  views_for: Callable[[str], list[dict]] | None = None,
-                 compact_brief: bool = False, language: str = "en") -> None:
+                 compact_brief: bool = False, language: str = "en",
+                 confidence: bool = False) -> None:
         self.llm = llm
         self.registry = registry
         self.max_iters = max_iters
@@ -123,6 +128,9 @@ class ReviewAgent:
         # Same reply, same grounding check; only used with `card_brief`.
         self.compact_brief = compact_brief
         self.language = language
+        # DECISION_CARDS on: ask for a confidence word in the same reply.
+        # Off (the default) leaves the prompt exactly as it was.
+        self.confidence = confidence
 
     def analyze(self, review: dict) -> ReviewAnalysis:
         extras = ""
@@ -150,6 +158,10 @@ class ReviewAgent:
                                    f"plan):\n{views_text}\n")
             prompt_content += (_brief.COMPACT_REVIEW_PROMPT_ADDENDUM if self.compact_brief
                                else _brief.REVIEW_PROMPT_ADDENDUM)
+        if self.confidence:
+            from allpath_trade.decision_cards import CONFIDENCE_ADDENDUM
+
+            prompt_content += CONFIDENCE_ADDENDUM
         if self.language != "en":
             from allpath_trade.i18n import language_instruction
 

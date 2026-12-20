@@ -153,9 +153,12 @@ def test_reports_pages_are_english_only(client):
 
 def test_nav_link_present(client):
     add_report(client)
+    # V2 Track A: reports are reached through the Timeline nav item (each
+    # report is a day on it); /reports itself still renders.
     body = client.get("/").text
-    assert 'href="/reports"' in body
-    assert ">Reports<" in body
+    assert 'href="/timeline"' in body
+    assert ">Timeline<" in body
+    assert client.get("/reports").status_code == 200
 
 
 # --- Item 3: date filter bar -------------------------------------------------

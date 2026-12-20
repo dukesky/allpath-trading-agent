@@ -80,6 +80,8 @@ _TOKEN_MASK = "***"
 # and the much smaller one on `answerCallbackQuery`'s toast text.
 TELEGRAM_MESSAGE_LIMIT = 4096
 TELEGRAM_TOAST_LIMIT = 200
+# `_resolve_review_callback`: send the outcome line but keep the buttons.
+KEEP_BUTTONS = "keep_buttons"
 
 
 def prefixed_chunks(account: str, html: str) -> list[str]:
@@ -876,6 +878,13 @@ class TelegramPoller:
             self._handle_account_command(chat_id)
             return None
 
+        # CATCH_UP (V2 track B4): after a long absence the answer opens with
+        # "Since you last looked"; this message is recorded as engagement.
+        # Off: nothing happens here.
+        from allpath_trade import catch_up
+
+        catch_up.on_owner_message(self, self._telegram_account(), chat_id)
+
         if text_doc is not None:
             self._handle_text_document(chat_id, text_doc, text)
             return None
@@ -895,6 +904,7 @@ class TelegramPoller:
                 self._handle_image_message(chat_id, group)
             return None
 
+        from allpath_trade import reject_reasons
         from allpath_trade.checkin import CHECKIN_ACCOUNT, checkin_reply_text
         from allpath_trade.order_threads import guard_chat_text, order_thread_turn
 
@@ -902,6 +912,8 @@ class TelegramPoller:
         # reply to a review card talks to the card's account about it. Runs
         # only past the pairing gate above, so only the paired chat+user can
         # ever open or extend a thread.
+        if reject_reasons.handle_reply(self, message, text, chat_id):
+            return None  # REJECT_REASONS: the reply to an "Other" prompt
         if self._act_price_reply(message, text, chat_id):
             return None
         thread = order_thread_turn(self.holder.get(), message, text, chat_id=chat_id,
@@ -909,6 +921,13 @@ class TelegramPoller:
         if thread is not None:
             thread_account, framed = thread
             self._handle_chat_text(chat_id, framed, account=thread_account)
+            return None
+
+        from allpath_trade.day_brief import reply_turn
+
+        brief_reply = reply_turn(self.holder.get(), message, text, chat_id=chat_id)
+        if brief_reply is not None:  # DAILY_BRIEF: a reply to the daily brief
+            self._handle_chat_text(chat_id, brief_reply[1], account=brief_reply[0])
             return None
 
         framed = checkin_reply_text(self.holder.get(), message, text, self._log_error)
@@ -919,7 +938,16 @@ class TelegramPoller:
         # TDSC X6: with the flag on for this chat's account, forwarded/quoted
         # text is fenced as untrusted; flag off returns `text` unchanged.
         text = guard_chat_text(self.holder.get(), self._telegram_account(), message, text)
-        self._handle_chat_text(chat_id, text)
+        # V2 track D (owner_confirm.py): a forwarded or quoted message is not
+        # the owner's own plain words, so it can never confirm anything. Only
+        # a marker on the stored turn; the text and the reply are unchanged.
+        from allpath_trade.order_threads import is_forwarded as _forwarded
+
+        self._turn_not_plain = bool(_forwarded(message) or message.get("quote"))
+        try:
+            self._handle_chat_text(chat_id, text)
+        finally:
+            self._turn_not_plain = False
         return None
 
     def _handle_image_message(self, chat_id: str, messages: list[dict[str, Any]]) -> None:
@@ -1165,6 +1193,11 @@ class TelegramPoller:
                 account_match.group(1), chat_id, message_id, callback_id)
             return True
 
+        from allpath_trade import reject_reasons
+
+        if reject_reasons.handle_callback(self, data, chat_id, message_id, callback_id):
+            return True  # REJECT_REASONS (only reached by its own buttons)
+
         match = _CALLBACK_RE.match(data)
         if not match:
             # Malformed/unrecognized callback_data from an otherwise
@@ -1185,6 +1218,11 @@ class TelegramPoller:
             int(review_id_raw), nonce, action)
         if isinstance(callback_id, str):
             self.api.answer_callback_query(callback_id, toast)
+        if acted == KEEP_BUTTONS:
+            # Refused before anything was claimed (an order prepared for
+            # another broker): say why, and leave the buttons so Reject works.
+            self.api.send_message(chat_id, to_telegram_html(outcome_line))
+            return True
         if not acted:
             # Nothing changed (bad/expired nonce, already resolved
             # elsewhere, unknown review): leave the original message and its
@@ -1196,6 +1234,14 @@ class TelegramPoller:
             return True
         if isinstance(message_id, int):
             self.api.edit_message_reply_markup(chat_id, message_id, reply_markup=None)
+        # REJECT_REASONS on for the row's account: the outcome line asks why,
+        # with one-tap reasons. Off (or anything else): exactly as before.
+        with_reasons = (reject_reasons.after_reject(self.holder.get(), int(review_id_raw))
+                        if action == "reject" else None)
+        if with_reasons is not None:
+            line, markup = with_reasons
+            self.api.send_message(chat_id, to_telegram_html(line), reply_markup=markup)
+            return True
         self.api.send_message(chat_id, to_telegram_html(outcome_line))
         return True
 
@@ -1378,7 +1424,7 @@ class TelegramPoller:
             f"This chat now talks to your {account} account.")
 
     def _resolve_review_callback(self, review_id: int, nonce: str,
-                                  action: str) -> tuple[str, str, bool]:
+                                  action: str) -> tuple[str, str, bool | str]:
         """Approve/reject `review_id` through the exact same
         `ReviewQueue.approve()`/`reject()` the web reviews page uses (see
         `web/routes/reviews.py`'s `approve`/`reject` handlers, which this
@@ -1398,6 +1444,8 @@ class TelegramPoller:
             the "nothing to do" cases (missing row, wrong/expired nonce,
             already resolved), which `_handle_callback_query` uses to decide
             whether to remove the buttons/send a follow-up message at all.
+            `KEEP_BUTTONS`: nothing was touched, but the line is sent and the
+            buttons stay (an order prepared for another broker).
 
         The nonce check happens here, AFTER the chat/user binding
         `_handle_callback_query` already verified -- see that method's
@@ -1426,6 +1474,9 @@ class TelegramPoller:
         account = located[0]
         bundle = c.accounts[account] if account != DEFAULT_ACCOUNT else c
         queue = bundle.queue
+        from allpath_trade import catch_up
+
+        catch_up.record(c.app_state, getattr(c, "settings", None), account)  # CATCH_UP
         # `events._prefix` is the ONE place the bracket/capitalization shape
         # of an account label is derived, here as everywhere else -- an
         # unknown account degrades to no prefix rather than inventing one.
@@ -1504,6 +1555,12 @@ class TelegramPoller:
                        review_id=review_id), _toast("Rejected"), True)
 
         # action == "approve"
+        refusal = queue.broker_mismatch(row)
+        if refusal:
+            # Checked before approve(): nothing is claimed and acted=False
+            # keeps this message's buttons, so Reject still works here.
+            return (_t("{prefix}Not processed: {error}", prefix=prefix, error=refusal),
+                    _toast("Not processed"), KEEP_BUTTONS)
         if row["kind"] == "option_order" and not market_hours.is_us_market_open():
             # Checked before approve(): nothing is claimed and the nonce stays
             # valid, so acted=False keeps this message's buttons for a retry
@@ -1639,6 +1696,8 @@ class TelegramPoller:
             # is duck-typed here (see the class docstring), and a text-only
             # turn keeping the exact pre-T7 call shape means an
             # implementation without the keyword stays valid.
+            if getattr(self, "_turn_not_plain", False) and hasattr(service, "notices"):
+                service.next_turn_not_plain = True
             reply = (service.send(text, source="telegram", images=images) if images
                      else service.send(text, source="telegram"))
         finally:

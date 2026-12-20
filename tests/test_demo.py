@@ -194,7 +194,8 @@ def test_demo_scrubs_outbound_credentials(demo):
 
 
 @pytest.mark.parametrize("path,needle", [
-    ("/", "NVDA"),
+    ("/dashboard", "NVDA"),
+    ("/", "Desk"),
     ("/strategies", "AI infrastructure core position"),
     ("/reviews", "Agent recommends"),
     ("/reports", "one confirm order"),
@@ -258,4 +259,4 @@ def test_demo_banner_replaces_the_setup_banner(demo):
     client, *_ = demo
     html = client.get("/strategies").text
     assert "Demo mode" in html
-    assert "Setup incomplete" not in html
+    assert "Setup is not finished" not in html

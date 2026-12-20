@@ -193,4 +193,5 @@ def test_only_get_is_gated(method):
 
 def test_exempt_prefixes_include_every_pre_setup_surface():
     assert GATE_EXEMPT_PREFIXES == ("/setup", "/login", "/logout", "/static",
-                                    "/a/", "/healthz", "/account/switch")
+                                    "/a/", "/healthz", "/account/switch",
+                                    "/help")

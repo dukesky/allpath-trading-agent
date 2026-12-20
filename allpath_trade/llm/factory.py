@@ -99,26 +99,44 @@ def build_llm(settings: Settings, tier: str = "chat",
         raise LLMConfigError(f"unknown LLM tier: {tier!r}")
     model = models[tier]
     provider = normalize_llm_provider(settings.llm_provider)
+
+    def key(name: str) -> str:
+        # Settings strips provider keys when they are read (config.py); a
+        # settings object built another way gets the same value here, so
+        # the wizard's "Test it" and every real call agree.
+        return str(getattr(settings, name, "") or "").strip()
     # Every tier's client gets the same explicit request timeout (ops-
     # hardening: see config.py's llm_timeout_seconds) -- there's no per-tier
     # override because a hung call is a hung call regardless of which model
     # made it, and this is the one place all three tiers funnel through.
     if provider == "openrouter":
-        if not settings.openrouter_api_key:
+        if not key("openrouter_api_key"):
             raise LLMConfigError("OPENROUTER_API_KEY is not set")
         client: LLMClient = OpenAICompatClient(
-            settings.openrouter_api_key, model, base_url=OPENROUTER_BASE_URL,
+            key("openrouter_api_key"), model, base_url=OPENROUTER_BASE_URL,
             timeout=settings.llm_timeout_seconds)
     elif provider == "openai":
-        if not settings.openai_api_key:
+        if not key("openai_api_key"):
             raise LLMConfigError("OPENAI_API_KEY is not set")
-        client = OpenAICompatClient(settings.openai_api_key, model,
+        client = OpenAICompatClient(key("openai_api_key"), model,
                                     timeout=settings.llm_timeout_seconds)
     elif provider == "anthropic":
-        if not settings.anthropic_api_key:
+        if not key("anthropic_api_key"):
             raise LLMConfigError("ANTHROPIC_API_KEY is not set")
-        client = AnthropicClient(settings.anthropic_api_key, model,
+        client = AnthropicClient(key("anthropic_api_key"), model,
                                  timeout=settings.llm_timeout_seconds)
+    elif provider == "local":
+        # V2 track C: an OpenAI-compatible server the user runs themselves.
+        from allpath_trade.llm.providers import LOCAL_PLACEHOLDER_KEY
+
+        base_url = str(settings.llm_base_url or "").strip().rstrip("/")
+        if not base_url:
+            raise LLMConfigError("LLM_BASE_URL is not set")
+        if not model:
+            raise LLMConfigError(f"no model name is set for the {tier} tier")
+        client = OpenAICompatClient(
+            key("llm_local_api_key") or LOCAL_PLACEHOLDER_KEY, model,
+            base_url=base_url, timeout=settings.llm_timeout_seconds)
     else:
         raise LLMConfigError(f"unknown LLM_PROVIDER: {settings.llm_provider!r}")
     # Wrapping is opt-in (usage_store defaults to None): every existing

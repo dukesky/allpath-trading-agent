@@ -5,4 +5,4 @@
    a page is showing. `current_account` is always present in context: every
    route merges `**nav_context(request)` (web/routes/dashboard.py) into its
    template context. #}
-<span class="chip account-chip {{ 'chip-shadow' if current_account == 'shadow' else 'chip-paper' }}">{{ current_account | capitalize }}</span>
+<span class="chip account-chip {{ 'chip-shadow' if current_account == 'shadow' else 'chip-paper' }}" title="{{ term_tip('shadow' if current_account == 'shadow' else ('practice' if practice_mode else 'paper')) }}">{{ 'Practice' if practice_mode and current_account == 'paper' else current_account | capitalize }}</span>

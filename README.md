@@ -4,7 +4,7 @@
 
 **A personal stock assistant you talk to. It proposes, explains, and asks before it trades.**
 
-*Self-hosted, open source, paper trading by default. Your keys and your data stay on your machine.*
+*Self-hosted, open source, simulated accounts only. Your keys and your data stay on your machine.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -12,8 +12,8 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-261230.svg)](https://github.com/astral-sh/ruff)
 [![CI](https://github.com/dukesky/allpath-trading-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dukesky/allpath-trading-agent/actions/workflows/ci.yml)
 
-[Try the demo](#try-it-in-one-minute-no-keys) ·
-[Getting Started](#getting-started) ·
+[Quick start](#quick-start) ·
+[Advanced setup](docs/advanced-setup.md) ·
 [Architecture](#architecture) ·
 [Safety](#safety-model) ·
 [Paper](#paper) ·
@@ -30,24 +30,57 @@
 </p>
 <p align="center"><sub>The chat in <code>allpath-trade demo</code> (sample data, no LLM key: the answers are scripted, the tools and the approval flow are real). Ask why it proposed an order, have it draft a strategy, and approve the draft on Pending.</sub></p>
 
-## Try it in one minute (no keys)
+## Quick start
+
+**What it is.** AllPath is a personal stock assistant that runs on your own computer. You tell it your ideas and your long-term plan in plain language; it turns them into written strategies with clear rules, watches prices for you, and proposes orders and changes. Nothing is bought, sold or changed until you approve it, and everything happens in a simulated account: the software does not trade real money.
+
+**What you need.**
+
+- A Mac, Windows or Linux computer, and about ten minutes.
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), a small tool that installs and runs the app (one command on its website).
+- One AI model key from [OpenRouter](https://openrouter.ai/keys), [Anthropic](https://console.anthropic.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys). You pay the provider for what you use, usually a few cents per conversation. Or run a free local model with Ollama or LM Studio.
+- That is all. You do not need a broker account.
+
+**Start it.** Open a terminal and run:
 
 ```bash
 git clone https://github.com/dukesky/allpath-trading-agent.git
+```
+
+```bash
 cd allpath-trading-agent
+```
+
+```bash
+uv run allpath-trade start
+```
+
+The first run downloads what it needs, then opens the app in your browser, already signed in. Keep the terminal window open while you use it; press Ctrl-C there to stop.
+
+**What you will see.**
+
+1. **Connect an AI model.** Pick a provider, paste the key, press "Test it". You get a clear "Passed" or a sentence saying what is wrong.
+2. **Choose an account.** The built-in practice account is ready at once: pick how much virtual cash to start with. (An Alpaca paper account is an optional upgrade you can add later in Settings.)
+3. **Meet your advisor.** It asks seven short questions, one at a time: how long you are investing for, what you hope for, how big a loss you could sit through, the most one stock may take of your account, how much cash to keep, what you already own or follow, and how involved you want to be. Then it suggests a first short list and drafts a simple strategy for you to approve. You can skip the questions.
+
+After that you land on the Desk: your practice account on the left, the chart and rules in the middle, and on the right the things waiting for your decision and the conversation with your advisor. A short "Finish setting up" list on the Desk covers the optional extras (messages on your phone, email alerts, tracking what you hold at your real broker) for whenever you want them.
+
+To start it again later, run `uv run allpath-trade start` in the same folder. Your settings, strategies and practice account are kept in that folder.
+
+### Just want to look first? (no key at all)
+
+```bash
 uv run allpath-trade demo
 ```
 
-Open <http://localhost:8790> and sign in with `demo`. You get a sample portfolio, three strategies, a pending order with the agent's analysis, a proposed strategy revision and a nightly report. The demo runs in its own temp directory with simulated fills and offline sample prices: no Alpaca account, no LLM key, and nothing reaches a broker. (Needs [uv](https://docs.astral.sh/uv/getting-started/installation/); `uv run` installs everything on first use.)
-
-The chat works without a key too: a small scripted stand-in answers a few suggested questions from the sample data through the real tools, so a strategy you ask it to draft shows up on Pending for your approval. Anything else gets an honest "this is the keyless demo" reply. Add an LLM key on the Settings page and the same chat runs on a real model.
+Open <http://localhost:8790> and sign in with `demo`. You get a sample portfolio, three strategies, a pending order with the agent's analysis, a proposed strategy revision and a nightly report. The demo runs in its own temporary folder on sample prices; nothing in it is yours and nothing reaches a broker. The chat answers a few suggested questions from a script, so you can see how a drafted strategy arrives for approval.
 
 <p align="center">
   <img src="docs/images/demo/pending.png" alt="The Pending page: a rule fired, the agent explains why it recommends the buy, and nothing happens until you press Approve. A nightly reflection also proposes raising a stop, shown as a diff." width="900">
 </p>
 <p align="center"><sub>The Pending page from <code>allpath-trade demo</code> (sample data, not a real account). A rule fired; the agent explains its view; nothing trades until you approve. Last night's reflection also wants to change one of its own strategies, and that waits for you too.</sub></p>
 
-Ready for the real thing? `uv run allpath-trade serve` starts a setup wizard that asks for an LLM key and free Alpaca paper keys. See [Getting Started](#getting-started).
+Running it on a home server, with Docker, on your phone, or with an Alpaca paper account: see [Advanced setup](docs/advanced-setup.md).
 
 ## What it does
 
@@ -384,7 +417,7 @@ LLM / YAML rules → OrderIntent / OptionIntent → RiskGate (plain code) → Br
 | No self-promotion | Reflection revisions are frozen out of `authorization`/`status`; only a human promotes a strategy to `auto` |
 | Stale writes refused | Byte-exact base check on every revision approval; version numbers strictly increase |
 | Fail-safe stop-losses | Hard rules execute without the LLM — immune to model/API outages |
-| Paper-first | Live trading requires an explicit `allow_live` opt-in and still passes the same gate |
+| Simulated accounts only | Orders go to the built-in practice account or an Alpaca paper account. The risk gate refuses any order to a non-paper broker (`allow_live` is off and nothing in the app turns it on) |
 | Local credentials | All keys live in a local gitignored `.env`; the web session cookie is `HttpOnly`/`SameSite=Strict`; state-changing routes are same-origin checked |
 
 ## Notifications
@@ -409,11 +442,11 @@ Notification honesty is a design rule: autonomous executions send receipts too; 
 
 ## Two Accounts: Paper & Shadow
 
-Two always-on accounts run in parallel — separate strategies, memory, queues, reflection, and equity curves, one user profile that paper owns and shadow can read but not write (shadow keeps its own profile entries, which never reach paper):
+Two always-on accounts run in parallel (a new install only needs the first; the second is optional) — separate strategies, memory, queues, reflection, and equity curves, one user profile that paper owns and shadow can read but not write (shadow keeps its own profile entries, which never reach paper):
 
 | Account | What it is |
 |---|---|
-| **Paper** | An Alpaca paper account — orders actually route to Alpaca's simulated execution. This is the competition account. |
+| **Paper** (shown as **Practice** when you use the built-in practice account) | Either the practice account built into the app (virtual cash, orders filled by the app at the latest Yahoo Finance quote, no sign-up), or an Alpaca paper account, where orders route to Alpaca's simulated execution. The Alpaca one was the competition account. |
 | **Shadow** | A local ledger that mirrors your **real** brokerage. It holds no real credentials and never routes an order — decisions are *recorded*, and the notification tells you to place the trade yourself if you agree. Import positions by chat, screenshot, or CSV. |
 
 The point is comparison: same market, same agent, two postures — the sandbox where failure is free versus the ledger that shadows what you actually hold. Every page and notification is unambiguous about which account you're looking at.
@@ -432,80 +465,9 @@ Judging criteria mapping — P&L (live equity curve on the dashboard), technolog
 
 ## Getting Started
 
-Just looking? [`allpath-trade demo`](#try-it-in-one-minute-no-keys) needs no keys. For your own setup: install, run `serve`, open the URL. A first-run setup wizard walks you through an LLM key, Alpaca paper keys, and an optional Shadow import, so you never hand-edit `.env`.
+The [Quick start](#quick-start) at the top is the whole setup for most people: `uv run allpath-trade start`, then three short steps in the browser.
 
-### Prerequisites
-
-- Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/)
-- An LLM API key: [OpenRouter](https://openrouter.ai/keys) (default), [Anthropic](https://console.anthropic.com/settings/keys), or any OpenAI-compatible provider. Pay as you go; chat and the nightly reflection are the main costs.
-- A free [Alpaca paper trading account](https://app.alpaca.markets/paper/dashboard/overview) (enable options level ≥ 2 for options strategies)
-- SQLite built with FTS5 (standard in official Python ≥ 3.11 builds)
-
-### Installation
-
-```bash
-git clone https://github.com/dukesky/allpath-trading-agent.git
-cd allpath-trading-agent
-uv sync
-```
-
-### Run
-
-```bash
-uv run allpath-trade serve
-```
-
-Open `http://localhost:8791` and follow the setup wizard. The access token is printed on startup and stored as `WEB_TOKEN` in `.env`. To reach it from your phone on the same network: `uv run allpath-trade serve --host 0.0.0.0` (only on a network you trust — there is no built-in HTTPS).
-
-The sentinel, nightly reflection, memory consolidation, and Telegram bridge all run inside this one process.
-
-### Run with Docker
-
-No Python or uv on your machine: use Docker instead. Both services publish on `127.0.0.1` only.
-
-```bash
-docker compose --profile demo up     # keyless demo on http://localhost:8790, sign in with: demo
-```
-
-```bash
-docker compose --profile app up -d   # your own install on http://localhost:8791
-```
-
-```bash
-docker compose --profile app logs app   # the access token is printed here on the first start
-```
-
-The `app` profile keeps `.env`, the SQLite database, `strategies/` and `memory/` in the `allpath-data` volume, so they survive rebuilds. It is paper trading by default, like any install. If the project folder has a `.env` when the container first starts, it is copied into the volume once; after that the copy in the volume is the one the app and the setup wizard use, so later edits to the host file are not picked up (change settings in the web UI instead). Different ports: `ALLPATH_PORT=8800 docker compose --profile app up -d` (`ALLPATH_DEMO_PORT` for the demo). The demo profile stores nothing.
-
-### Verify from the terminal
-
-```bash
-uv run allpath-trade status    # account, positions, recent journal
-uv run allpath-trade chat      # talk to the agent in a REPL
-```
-
-### Key configuration (`.env`)
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `SENTINEL_INTERVAL_MINUTES` | 60 | Sentinel cadence during market hours |
-| `OPTIONS_TRADING` | false | Enable the options backend (spawns the Alpaca MCP server) |
-| `DRAWDOWN_HALT_PCT` | 0.15 | Circuit-breaker threshold; 0 disables |
-| `EXPERIMENT_AUTO_APPLY_REVISIONS` | false | Reflection's own revisions auto-apply (bounded-experiment use); only a fallback once a paper regime is set with `allpath-trade regime set` |
-| `SHADOW_EXPERIMENT_AUTO_APPLY_REVISIONS` | — (inherit) | Shadow-only override of the flag above; unset means shadow follows `EXPERIMENT_AUTO_APPLY_REVISIONS` |
-| `SHADOW_DAILY_CHECKIN` | false | Shadow-only pilot: after the nightly chain, ask the owner 1–3 questions on Telegram; replies become dated views that shadow's reflection must answer to (no paper equivalent) |
-| `CONCISE_REPLIES` / `SHADOW_CONCISE_REPLIES` | false / — (inherit) | Chat replies (web and Telegram) lead with a one- or two-line answer, then a short "why"; details only on request. A system-prompt rule, nothing is truncated. The `SHADOW_` flag overrides the bare one for the shadow account |
-| `TELEGRAM_ORDER_THREADS` / `SHADOW_TELEGRAM_ORDER_THREADS` | false / — (inherit) | Reply (Telegram reply-to) to a review card to talk to the agent about that review, with its context injected. A reply never approves or changes the order: only the card's buttons do, and a change the agent proposes becomes a new card. Forwarded or quoted text is fenced as untrusted; each thread message is recorded in `order_thread_messages` |
-| `CARD_REASON_BRIEF` / `SHADOW_CARD_REASON_BRIEF` | false / — (inherit) | Review cards (Telegram, email, the Pending page, the approve-link page) show a three-line decision brief under the action line: **Why** (what the rule saw, with the number), **Risk**, and **Plan** (how it fits your recorded view or the strategy's thesis). The agent writes it in the same model call as its long analysis, so there is no extra LLM cost; a brief whose numbers are not in the stored analysis is dropped and the card keeps its old layout. On a notification card with a brief the recommendation line keeps only the verdict and the footer is shortened; the full analysis stays on the Pending page. The `SHADOW_` flag overrides the bare one for the shadow account |
-| `COMPACT_CARDS` / `SHADOW_COMPACT_CARDS` | false / — (inherit) | Cards you can decide on in seconds. Order cards (Telegram, email/ntfy, the Pending page) put the trade and the agent's verdict on the first two lines, then one sentence of **Why** and one of **Risk**; the rule, the plan, the strategy id and the full analysis move behind a disclosure on the Pending page. Notify-only and skipped-rule messages become one plain sentence. A strategy revision shows a list of what changes (computed from the old and new YAML in code), what approving would do right now (a read-only dry run of the rule evaluator) and one sentence of why; the YAML diff stays on the Pending page, collapsed. Card text only: no extra LLM call, and approval, routing and the risk gate are unchanged. Works best with `CARD_REASON_BRIEF` on for the same account. The `SHADOW_` flag overrides the bare one for the shadow account |
-| `REFLECTION_REVISION_CARDS` / `SHADOW_REFLECTION_REVISION_CARDS` | false / — (inherit) | After the nightly reflection, each strategy revision it proposed that is still pending (not auto-applied) gets one Telegram card with Approve / Reject buttons, in id order: the compact revision card when `COMPACT_CARDS` is on for the account, else the classic text. A revision the auto regime held for a human says why on its card. Telegram only (the nightly report already lists the revisions); approval logic is unchanged. Off, a reflection revision sends no notification of its own. The `SHADOW_` flag overrides the bare one for the shadow account |
-| `OPTION_HOLDINGS` / `SHADOW_OPTION_HOLDINGS` | false / — (inherit) | Shadow only. The shadow ledger can hold long option positions (underlying, call/put, strike, expiry, contracts, average cost per share, x100) in `shadow_option_positions`, and shadow equity includes their value. Entered only through the confirmed ledger-edit path: the chat tools `shadow_set_option_position`, `shadow_mark_option`, `shadow_remove_option_position`, `shadow_record_option_trade` (a trade you report, booked at your fill, cash moved by contracts x 100 x price, with the facts for an evaluation) and `option_position_check`, or `OPTION,underlying,call|put,strike,YYYY-MM-DD,contracts,avg_cost[,last_price]` rows in the Settings CSV import. No option quotes are fetched: a line is valued at the last price you supplied (flagged stale after 3 days) or at cost; an expired contract is flagged, not dropped. Option lines are never part of the broker's position list, so no rule, expiry sweep or order path sees them, and the agent is told never to propose an option trade. Shown apart from shares on the dashboard, in the chat prompt, `get_portfolio` and the check-in. The flag gates the chat tools and prompt note; option rows that exist are always valued and shown |
-| `AGENT_LANGUAGE` / `SHADOW_AGENT_LANGUAGE` | en / — (inherit) | Language of what the agent sends the owner: `en` or `zh`. With `zh`, that account's chat replies, review-card text (Why / Risk / plan, rule-trigger wording, change lists), receipts, daily digest, check-in, reflection report and Telegram button labels are Chinese. Tickers, numbers, rule ids, strategy YAML, memory files, button callback data and the web pages stay as they are. Code-built text comes from a translation table (`allpath_trade/i18n.py`), model-written text from a prompt instruction; card length limits count one Chinese character as half a word. The language of each sent card is recorded in `pending_reviews.card_lang`. The `SHADOW_` setting overrides the bare one for the shadow account |
-| `HOLDINGS_SYNC` / `SHADOW_HOLDINGS_SYNC`, `SHADOW_SYNC_STALE_DAYS` | false / — (inherit), 7 | Shadow only. The chat agent gets one tool, `propose_holdings_sync`, that compares your real holdings with the shadow ledger: from a screenshot of the positions screen (read by the vision-capable chat model), a `.csv` / `.txt` file sent to the Telegram bot, or a typed list (`NVDA 40 @ 182.5, cash 12000`). It never writes: unreadable rows, duplicates and new symbols without a cost basis come back as questions; otherwise one review is queued whose card shows the parsed table and the diff (new, closed, quantity or cost changed, cash, holdings with no active strategy), and the ledger changes only when you confirm. Option lines sync too (from the screenshot or `OPTION,...` rows; removed only when the input is declared to show all of them). A cost the brokerage does not show is entered as "cost unknown" (`ZZZ 40 @ ?`): a placeholder cost and a flag on the position, never a guess. Numbers are read strictly (a decimal comma, an unmarked third number or a "Cost Basis" total column is asked about or ignored). Each applied sync is recorded in `shadow_syncs` (when, source, before, after) and leaves a `reconciliation:` marker row in `shadow_orders`. Strategies and stops are untouched; the comparison lists holdings with no plan, plans without a position (with the sell rules still on) and held symbols whose stops are off, for you to decide. The app never connects to a brokerage. With `SHADOW_DAILY_CHECKIN` on, the evening check-in asks for a fresh screenshot once the last sync is `SHADOW_SYNC_STALE_DAYS` old |
-| `PRE_TRADE_CONSULT` / `SHADOW_PRE_TRADE_CONSULT` | false / — (inherit) | Shadow only. When you tell the shadow chat you want to buy or sell something, the agent must first call `pre_trade_check`, which computes in code (no model call): whether a plan exists for the name (strategy thesis, your recorded views), position weight and cash after the trade against the limits, distance to that name's own stop / entry / take-profit levels, the day / 5-session / 20-session move, and the impulse flags `no_plan`, `chasing` (±5% same-day move), `below_own_stop`, `rebuy_after_stop` (a stop fired within 5 days), `oversize`, `cash_short`, `oversell`. The flags give a verdict floor (go / wait / dont) the agent may tighten but not loosen. `record_real_trade` books a trade you report at your own fill price and quantity, after one confirmation card; it never uses a quote. Each consult is logged in `trade_consults` (no free text) |
-| `ACT_PROMPT_CARDS` / `SHADOW_ACT_PROMPT_CARDS` | false / — (inherit) | Shadow only. A rule that fires (stop, entry zone, take-profit) is worded as a prompt to act at your broker, and its Telegram card has `Done @ <trigger price>` / `Skipped` / `Discuss` buttons on the existing review callbacks. Done books the fill at the price on the button; replying to the card with a number (`135.10`, `done 135.1`) books that price, or corrects it after Done; the number must be within 20% of the trigger price, and a forwarded or quoted message never counts; Skipped leaves the ledger unchanged; Discuss starts a chat turn about the card. With the flag on, an `auto` strategy on that account is dispatched as `confirm` (the file is not changed), so nothing is booked before you act |
-| `DAILY_REFLECTION` | true | Nightly reflection pass |
-| `CHAT_MODEL` / `REVIEW_MODEL` / `MEMORY_MODEL` | — | Per-tier model choice, any OpenAI-compatible or Anthropic provider |
+Everything beyond that is in [docs/advanced-setup.md](docs/advanced-setup.md): running it as an always-on server (`serve`), Docker, reaching it from your phone, an Alpaca paper account and options, the terminal commands, and every `.env` setting.
 
 ## Project Structure
 
@@ -570,7 +532,7 @@ Setup, the test command and the ground rules are in [CONTRIBUTING.md](CONTRIBUTI
 
 ## Disclaimer
 
-This is self-hosted software provided under the MIT license, **not investment advice**. Trading — especially options trading — involves substantial risk of loss. You are solely responsible for your trading decisions, your credentials, and compliance with your broker's terms of service. Start with paper trading; enable live trading only after you fully understand and accept the risks.
+This is self-hosted software provided under the MIT license, **not investment advice**. Trading — especially options trading — involves substantial risk of loss. You are solely responsible for your trading decisions, your credentials, and compliance with your broker's terms of service. AllPath runs on simulated accounts (the built-in practice account or an Alpaca paper account); what you do at your real broker is your own decision.
 
 ## License
 

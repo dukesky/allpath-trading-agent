@@ -1023,11 +1023,20 @@ def test_brokerage_help_toggle_carries_the_shared_signup_steps(client):
 
 def test_settings_tab_bar_renders_eight_tabs(client):
     body = client.get("/settings").text
-    for label in ["Model", "Brokerage", "Email notifications",
-                  "Push notifications", "Telegram", "Sentinel and memory",
-                  "Access", "Usage"]:
+    # V2 track C: everyday names, common sections first, the rest behind
+    # an "Advanced" toggle. Same eight sections, same keys.
+    labels = ["AI model", "Account", "Telegram", "Email", "Phone alerts",
+              "Price watcher and memory", "Access", "Usage and cost"]
+    for label in labels:
         assert f">{label}</a>" in body
     assert body.count('class="tab-link') == 8
+    positions = [body.index(f">{label}</a>") for label in labels]
+    assert positions == sorted(positions)
+    advanced = body.split('id="settings-advanced"')[1].split("</details>")[0]
+    for key in ("sentinel", "access", "usage"):
+        assert f'data-tab="{key}"' in advanced
+    for key in ("model", "brokerage", "telegram", "email", "push"):
+        assert f'data-tab="{key}"' not in advanced
 
 
 def test_settings_is_still_a_single_form_with_one_save_button(client):
@@ -1061,7 +1070,7 @@ def test_settings_default_tab_is_model_and_others_start_hidden(client):
 
 def test_settings_default_tab_link_is_marked_on(client):
     body = client.get("/settings").text
-    assert '<a href="#model" class="tab-link on" data-tab="model">Model</a>' in body
+    assert '<a href="#model" class="tab-link on" data-tab="model">AI model</a>' in body
 
 
 def test_settings_validation_error_opens_the_tab_with_the_first_bad_field(client):
@@ -1130,7 +1139,7 @@ def test_usage_tab_with_no_calls_shows_no_usage_message(client):
     body = client.get("/settings").text
     idx = body.index('data-panel="usage"')
     assert "hidden" in body[idx:body.index(">", idx)]
-    assert "No LLM calls recorded yet." in body
+    assert "No AI model calls recorded yet." in body
 
 
 def test_usage_tab_renders_recorded_tokens_and_estimated_cost(client):
@@ -1332,6 +1341,69 @@ def test_access_section_offers_a_re_run_setup_link(client):
     # LLM_PROVIDER. Bare `/setup` lets `_default_step` land the user on the
     # first thing that still needs doing (step 3 when nothing does).
     assert 'href="/setup"' in body
-    assert "/setup?step=" not in body
+    # V2 track C: the AI model section also links to step 1, for its "Test
+    # it" button. That is safe now: a blank save there writes nothing on an
+    # install that already has a working model (tests/test_web_setup.py).
+    assert body.count("/setup?step=") == 1 and 'href="/setup?step=1"' in body
     assert "Re-run setup" in body
     assert_english_only(body)
+
+
+# -- V2 track C: the AI model section ---------------------------------------
+
+
+def test_model_section_offers_four_providers_by_name(client):
+    body = client.get("/settings").text
+    for value, label in (("openrouter", "OpenRouter"), ("anthropic", "Anthropic"),
+                         ("openai", "OpenAI"), ("local", "Local model")):
+        assert f'<option value="{value}"' in body and label in body
+    assert 'name="llm_base_url"' in body and 'name="llm_local_api_key"' in body
+    # The three model pickers are still in the one form, inside a fold.
+    fold = body.split('class="advanced-block"')[1].split("</details>")[0]
+    for field in ("chat_model", "review_model", "memory_model"):
+        assert f'name="{field}"' in fold
+
+
+def test_saving_settings_does_not_add_a_local_address_nobody_typed(client, tmp_path):
+    client.post("/settings", data={"llm_provider": "openrouter", "llm_base_url": "",
+                                   "chat_model": "anthropic/claude-sonnet-5.5"})
+    from dotenv import dotenv_values
+
+    assert "LLM_BASE_URL" not in dotenv_values(tmp_path / ".env")
+
+
+def test_settings_saves_a_local_model_server(client, tmp_path):
+    r = client.post("/settings", data={
+        "llm_provider": "local", "llm_base_url": "http://localhost:11434/v1",
+        "chat_model": "qwen3:14b", "review_model": "qwen3:14b",
+        "memory_model": "qwen3:14b"}, follow_redirects=False)
+    assert r.status_code == 303
+    from dotenv import dotenv_values
+
+    env = dotenv_values(tmp_path / ".env")
+    assert env["LLM_PROVIDER"] == "local"
+    assert env["LLM_BASE_URL"] == "http://localhost:11434/v1"
+
+
+def test_settings_refuses_a_local_address_that_is_not_one(client):
+    r = client.post("/settings", data={"llm_provider": "local",
+                                       "llm_base_url": "not a url at all"})
+    assert r.status_code == 400
+    assert "The server address for a local model does not look right" in r.text
+    assert "llm_base_url:" not in r.text
+    assert 'class="tab-link on" data-tab="model"' in r.text
+
+
+def test_settings_completes_a_local_address_typed_without_http(client, tmp_path):
+    from dotenv import dotenv_values
+
+    client.post("/settings", data={"llm_provider": "local", "llm_base_url": "localhost:1234/v1",
+                                   "chat_model": "m", "review_model": "m", "memory_model": "m"})
+    assert dotenv_values(tmp_path / ".env")["LLM_BASE_URL"] == "http://localhost:1234/v1"
+
+
+def test_access_section_shows_the_address_start_really_uses(client):
+    assert "Listening on 127.0.0.1:8791" in client.get("/settings").text
+    client.app.state.started_on = ("127.0.0.1", 8799)
+    body = client.get("/settings").text
+    assert "Listening on 127.0.0.1:8799" in body and "only this computer can open the app" in body

@@ -64,7 +64,7 @@ def _last_reply(client):
 
 def test_keyless_demo_chat_opens_on_a_sample_conversation_and_prompts(demo):
     html = demo.get("/chat").text
-    assert "Chat needs an LLM key" not in html
+    assert "The agent has no AI model to think with yet" not in html
     assert "What happened in my account overnight?" in html
     assert "Scripted demo answer" in html
     assert 'id="demo-prompts"' in html
@@ -121,7 +121,7 @@ def test_draft_prompt_queues_a_real_strategy_review(demo):
     assert f"queued it as #{row['id']}" in _last_reply(demo)
     assert demo.app.state.chat_service.activity == ["get_quote", "draft_strategy"]
     # The chat card points at Pending, where the draft shows as a diff.
-    assert f"Strategy draft #{row['id']}" in html
+    assert f"Strategy draft {row['id']}" in html
     assert "amzn-pullback-entry" in demo.get("/reviews").text
     # Approving writes the YAML inside the demo's own directory.
     c.queue.approve(row["id"])
@@ -189,10 +189,10 @@ def test_serve_without_a_key_has_no_stub(tmp_path, monkeypatch):
     with pytest.raises(LLMConfigError):
         service.session()
     html = client.get("/chat", follow_redirects=True).text
-    assert "Chat needs an LLM key" in html
+    assert "The agent has no AI model to think with yet" in html
     assert 'id="demo-prompts"' not in html and "Scripted demo answer" not in html
     r = client.post("/chat/send", data={"message": PROMPT_RISK})
-    assert "Chat needs an LLM key" in r.text
+    assert "The agent has no AI model to think with yet" in r.text
 
 
 def test_demo_with_a_key_builds_the_real_client_and_seeds_no_chat(tmp_path, monkeypatch):

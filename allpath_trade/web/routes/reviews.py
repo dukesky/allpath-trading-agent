@@ -46,6 +46,23 @@ def _decorate(row, settings: object = None) -> dict:  # row: sqlite3.Row
     item.pop("token_expires_ts", None)
     # TDSC red-team F6: the card must not present a non-answer as "skip".
     item["analysis_unparseable"] = analysis_is_unparseable(item.get("agent_analysis"))
+    # Display only (allpath_trade/safety_words.py): the safety limits in
+    # plain words. A pending order whose stored pre-check says the gate
+    # would stop it says so before Approve; an approved order the gate
+    # stopped says it was not placed. Read from the stored fields; nothing
+    # about how the row is stored or decided changes.
+    if item.get("kind") == "order":
+        from allpath_trade import safety_words
+
+        if item.get("status") == "pending":
+            block = safety_words.safety_block(item.get("risk_preview"))
+            if block is not None:
+                item["safety_block"] = block
+        result = item.get("execution_result")
+        if (isinstance(result, dict) and result.get("submitted") is False
+                and not result.get("error")):
+            item["blocked_text"] = safety_words.blocked_sentence(
+                (result.get("decision") or {}).get("reasons") or [])
     return item
 
 
@@ -411,7 +428,34 @@ def reviews(request: Request) -> HTMLResponse:
         "page": "reviews", "items": items, "recent": recent,
         "error": request.query_params.get("error"),
         "notice": request.query_params.get("notice"),
+        "next_href": next_href(request.query_params.get("next")),
         **nav_context(request)})
+
+
+DRAFT_SAVED = ("Saved {id} as a draft. Its rules do nothing until you turn it on: open its "
+               "strategy page and press Activate.")
+
+
+def _strategy_href(strategy_id: str) -> str:
+    return f"/strategies/{strategy_id}"
+
+
+def _is_draft(b, strategy_id: str) -> bool:
+    """Whether the approved strategy is saved as a draft (not armed)."""
+    try:
+        return b.strategies.load(strategy_id).status.value == "draft"
+    except Exception:  # noqa: BLE001 -- no link when it cannot be read
+        return False
+
+
+def next_href(raw: str | None) -> str | None:
+    """The `next` link of a notice: only a strategy page of this app."""
+    from allpath_trade.strategy.loader import is_valid_strategy_id
+
+    prefix = "/strategies/"
+    if not raw or not raw.startswith(prefix) or not is_valid_strategy_id(raw[len(prefix):]):
+        return None
+    return raw
 
 
 def _back_to_reviews(error: str | None = None) -> RedirectResponse:
@@ -464,6 +508,38 @@ def _echo_resolution(request: Request, account: str, review_id: int,
             service.note_resolution(f"You resolved #{review_id}. Result: {summary}")
         except Exception as exc:  # noqa: BLE001 — see comment above
             print(f"[reviews] chat echo failed: {exc}", file=sys.stderr)
+
+
+def _echo_line(request: Request, account: str, row_source: str, line: str) -> None:
+    """`_echo_resolution` with the whole note given: the plain-words notes
+    of an account with PLAN_PROFILE or IMPULSE_GUARD on (`_plain_notes`).
+    Same rules: chat-sourced rows only, never breaks the caller."""
+    services = getattr(request.app.state, "chat_services", None)
+    service = services.get(account) if services else None
+    if service is not None and row_source == "chat":
+        try:
+            service.note_resolution(line)
+        except Exception as exc:  # noqa: BLE001 — see _echo_resolution
+            print(f"[reviews] chat echo failed: {exc}", file=sys.stderr)
+
+
+def _plain_notes(b) -> bool:
+    """PLAN_PROFILE / IMPULSE_GUARD on this row's account: the chat note
+    names the item as the UI does ("strategy draft 1", "order card 2") and
+    says what happened in plain words (real-model walk 6: "revision applied
+    to aapl-starter" for a new draft became "the revision got applied").
+    Off: the stored note is exactly as before."""
+    from allpath_trade import owner_status
+
+    return owner_status.advisor_words(getattr(b, "queue", None))
+
+
+def _placed_words(result) -> str:
+    """"It was placed and filled." when the broker said it filled, else
+    "It was placed." (from the approval's own ExecutionResult)."""
+    status = getattr(getattr(result, "order", None), "status", None)
+    value = str(getattr(status, "value", status) or "").lower()
+    return "It was placed and filled." if value == "filled" else "It was placed."
 
 
 def _locate_or_404(request: Request, review_id: int):
@@ -549,8 +625,25 @@ def approve(request: Request, review_id: int) -> Response:
         # hand if the rule should fire again.
         message = (f"Revision applied to {row['strategy_id']}."
                   + b.strategies.rearm_warning(row['strategy_id']))
-        _echo_resolution(request, account, review_id, row_source,
-                         f"revision applied to {row['strategy_id']}")
+        is_draft = _is_draft(b, row["strategy_id"])
+        if _plain_notes(b):
+            line = (f"You approved strategy draft {review_id}. It is saved as a draft; its "
+                    "rules do nothing until it is turned on from its strategy page."
+                    if is_draft else
+                    f"You approved strategy draft {review_id}. It is saved to "
+                    f"{row['strategy_id']}.")
+            _echo_line(request, account, row_source, line)
+        else:
+            _echo_resolution(request, account, review_id, row_source,
+                             f"revision applied to {row['strategy_id']}")
+        if is_draft:
+            # A strategy saved as a draft does nothing until it is turned
+            # on: the next step, with a link to its page (display only).
+            from urllib.parse import quote
+
+            return RedirectResponse(
+                f"/reviews?notice={quote(DRAFT_SAVED.format(id=row['strategy_id']))}"
+                f"&next={quote(_strategy_href(row['strategy_id']))}", status_code=303)
         return _back_to_reviews_ok(message)
 
     if kind == "shadow_edit":
@@ -575,30 +668,70 @@ def approve(request: Request, review_id: int) -> Response:
 
     if not result.submitted:
         reasons = "; ".join(result.decision.reasons)
-        _echo_resolution(request, account, review_id, row_source,
-                         f"blocked by the risk gate ({reasons})")
-        return _back_to_reviews(f"Rejected by the risk gate: {reasons}")
+        from allpath_trade import safety_words
+
+        if _plain_notes(b):
+            words = safety_words.plain_reasons(list(result.decision.reasons))
+            detail = f" ({'; '.join(words)})" if words else ""
+            _echo_line(request, account, row_source,
+                       f"You approved order card {review_id}, but it was not placed: "
+                       f"stopped by the safety limits{detail}.")
+        else:
+            # The chat note below is read by the model: unchanged. The owner
+            # reads plain words (allpath_trade/safety_words.py).
+            _echo_resolution(request, account, review_id, row_source,
+                             f"blocked by the risk gate ({reasons})")
+
+        return _back_to_reviews(safety_words.blocked_sentence(result.decision.reasons))
     # C3: for shadow, nothing was routed anywhere -- the executor wrote a
     # ledger row. This line is read back by the agent as the record of what
     # happened on this turn, so "submitted" here would leave the model
     # believing a real order exists.
     summary = ("order recorded in your shadow ledger — place it in your "
                "brokerage now") if account == "shadow" else "order submitted"
-    _echo_resolution(request, account, review_id, row_source, summary)
+    if _plain_notes(b):
+        done = ("It is recorded in your shadow ledger — place it in your brokerage now."
+                if account == "shadow" else _placed_words(result))
+        _echo_line(request, account, row_source,
+                   f"You approved order card {review_id}. {done}")
+    else:
+        _echo_resolution(request, account, review_id, row_source, summary)
     return _back_to_reviews()
 
 
 @router.post("/reviews/{review_id}/reject")
-def reject(request: Request, review_id: int, note: str = Form("")) -> Response:
+def reject(request: Request, review_id: int, note: str = Form(""),
+           reason: str = Form("")) -> Response:
     located = _locate_or_404(request, review_id)
     if located is None:
         return _back_to_reviews(f"Not processed: review {review_id} not found")
     account, b = located
     try:
-        row_source = b.queue.get(review_id)["source"]
+        rejected_row = b.queue.get(review_id)
+        row_source, row_kind = rejected_row["source"], rejected_row["kind"]
         b.queue.reject(review_id, note)
+        # REJECT_REASONS: the note typed on the Desk or the Pending page is the
+        # owner's reason, stored where the brief and the reflection read it. An
+        # optional `reason` code is accepted too. Flag off: nothing is written.
+        from allpath_trade.config import account_flag
+        from allpath_trade.decision_memory import REJECT_REASONS
+
+        if account_flag(getattr(components(request), "settings", None), "reject_reasons",
+                        account):
+            code = reason if reason in REJECT_REASONS else None
+            text = " ".join(note.split())[:300] or None
+            if code or text:
+                b.queue.record_reject_reason(review_id, code, text)
     except ReviewError as exc:
         return _back_to_reviews(f"Not processed: {exc}")
     summary = f"rejected ({note})" if note else "rejected"
-    _echo_resolution(request, account, review_id, row_source, summary)
+    if _plain_notes(b):
+        from allpath_trade.web.note_words import KIND_WORDS
+
+        name = KIND_WORDS.get(row_kind, "item")
+        line = f"You rejected {name} {review_id}. Nothing was placed or saved."
+        _echo_line(request, account, row_source,
+                   f"{line} Your note: {note}" if note else line)
+    else:
+        _echo_resolution(request, account, review_id, row_source, summary)
     return _back_to_reviews()

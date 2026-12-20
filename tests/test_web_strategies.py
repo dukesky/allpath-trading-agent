@@ -39,18 +39,18 @@ def test_list_shows_each_strategy(client):
 
 
 def test_detail_shows_yaml_and_rules(client):
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert "target_weight" in body
     assert "r1" in body
 
 
 def test_strategies_pages_are_english_only(client):
     assert_english_only(client.get("/strategies").text)
-    assert_english_only(client.get("/strategies/semis").text)
+    assert_english_only(client.get("/strategies/semis/classic").text)
 
 
 def test_unknown_strategy_returns_404(client):
-    assert client.get("/strategies/nope").status_code == 404
+    assert client.get("/strategies/nope/classic").status_code == 404
 
 
 def test_unknown_strategy_404_stays_inside_the_app_chrome(client):
@@ -58,16 +58,16 @@ def test_unknown_strategy_404_stays_inside_the_app_chrome(client):
     # into a bare `{"detail": "not found"}` JSON body -- the only one of six
     # pages that did. It must render the same nav/layout every other error
     # on this site does, just at a 404 status.
-    r = client.get("/strategies/nope")
+    r = client.get("/strategies/nope/classic")
     assert r.status_code == 404
     assert "allpath trade" in r.text.lower()  # base.html's nav brand
-    assert "<nav>" in r.text
+    assert 'class="v-nav"' in r.text  # V2 Track A nav
     assert "not found" in r.text.lower()
     assert '{"detail"' not in r.text
 
 
 def test_path_traversal_is_refused(client):
-    assert client.get("/strategies/..%2f..%2fetc%2fpasswd").status_code in (400, 404)
+    assert client.get("/strategies/..%2f..%2fetc%2fpasswd/classic").status_code in (400, 404)
 
 
 def test_rearm_resets_a_triggered_rule(client):
@@ -87,7 +87,7 @@ def test_rearm_path_traversal_is_refused(client):
 def test_detail_of_unparseable_yaml_returns_404_not_500(client):
     (client.app.state.holder.get().strategies.directory / "broken.yaml").write_text(
         "not: [valid, yaml structure for a strategy")
-    r = client.get("/strategies/broken")
+    r = client.get("/strategies/broken/classic")
     assert r.status_code == 404
 
 
@@ -111,7 +111,7 @@ def test_detail_page_caps_rendered_version_history(client):
     # The store itself keeps all 25 snapshots -- other callers (e.g. the
     # action-tool tests) rely on getting everything back.
     assert len(store.versions("semis")) == 25
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert body.count("edit-") <= 20
     assert "edit-25</td>" in body  # most recent kept
     assert "edit-5</td>" not in body  # oldest trimmed
@@ -125,13 +125,13 @@ def test_strategies_list_shows_status_and_lifecycle_chips(client):
     body = client.get("/strategies").text
     assert "active" in body
     assert "1 triggered" in body
-    assert "pending review" in body
+    assert ">pending<" in body
 
 
 def test_strategies_list_omits_chips_when_nothing_is_running(client):
     body = client.get("/strategies").text
     assert "triggered" not in body
-    assert "pending review" not in body
+    assert ">pending<" not in body
 
 
 def test_notify_email_toggle_flips_field_and_records_a_version(client):
@@ -182,7 +182,7 @@ def test_notify_email_toggle_path_traversal_is_refused(client):
 
 
 def test_detail_page_shows_notify_email_toggle_control(client):
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert 'action="/strategies/semis/notify-email"' in body
 
 
@@ -214,10 +214,10 @@ def test_status_chip_and_alert_chip_use_different_classes(client):
     list_body = client.get("/strategies").text
     assert '<span class="chip">active</span>' in list_body
     assert '<span class="badge">1 triggered</span>' in list_body
-    assert '<span class="badge">pending review</span>' in list_body
+    assert '<span class="badge">pending</span>' in list_body
     assert '<span class="badge">active</span>' not in list_body
 
-    detail_body = client.get("/strategies/semis").text
+    detail_body = client.get("/strategies/semis/classic").text
     assert '<span class="chip">active</span>' in detail_body
     assert '<span class="badge">1 triggered</span>' in detail_body
     assert '<span class="badge">active</span>' not in detail_body
@@ -239,7 +239,7 @@ def _write_strategy(client, strategy_id, *, authorization, notify_email):
 
 def test_notify_only_strategy_with_email_off_shows_warning(client):
     _write_strategy(client, "silent", authorization="notify", notify_email=False)
-    body = client.get("/strategies/silent").text
+    body = client.get("/strategies/silent/classic").text
     assert ("This strategy is notify-only: with notifications off, a "
             "trigger will only be visible on this page and the "
             "dashboard.") in body
@@ -247,13 +247,13 @@ def test_notify_only_strategy_with_email_off_shows_warning(client):
 
 def test_notify_only_strategy_with_email_on_shows_no_warning(client):
     _write_strategy(client, "loud", authorization="notify", notify_email=True)
-    body = client.get("/strategies/loud").text
+    body = client.get("/strategies/loud/classic").text
     assert "notify-only" not in body
 
 
 def test_non_notify_strategy_with_email_off_shows_no_warning(client):
     _write_strategy(client, "confirmed", authorization="confirm", notify_email=False)
-    body = client.get("/strategies/confirmed").text
+    body = client.get("/strategies/confirmed/classic").text
     assert "notify-only" not in body
 
 
@@ -371,32 +371,32 @@ def test_status_route_invalid_id_is_refused(client):
 
 def test_detail_page_shows_activate_button_for_draft(client):
     _write_strategy_with_status(client, "draftstrat", "draft")
-    body = client.get("/strategies/draftstrat").text
+    body = client.get("/strategies/draftstrat/classic").text
     assert 'action="/strategies/draftstrat/status"' in body
     assert '<button type="submit">Activate</button>' in body
 
 
 def test_detail_page_shows_pause_button_for_active(client):
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert 'action="/strategies/semis/status"' in body
     assert '<button type="submit">Pause</button>' in body
 
 
 def test_detail_page_shows_resume_button_for_paused(client):
     _write_strategy_with_status(client, "pausedstrat", "paused")
-    body = client.get("/strategies/pausedstrat").text
+    body = client.get("/strategies/pausedstrat/classic").text
     assert '<button type="submit">Resume</button>' in body
 
 
 def test_detail_page_shows_no_lifecycle_button_for_archived(client):
     _write_strategy_with_status(client, "archivedstrat", "archived")
-    body = client.get("/strategies/archivedstrat").text
+    body = client.get("/strategies/archivedstrat/classic").text
     assert '/status"' not in body
 
 
 def test_detail_page_activate_button_has_confirmation(client):
     _write_strategy_with_status(client, "draftstrat", "draft")
-    body = client.get("/strategies/draftstrat").text
+    body = client.get("/strategies/draftstrat/classic").text
     assert "onsubmit=" in body
     assert "confirm(" in body
     assert "sentinel will evaluate" in body.lower()
@@ -411,18 +411,18 @@ def test_detail_page_activate_button_confirmation_warns_about_pending_revisions(
     # pending revision proposal for it (diffed against the pre-change file)
     # would no longer apply cleanly -- the confirm dialog must say so.
     _write_strategy_with_status(client, "draftstrat", "draft")
-    body = client.get("/strategies/draftstrat").text
+    body = client.get("/strategies/draftstrat/classic").text
     assert "pending revision proposal for this strategy will need re-proposing" in body
 
 
 def test_detail_page_pause_button_confirmation_warns_about_pending_revisions(client):
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert "pending revision proposal for this strategy will need re-proposing" in body
 
 
 def test_detail_page_resume_button_confirmation_warns_about_pending_revisions(client):
     _write_strategy_with_status(client, "pausedstrat", "paused")
-    body = client.get("/strategies/pausedstrat").text
+    body = client.get("/strategies/pausedstrat/classic").text
     assert "pending revision proposal for this strategy will need re-proposing" in body
 
 
@@ -463,34 +463,35 @@ def test_list_omits_not_monitored_badge_for_active(client):
 def test_list_shows_hint_line_for_draft(client):
     _write_strategy_with_status(client, "draftstrat", "draft")
     body = client.get("/strategies").text
-    assert ("Draft strategies are not evaluated by the sentinel"
-            in body)
+    assert "This is a draft: nothing is watching it yet." in body
 
 
 def test_list_shows_hint_line_for_paused(client):
     _write_strategy_with_status(client, "pausedstrat", "paused")
     body = client.get("/strategies").text
-    assert ("Paused strategies are not evaluated by the sentinel"
-            in body)
+    assert "Paused: nothing is watching it." in body
 
 
 def test_detail_shows_not_monitored_badge_for_draft(client):
     _write_strategy_with_status(client, "draftstrat", "draft")
-    body = client.get("/strategies/draftstrat").text
+    body = client.get("/strategies/draftstrat/classic").text
     assert "not monitored" in body
 
 
 def test_detail_omits_not_monitored_badge_for_active(client):
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert "not monitored" not in body
 
 
 def test_strategies_page_shows_status_legend(client):
     body = client.get("/strategies").text
-    assert "draft: not yet live" in body
-    assert "active: evaluated on every sentinel pass during market hours" in body
-    assert "paused: temporarily off" in body
-    assert "archived: kept for reference" in body
+    # V2 track C: plain words, the precise term in the tooltip.
+    assert "<strong>draft</strong>: saved, not switched on" in body
+    assert "price watcher</abbr> checks its rules while the market is open" in body
+    assert 'title="Precise term: sentinel.' in body
+    assert "<strong>paused</strong>: switched off for now" in body
+    assert "<strong>archived</strong>: kept for reference" in body
+    assert 'href="/help/words"' in body
 
 
 # --- horizon / bias chips ----------------------------------------------------
@@ -569,8 +570,8 @@ def test_strategies_page_is_english_only_with_new_content(client):
     _write_strategy_with_horizon_bias(client, "bullstrat", horizon="long", bias="bullish",
                                       thesis="Bullish on growth.")
     assert_english_only(client.get("/strategies").text)
-    assert_english_only(client.get("/strategies/draftstrat").text)
-    assert_english_only(client.get("/strategies/bullstrat").text)
+    assert_english_only(client.get("/strategies/draftstrat/classic").text)
+    assert_english_only(client.get("/strategies/bullstrat/classic").text)
 
 
 # --- M2/M3: /strategies shares dashboard's quote budget & cache -------------
@@ -627,8 +628,8 @@ def test_detail_page_shows_pending_chat_draft_line(client):
     rid = queue.add_strategy_revision(
         strategy_id="semis", ticker="AAPL", old_yaml=text, new_yaml=text,
         diff="d", rationale="tighten stop", source="chat")
-    body = client.get("/strategies/semis").text
-    assert f"A chat draft (#{rid}) is awaiting your approval" in body
+    body = client.get("/strategies/semis/classic").text
+    assert f"Strategy draft {rid} (from chat) is awaiting your approval" in body
     assert 'href="/reviews"' in body
 
 
@@ -638,13 +639,13 @@ def test_detail_page_shows_pending_reflection_proposal_line(client):
     rid = queue.add_strategy_revision(
         strategy_id="semis", ticker="AAPL", old_yaml=text, new_yaml=text,
         diff="d", rationale="tighten stop")  # default source="reflection"
-    body = client.get("/strategies/semis").text
-    assert f"A reflection proposal (#{rid}) is awaiting your approval" in body
+    body = client.get("/strategies/semis/classic").text
+    assert f"Strategy draft {rid} (from the nightly review) is awaiting your approval" in body
     assert 'href="/reviews"' in body
 
 
 def test_detail_page_omits_pending_proposal_line_when_none(client):
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert "is awaiting your approval" not in body
 
 
@@ -655,7 +656,7 @@ def test_detail_page_omits_pending_proposal_line_for_a_different_strategy(client
     queue.add_strategy_revision(
         strategy_id="other", ticker="AAPL", old_yaml=text, new_yaml=text,
         diff="d", rationale="tighten stop", source="chat")
-    body = client.get("/strategies/semis").text
+    body = client.get("/strategies/semis/classic").text
     assert "is awaiting your approval" not in body
 
 
@@ -665,7 +666,7 @@ def test_detail_page_pending_proposal_line_is_english_only(client):
     queue.add_strategy_revision(
         strategy_id="semis", ticker="AAPL", old_yaml=text, new_yaml=text,
         diff="d", rationale="tighten stop", source="chat")
-    assert_english_only(client.get("/strategies/semis").text)
+    assert_english_only(client.get("/strategies/semis/classic").text)
 
 
 # --- regime follow on activation (regime-switch final review C2) -------------

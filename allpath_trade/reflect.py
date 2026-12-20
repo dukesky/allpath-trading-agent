@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import Any
 
-from allpath_trade import card_brief, compact_cards, i18n
+from allpath_trade import card_brief, compact_cards, decision_memory, i18n
 from allpath_trade.agent.compact import Compactor
 from allpath_trade.agent.context import build_system_prompt, load_identity
 from allpath_trade.agent.loop import AgentSession
@@ -377,7 +377,9 @@ def build_briefing(*, et_date: str, trades: list[dict], observations: list[dict]
                    positions: list[dict], pending_counts: dict[str, int],
                    strategies: list[dict] | None = None,
                    account: str = DEFAULT_ACCOUNT,
-                   views: list[dict] | None = None) -> str:
+                   views: list[dict] | None = None,
+                   decisions: list[str] | None = None,
+                   plan: list[str] | None = None) -> str:
     """Pure, deterministic seed briefing -- no LLM, no I/O. `trades` /
     `observations` / `positions` / `strategies` are already-fetched plain
     dicts (the Reflector does the DB/broker/data-source/YAML reads); this
@@ -428,6 +430,10 @@ def build_briefing(*, et_date: str, trades: list[dict], observations: list[dict]
         from allpath_trade.checkin import views_briefing_section
 
         sections += views_briefing_section(views)
+    if decisions is not None:  # REFLECTION_DECISION_HISTORY; absent = byte-identical
+        sections += decisions
+    if plan is not None:  # PLAN_PROFILE (V2 track D); absent = byte-identical
+        sections += plan
     return "\n".join(sections)
 
 
@@ -524,6 +530,11 @@ class Reflector:
         # feeds `_send_revision_cards` after the auto-apply step. Off, the
         # collector is wired exactly as before.
         revision_cards = account_flag(self.settings, REVISION_CARDS_FLAG, c.account)
+        decision_history = account_flag(self.settings, decision_memory.HISTORY_FLAG,
+                                        c.account)
+        lifecycle = account_flag(self.settings, decision_memory.LIFECYCLE_FLAG, c.account)
+        if lifecycle:
+            self._sweep_expired()
         views = self._views()
         register_reflection_tools(
             registry, strategies=c.strategies, queue=c.queue,
@@ -538,7 +549,15 @@ class Reflector:
             # wording (one sentence each, the reason rather than the numbers).
             **({"compact_brief": True}
                if account_flag(self.settings, "card_reason_brief", c.account)
-               and account_flag(self.settings, "compact_cards", c.account) else {}))
+               and account_flag(self.settings, "compact_cards", c.account) else {}),
+            # V2 track B (allpath_trade/decision_memory.py): veto memory and
+            # the revision lifecycle, each only with its flag on.
+            **({"decision_history": True} if decision_history else {}),
+            **({"lifecycle_days": self._lifecycle_days()} if lifecycle else {}),
+            # V2 track D (allpath_trade/plan_check.py): a plan check on every
+            # proposal, only with PLAN_PROFILE on.
+            **({"plan_broker": c.broker}
+               if account_flag(self.settings, "plan_profile", c.account) else {}))
 
         identity = load_identity()
         base_prompt = build_system_prompt(
@@ -559,6 +578,20 @@ class Reflector:
             from allpath_trade.checkin import VIEWS_REFLECTION_NOTE
 
             system_prompt = f"{system_prompt}\n{VIEWS_REFLECTION_NOTE}"
+        if decision_history:
+            system_prompt = f"{system_prompt}\n{decision_memory.DECISION_HISTORY_NOTE}"
+        if account_flag(self.settings, "daily_brief", c.account):
+            from allpath_trade.day_brief import REFLECTION_BRIEF_NOTE
+
+            system_prompt = f"{system_prompt}\n{REFLECTION_BRIEF_NOTE}"
+        if account_flag(self.settings, "plan_profile", c.account):
+            from allpath_trade.plan_profile import PLAN_REFLECTION_NOTE
+
+            system_prompt = f"{system_prompt}\n{PLAN_REFLECTION_NOTE}"
+        if account_flag(self.settings, "lessons", c.account):
+            from allpath_trade.lessons import LESSONS_REFLECTION_NOTE
+
+            system_prompt = f"{system_prompt}\n{LESSONS_REFLECTION_NOTE}"
 
         tally = _TokenTally(self.llm)
         compactor = Compactor(tally, conversations,
@@ -736,6 +769,11 @@ class Reflector:
                 "web_base_url": self.settings.web_base_url,
                 "hold_reason": row.get("hold_reason") or "",
                 "effect": dry_run(new_yaml, strategy_id) if dry_run else ""}}
+            from allpath_trade import decision_cards
+
+            if decision_cards.enabled(c.queue):  # DECISION_CARDS
+                compact_kwargs["compact"]["decision"] = decision_cards.revision_decision(
+                    c.queue, row)
         return events.review_queued(
             account=c.account, review_id=int(row["id"]), ticker=row["ticker"],
             action=action, strategy_id=strategy_id, kind="strategy_revision",
@@ -787,6 +825,11 @@ class Reflector:
                 continue
             try:
                 c.queue.approve(rid)
+                try:
+                    c.queue.mark_resolved_by(rid, "agent")  # no-op unless recorded (V2)
+                except Exception as exc:  # noqa: BLE001 — bookkeeping after a real approval
+                    print(f"[reflection] could not mark #{rid} as agent-applied: {exc}",
+                          file=sys.stderr)
             except (RevisionValidationError, ReviewError) as exc:
                 c.observations.add(
                     "reflection_auto_apply",
@@ -838,8 +881,79 @@ class Reflector:
             return None
         return ViewStore(c.conn, c.account)
 
+    def _lifecycle_days(self) -> int:
+        return int(getattr(self.settings, "revision_expiry_trading_days", 3) or 3)
+
+    def _sweep_expired(self) -> None:
+        """REVISION_LIFECYCLE: expire due reflection proposals before the
+        briefing is built, so tonight's pass sees them as expired."""
+        c = self.components
+        try:
+            expired = decision_memory.sweep(c.queue, trading_days=self._lifecycle_days())
+        except Exception as exc:  # noqa: BLE001 — bookkeeping must not stop the run
+            print(f"[reflection] expiry sweep failed: {exc}", file=sys.stderr)
+            return
+        if expired:
+            c.observations.add(
+                "revision_lifecycle",
+                "revision(s) " + ", ".join(f"#{i}" for i in expired)
+                + " expired unanswered")
+
+    def _decisions(self) -> list[str] | None:
+        """REFLECTION_DECISION_HISTORY: the "Recent decisions" briefing
+        section, or None (flag off: the briefing is exactly as before)."""
+        c = self.components
+        if not account_flag(self.settings, decision_memory.HISTORY_FLAG, c.account):
+            return None
+        try:
+            resolved, waiting = decision_memory.decisions(c.queue)
+        except Exception as exc:  # noqa: BLE001 — a briefing must never raise
+            print(f"[reflection] decision history unavailable: {exc}", file=sys.stderr)
+            return None
+        return decision_memory.decisions_section(resolved, waiting)
+
+    def _plan(self) -> list[str] | None:
+        """PLAN_PROFILE: the "owner's plan" briefing section (the plan, and
+        where the account stands against it), or None with the flag off."""
+        c = self.components
+        if not account_flag(self.settings, "plan_profile", c.account):
+            return None
+        try:
+            from allpath_trade import plan_check
+            from allpath_trade.plan_profile import PlanStore, briefing_section
+
+            profile = PlanStore(c.conn, c.account).get()
+            section = briefing_section(profile)
+            standing = plan_check.standing_lines(plan_check.account_findings(
+                profile, broker=c.broker, conn=c.conn, account=c.account))
+            if standing:
+                section += ["\n## The account against the plan (computed now)",
+                            fence_external("\n".join(standing))]
+            return section
+        except Exception as exc:  # noqa: BLE001 — a briefing must never raise
+            print(f"[reflection] plan section unavailable: {exc}", file=sys.stderr)
+            return None
+
+    def _lessons(self) -> list[str] | None:
+        """LESSONS: the lessons the owner accepted, or None with the flag off."""
+        c = self.components
+        if not account_flag(self.settings, "lessons", c.account):
+            return None
+        try:
+            from allpath_trade import lessons
+
+            return lessons.briefing_section(lessons.LessonStore(c.conn, c.account))
+        except Exception as exc:  # noqa: BLE001 — a briefing must never raise
+            print(f"[reflection] lessons section unavailable: {exc}", file=sys.stderr)
+            return None
+
     def _build_briefing(self, et_date: str) -> str:
         views = self._views()
+        decisions = self._decisions()
+        plan = self._plan()
+        learned = self._lessons()
+        if learned is not None:  # rides the same optional tail as the plan section
+            plan = (plan or []) + learned
         return build_briefing(
             et_date=et_date,
             strategies=self._strategies_today(),
@@ -848,7 +962,9 @@ class Reflector:
             positions=self._positions_with_change(),
             pending_counts=self._pending_counts(),
             account=self.components.account,
-            views=views.active() if views is not None else None)
+            views=views.active() if views is not None else None,
+            **({"decisions": decisions} if decisions is not None else {}),
+            **({"plan": plan} if plan is not None else {}))
 
     def _strategies_today(self) -> list[dict]:
         try:

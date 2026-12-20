@@ -94,12 +94,53 @@ def nav_context(request: Request) -> dict:
         "other_account": other,
         "other_account_pending": other_pending,
         "setup_missing": missing,
+        # V2 track C: the same list in the banner's everyday words.
+        "setup_missing_plain": [_MISSING_PLAIN.get(m, m) for m in missing],
         "setup_banner": bool(missing) and not _is_setup_path(request.url.path),
         # `allpath-trade demo` (allpath_trade/demo.py) swaps the setup
         # banner for a "this is sample data" one. Only DemoBroker is named
         # "demo", so every real install renders exactly as before.
         "demo_mode": getattr(getattr(c, "broker", None), "name", "") == "demo",
+        # V2 track C: the `paper` slot is the built-in practice account
+        # (broker/practice.py). False on every install without PRACTICE_MODE.
+        "practice_mode": getattr(getattr(c, "broker", None), "name", "") == "practice",
+        **_v2_nav_extras(c, request, current, missing),
     }
+
+
+def _v2_nav_extras(c, request: Request, current: str, missing: list[str]) -> dict:
+    """V2 integration: the Plan nav item and the latest weekly review (only
+    for an account with PLAN_PROFILE / WEEKLY_REVIEW on), the wizard's
+    reduced chrome while a first setup is unfinished, and whether the
+    Shadow switch is hidden on a practice install that never used it.
+    Every value is falsy on an existing install with the flags off."""
+    from allpath_trade.config import account_flag
+
+    settings = c.settings
+    extras: dict = {"plan_nav": account_flag(settings, "plan_profile", current),
+                    "weekly_on": account_flag(settings, "weekly_review", current),
+                    "weekly_latest": None, "setup_chrome": False, "shadow_hidden": False}
+    if extras["weekly_on"]:
+        try:
+            from allpath_trade.weekly_review import WeeklyStore
+
+            latest = WeeklyStore(c.conn, current).list(limit=1)
+            extras["weekly_latest"] = latest[0]["week_end"] if latest else None
+        except Exception as exc:  # noqa: BLE001 -- a nav link must not break a page
+            print(f"[nav] weekly review lookup failed: {exc}", file=sys.stderr)
+    if _is_setup_path(request.url.path):
+        from allpath_trade import onboarding
+
+        extras["setup_chrome"] = bool(missing) or onboarding.first_run_in_progress(c.app_state)
+    practice = getattr(getattr(c, "broker", None), "name", "") == "practice"
+    if practice and current != "shadow":
+        from allpath_trade import onboarding
+
+        extras["shadow_hidden"] = not onboarding.shadow_wanted(c)
+    return extras
+
+
+_MISSING_PLAIN = {"LLM key": "an AI model", "Alpaca keys": "an account to trade on"}
 
 
 _REGIME_CHIPS = {
@@ -443,7 +484,7 @@ def summarize_strategy(doc: StrategyDoc, position: Position | None, quote: Quote
     if any(r.state == RuleState.TRIGGERED for r in doc.rules):
         alerts.append("rule triggered")
     if has_pending:
-        alerts.append("pending review")
+        alerts.append("pending")
 
     # Quote.previous_close (allpath_trade/data/base.py) is optional -- a
     # data source that can't supply it (or a quote lookup that failed
@@ -547,20 +588,20 @@ def sentinel_heartbeat_status(raw: str | None, interval_minutes: int, *,
     is missing entirely: unlike a lagging last-ok on a weekend, this state
     never resolves itself with time."""
     if broker_unconfigured:
-        return {"text": "Sentinel: paper broker not configured — finish setup",
+        return {"text": "Price watcher: no account connected yet — finish setup",
                 "warn": True}
     if raw is None:
-        return {"text": "Sentinel: never ran (daemon not running?)", "warn": False}
+        return {"text": "Price watcher: has not run yet", "warn": False}
     try:
         last = _parse_heartbeat_ts(raw)
     except (TypeError, ValueError):
-        return {"text": "Sentinel: never ran (daemon not running?)", "warn": False}
+        return {"text": "Price watcher: has not run yet", "warn": False}
     now = now or _utcnow()
     elapsed = now - last
     minutes = max(0, int(elapsed.total_seconds() // 60))
     warn = minutes > 2 * interval_minutes
     if market_open_raw == "false":
-        text = f"Sentinel: monitoring paused (market closed) · last tick {minutes}m ago"
+        text = f"Price watcher: resting while the market is closed · last ran {minutes}m ago"
         return {"text": text, "warn": warn}
 
     last_ok = None
@@ -570,13 +611,13 @@ def sentinel_heartbeat_status(raw: str | None, interval_minutes: int, *,
         except (TypeError, ValueError):
             last_ok = None
     if last_ok is None:
-        return {"text": (f"Sentinel: last check {minutes}m ago"
+        return {"text": (f"Price watcher: last check {minutes}m ago"
                         " · no successful check recorded"), "warn": True}
     ok_minutes = max(0, int((now - last_ok).total_seconds() // 60))
     if ok_minutes - minutes > interval_minutes:
-        return {"text": (f"Sentinel: last check {minutes}m ago"
+        return {"text": (f"Price watcher: last check {minutes}m ago"
                         f" · last successful {ok_minutes}m ago"), "warn": True}
-    text = f"Sentinel: last check {minutes}m ago · interval {interval_minutes}m"
+    text = f"Price watcher: last check {minutes}m ago · every {interval_minutes}m"
     return {"text": text, "warn": warn}
 
 
@@ -604,7 +645,7 @@ def notice_redirect(target: str, message: str) -> RedirectResponse:
     return RedirectResponse(f"{target}?notice={quote(message)}", status_code=303)
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request,
               range_key: str = Query(_DEFAULT_RANGE, alias="range")) -> HTMLResponse:
     # Renamed from the query param's own name (`range`) -- that shadows the
@@ -652,6 +693,11 @@ def dashboard(request: Request,
         # so the heartbeat below it must say so rather than reporting on
         # ticks that deliberately checked nothing.
         broker_unconfigured=broker_unconfigured)
+    if getattr(b.broker, "name", "") == "demo":
+        # V2 Track A: the keyless demo runs no scheduler at all, so "never
+        # ran (has not run yet)" read as a fault. Same line as the Desk.
+        sentinel_status = {"text": "The price watcher is off in the demo: rules are not being checked.",
+                           "warn": False}
 
     # Task 8: the drawdown breaker's own tripped flag (risk/breaker.py sets
     # `drawdown_tripped:{account}` the moment it demotes every auto
@@ -737,8 +783,16 @@ def dashboard(request: Request,
             s, positions_by_ticker.get(s.position.ticker), quote,
             equity=equity, has_pending=s.id in pending_strategy_ids))
 
+    from allpath_trade.web.api.activity import catchup_payload
+
+    try:
+        catchup = catchup_payload(c, b, b.account)
+    except Exception as exc:  # noqa: BLE001 -- a summary must never break the page
+        print(f"[dashboard] catch-up unavailable: {exc}", file=sys.stderr)
+        catchup = None
     return templates.TemplateResponse(request, "dashboard.html", {
         "page": "dashboard", "account": account, "positions": positions,
+        "catchup": catchup,
         "option_rows": option_rows,
         "price_as_of": price_as_of,
         "broker_error": broker_error, "broker_unconfigured": broker_unconfigured,

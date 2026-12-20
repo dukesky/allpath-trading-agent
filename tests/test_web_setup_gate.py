@@ -146,14 +146,14 @@ def test_the_gate_follows_a_settings_change_without_a_restart(configured, tmp_pa
 # -- the banner --
 
 
-BANNER = "Setup incomplete"
+BANNER = "Setup is not finished"
 
 
 def test_the_banner_names_what_is_missing_after_dismissal(unconfigured):
     _dismiss(unconfigured)
     body = unconfigured.get("/").text
     assert BANNER in body
-    assert "LLM key, Alpaca keys missing" in body
+    assert "an AI model and an account to trade on still needed" in body
     assert 'href="/setup"' in body
     assert_english_only(body)
 
@@ -164,8 +164,8 @@ def test_the_banner_lists_only_the_half_that_is_missing(tmp_path, monkeypatch):
         c.post("/login", data={"token": "secret"})
         _dismiss(c)
         body = c.get("/").text
-        assert "Alpaca keys missing" in body
-        assert "LLM key" not in body
+        assert "Setup is not finished: an account to trade on still needed." in body
+        assert "an AI model" not in body
         assert_english_only(body)
 
 

@@ -82,7 +82,9 @@ _REVIEW_JSON_PARSED = ("agent_analysis", "intent", "risk_preview", "execution_re
 
 def _review_to_json(row) -> dict:
     d = {k: v for k, v in dict(row).items() if k not in _REVIEW_JSON_EXCLUDED}
-    for key in ("decision_brief", "brief_drop", "card_format"):
+    for key in ("decision_brief", "brief_drop", "card_format",
+                # V2 track B columns, NULL unless their flags are on.
+                "expires_ts", "reject_reason", "reject_reason_text", "resolved_by"):
         if d.get(key) is None:
             # No brief / nothing dropped / classic card (always so with
             # CARD_REASON_BRIEF and COMPACT_CARDS off): the row reads
@@ -136,6 +138,37 @@ def cmd_status(settings: Settings, broker: Broker, account: str = "paper") -> in
     return 0
 
 
+GRACEFUL_SHUTDOWN_SECONDS = 5
+
+
+def serve_http(app, host: str, port: int, log_level: str = "warning") -> None:
+    """`uvicorn.run` for the app, with two shutdown fixes. A SIGTERM/Ctrl-C
+    sets `app.state.shutdown_event` at once, so open `/api/v1/stream`
+    connections (a Desk tab) end on their own; and uvicorn waits at most
+    GRACEFUL_SHUTDOWN_SECONDS for anything still open before cancelling it.
+    Without either, launchd's SIGTERM left the process running as long as a
+    tab stayed open. Exits like `uvicorn.run` when the server never started
+    (the port was taken)."""
+    import uvicorn
+
+    class _Server(uvicorn.Server):
+        def handle_exit(self, sig, frame):
+            event = getattr(getattr(app, "state", None), "shutdown_event", None)
+            if event is not None:
+                event.set()
+            super().handle_exit(sig, frame)
+
+    config = uvicorn.Config(app, host=host, port=port, log_level=log_level,
+                            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS)
+    server = _Server(config)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(3)  # uvicorn's STARTUP_FAILURE, as uvicorn.run does
+
+
 def prepare_demo(workdir: Path, host: str):
     """Set up a demo working directory and return `(app, token)`.
 
@@ -179,8 +212,6 @@ def prepare_demo(workdir: Path, host: str):
 def cmd_demo(workdir: str | None, host: str, port: int | None) -> int:
     import tempfile
 
-    import uvicorn
-
     from allpath_trade.demo import DEMO_PORT
 
     port = port or DEMO_PORT
@@ -193,13 +224,39 @@ def cmd_demo(workdir: str | None, host: str, port: int | None) -> int:
           flush=True)
     print("[allpath-trade demo] nothing here reaches a broker; Ctrl-C to stop",
           flush=True)
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    serve_http(app, host=host, port=port, log_level="warning")
     return 0
 
 
-def cmd_serve(settings: Settings, host: str | None, port: int | None) -> int:
-    import uvicorn
+# A launchd restart (`kickstart -k`) can start the new `serve` while the old
+# one is still shutting down: wait this long for its instance lock.
+SERVE_LOCK_WAIT_SECONDS = 30.0
 
+
+def _instance_lock(settings: Settings, *, wait_seconds: float = 0.0):
+    """The one-copy-per-data-folder lock (allpath_trade/instance_lock.py)."""
+    from allpath_trade import instance_lock
+
+    return instance_lock.acquire(settings.db_path, wait_seconds=wait_seconds)
+
+
+def cmd_serve(settings: Settings, host: str | None, port: int | None) -> int:
+    lock = _instance_lock(settings, wait_seconds=SERVE_LOCK_WAIT_SECONDS)
+    if lock is None:
+        from allpath_trade import instance_lock
+
+        print("[allpath-trade] not starting: another copy of AllPath Trade is already "
+              f"running on this data folder (lock held on "
+              f"{instance_lock.lock_path(settings.db_path)} for "
+              f"{SERVE_LOCK_WAIT_SECONDS:.0f} s)", file=sys.stderr, flush=True)
+        return 1
+    try:
+        return _serve(settings, host, port)
+    finally:
+        lock.release()
+
+
+def _serve(settings: Settings, host: str | None, port: int | None) -> int:
     from allpath_trade.web.app import create_app
     from allpath_trade.web.auth import ensure_token
 
@@ -227,7 +284,169 @@ def cmd_serve(settings: Settings, host: str | None, port: int | None) -> int:
               flush=True)
     else:
         print(f"[allpath-trade] access token: {token}", flush=True)
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    serve_http(app, host=host, port=port, log_level="warning")
+    return 0
+
+
+def _first_free_port(host: str, wanted: int, tries: int = 20) -> int:
+    """`wanted`, or the next port after it that nothing is listening on.
+
+    A port counts as taken when anything listens on it on ANY interface:
+    `serve` binds 0.0.0.0 by default, and on macOS a 127.0.0.1 bind with
+    SO_REUSEADDR succeeds next to it, so probing `host` alone is not
+    enough."""
+    for port in range(wanted, wanted + tries):
+        if _port_free(host, port):
+            return port
+    return wanted
+
+
+def _port_free(host: str, port: int) -> bool:
+    import socket
+
+    # Something answering on this computer, whatever address it bound.
+    for target in {host, "127.0.0.1"}:
+        try:
+            with socket.create_connection((target, port), timeout=0.2):
+                return False
+        except OSError:
+            pass
+    # A listener on any interface (or a wildcard one): a plain bind without
+    # SO_REUSEADDR on the wildcard address and on `host` both fail then.
+    for address in {"0.0.0.0", host}:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind((address, port))
+            except OSError:
+                return False
+    return True
+
+
+def _open_when_ready(host: str, port: int, url: str, opener) -> None:
+    """Open `url` in the browser once the server answers (up to ~20 s)."""
+    import socket
+    import time
+
+    for _ in range(100):
+        try:
+            with socket.create_connection((host, port), timeout=0.2):
+                break
+        except OSError:
+            time.sleep(0.2)
+    else:
+        return
+    try:
+        opener(url)
+    except Exception as exc:  # noqa: BLE001 -- the printed link still works
+        print(f"[allpath-trade] could not open a browser: {exc}", file=sys.stderr)
+
+
+START_LOCK = Path(".allpath-start.json")
+
+
+def _running_copy(lock: Path = START_LOCK) -> int | None:
+    """The port of a copy of the app that `start` already runs from this
+    folder, or None. The lock file names the port; it only counts while
+    something answers `/healthz` there, so a file left by a crash is ignored."""
+    import json
+    import urllib.request
+
+    try:
+        port = int(json.loads(lock.read_text())["port"])
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/healthz", timeout=1.5) as response:
+            return port if response.status == 200 else None
+    except Exception:  # noqa: BLE001 -- no file, stale file, nothing listening
+        return None
+
+
+def cmd_start(settings: Settings, port: int | None, *, open_browser: bool = True,
+              opener=None, run=None) -> int:
+    """`allpath-trade start` (V2 track C): the one command a new user runs.
+
+    The same server as `serve`, with three differences that matter on a
+    first run: it listens on this computer only (127.0.0.1) whatever
+    WEB_HOST says, it moves to the next free port instead of failing when
+    the usual one is taken, and it opens the browser on a one-time link
+    that signs the user in, so nothing has to be copied out of the
+    terminal. A fresh install then lands on the setup wizard."""
+    host = "127.0.0.1"
+    # One copy per folder: a second one would run a second price watcher on
+    # the same strategies and database, and rules could act twice. The
+    # instance lock covers a copy started by `serve` too; START_LOCK only
+    # tells us its address, when `start` started it.
+    lock = _instance_lock(settings)
+    running = _running_copy()
+    if lock is None and running is None:
+        print("[allpath-trade] A copy of AllPath Trade is already running in this folder, "
+              "so a second one was not started.", flush=True)
+        print("[allpath-trade] Open the address that copy is running at, or stop it first, "
+              "then run this command again.", flush=True)
+        return 1
+    if running is not None:
+        if lock is not None:
+            lock.release()
+        print(f"[allpath-trade] AllPath Trade is already running from this folder: "
+              f"http://localhost:{running}", flush=True)
+        print("[allpath-trade] Open that address and sign in with your access token "
+              "(the WEB_TOKEN line in the .env file here).", flush=True)
+        print("[allpath-trade] For a fresh sign-in link instead: press Ctrl-C in the "
+              "window where it is running, then run this command again.", flush=True)
+        return 1
+    try:
+        return _start(settings, port, host=host, open_browser=open_browser,
+                      opener=opener, run=run)
+    finally:
+        lock.release()
+
+
+def _start(settings: Settings, port: int | None, *, host: str, open_browser: bool,
+           opener, run) -> int:
+    import threading
+    import webbrowser
+
+    from allpath_trade.web.app import create_app
+    from allpath_trade.web.auth import ensure_token, issue_start_ticket
+
+    wanted = port or settings.web_port
+    port = _first_free_port(host, wanted)
+    ensure_token(SettingsStore(), settings)
+    app = create_app(settings, start_scheduler=True)
+    app.state.started_on = (host, port)
+    url = f"http://localhost:{port}/welcome?k={issue_start_ticket(app)}"
+
+    if port != wanted:
+        print(f"[allpath-trade] port {wanted} is in use, using {port} instead", flush=True)
+    print("[allpath-trade] AllPath Trade is starting on this computer.", flush=True)
+    print(f"[allpath-trade] Open this link to begin (it signs you in once): {url}",
+          flush=True)
+    print("[allpath-trade] Later visits: "
+          f"http://localhost:{port} with the access token saved as WEB_TOKEN in .env",
+          flush=True)
+    print("[allpath-trade] Keep this window open while you use the app. "
+          "Press Ctrl-C to stop.", flush=True)
+    if open_browser:
+        threading.Thread(target=_open_when_ready,
+                         args=(host, port, url, opener or webbrowser.open),
+                         daemon=True, name="open-browser").start()
+    try:
+        START_LOCK.write_text(json.dumps({"port": port, "pid": os.getpid()}))
+    except OSError:
+        pass  # a read-only folder: the app still runs, only the guard is lost
+    try:
+        (run or serve_http)(app, host=host, port=port, log_level="warning")
+    except SystemExit:
+        # uvicorn exits this way when the port was taken between the check
+        # above and the bind (two starts at the same moment).
+        print(f"[allpath-trade] Could not start on port {port}: something else took it. "
+              "Run the command again.", file=sys.stderr, flush=True)
+        return 1
+    finally:
+        try:
+            if json.loads(START_LOCK.read_text()).get("pid") == os.getpid():
+                START_LOCK.unlink()
+        except Exception:  # noqa: BLE001, S110 -- nothing to clean up
+            pass
     return 0
 
 
@@ -643,9 +862,23 @@ def cmd_chat(components, llm, *, new: bool, input_fn=None, memory_llm=None,
                             broker=components.broker, journal=components.journal,
                             strategies=components.strategies,
                             queue=components.queue)
+    # IMPULSE_GUARD on for this account: the same pause as the web chat (a
+    # trade against the owner's plan waits for a "confirm" in a later
+    # message), shown here in the terminal. Off: nothing below is passed and
+    # the terminal path is exactly as before.
+    guard_queue = getattr(components, "queue", None)
+    if getattr(guard_queue, "impulse_guard", False) is True:
+        def show_notice(text: str, key: str | None = None, on_lost=None) -> None:
+            del key, on_lost  # printed at once, so it cannot be lost
+            console.print(Panel(text, title="paused", border_style="yellow"))
+
+        guard_kwargs = {"guard_queue": guard_queue, "conversations": store,
+                        "conversation_id": cid, "notify_owner": show_notice}
+    else:
+        guard_kwargs = {}
     register_action_tools(registry, strategies=components.strategies,
                           executor=components.executor, confirm=confirm,
-                          account=account)
+                          account=account, **guard_kwargs)
     register_memory_tools(registry, memory=components.memory,
                           search=SessionSearch(components.conn, account=account))
     if account == "shadow":
@@ -780,7 +1013,10 @@ def cmd_chat(components, llm, *, new: bool, input_fn=None, memory_llm=None,
 CLI_DESCRIPTION = """\
 allpath-trade — a self-hosted, LLM-powered mid/long-term trading agent.
 
-typical workflow:
+new here?  allpath-trade start       opens the app in your browser and walks
+                                   you through a short setup (begin here)
+
+typical workflow in a terminal:
   1. allpath-trade status              check your (paper) brokerage connection
   2. allpath-trade chat                talk to the agent, co-create strategies
   3. allpath-trade strategies          see what the sentinel is watching
@@ -950,6 +1186,16 @@ def main(argv: list[str] | None = None,
                     "switcher picks the account per browser session.")
     p_serve.add_argument("--host", default=None, help="bind address")
     p_serve.add_argument("--port", type=int, default=None, help="port")
+    p_start = sub.add_parser(
+        "start", help="start the app and open it in your browser (begin here)",
+        description="Start AllPath Trade on this computer and open it in "
+                    "your browser, already signed in. A new install opens on "
+                    "a short setup: one AI model key, then a built-in "
+                    "practice account. Listens on 127.0.0.1 only; use "
+                    "`serve` to reach it from other devices.")
+    p_start.add_argument("--port", type=int, default=None, help="port (default 8791)")
+    p_start.add_argument("--no-browser", action="store_true",
+                         help="print the link instead of opening a browser")
     p_demo = sub.add_parser(
         "demo", help="tour the web UI on sample data, no keys needed",
         description="Start the web UI on seeded sample data in its own "
@@ -1053,6 +1299,15 @@ def main(argv: list[str] | None = None,
     broker: Broker | None = None
     if broker_factory is not None:
         broker = broker_factory(settings)
+    elif needs_broker and settings.practice_mode:
+        # V2 track C: the practice account needs no Alpaca keys. The broker
+        # is built here, the way `build_components` would build it, so the
+        # commands below run against the practice book.
+        from allpath_trade.broker.practice import PracticeBroker
+        from allpath_trade.data.yf import YFinanceSource
+
+        broker = PracticeBroker.open(settings.db_path, YFinanceSource(),
+                                     settings.practice_starting_cash)
     elif needs_broker:
         if not (settings.alpaca_api_key and settings.alpaca_secret_key):
             print("Missing credentials: set ALPACA_API_KEY / ALPACA_SECRET_KEY "
@@ -1062,11 +1317,29 @@ def main(argv: list[str] | None = None,
 
     if args.command == "serve":
         return cmd_serve(settings, args.host, args.port)
+    if args.command == "start":
+        return cmd_start(settings, args.port, open_browser=not args.no_browser)
+
+    run_lock = None
+    if args.command == "run":
+        # The same one-copy-per-folder lock as `serve`, taken the same way:
+        # BEFORE anything is built (`run` starts the same price watcher and
+        # nightly jobs, and building opens and migrates the database).
+        run_lock = _instance_lock(settings, wait_seconds=SERVE_LOCK_WAIT_SECONDS)
+        if run_lock is None:
+            print("[allpath-trade] not starting: another copy of AllPath Trade is already "
+                  "running on this data folder", file=sys.stderr, flush=True)
+            return 1
 
     if broker is not None:
         from allpath_trade.app import build_components
 
-        components = build_components(settings, broker=broker)
+        try:
+            components = build_components(settings, broker=broker)
+        except BaseException:
+            if run_lock is not None:
+                run_lock.release()
+            raise
         bundle = components.accounts[account]
         store = bundle.strategies
         queue = bundle.queue
@@ -1124,9 +1397,13 @@ def main(argv: list[str] | None = None,
         # mirrors build_jobs's own `holder.get()` indirection even though
         # this particular `components` object never gets rebuilt within
         # one `run` process.
-        run_daemon(lambda: components.accounts, settings.sentinel_interval_minutes,
-                   daily_job=lambda: run_daily_jobs(components, verbose=True),
-                   app_state=components.app_state)
+        # `run_lock` was taken above, before the components were built.
+        try:
+            run_daemon(lambda: components.accounts, settings.sentinel_interval_minutes,
+                       daily_job=lambda: run_daily_jobs(components, verbose=True),
+                       app_state=components.app_state)
+        finally:
+            run_lock.release()
         return 0
     if args.command == "strategies":
         return cmd_strategies(settings, store)

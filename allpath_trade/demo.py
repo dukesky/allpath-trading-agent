@@ -130,6 +130,34 @@ class DemoData(DataSource):
                             volume=1_000_000))
         return bars
 
+    def benchmark_bars(self, ticker: str, days: int = 365) -> list[Bar]:
+        """Daily closes for the dashboard's index comparison only
+        (web/api/benchmarks.py): a deterministic synthetic series for the
+        well-known index funds, the sample series above for the sample
+        stocks, and nothing (an unknown ticker) otherwise. Never the
+        network; never seen by the agent's tools."""
+        t = ticker.strip().upper()
+        if t not in DEMO_BENCHMARKS:
+            try:
+                return self.get_bars(t, days)
+            except LookupError:
+                return []
+        last, drift, amp, period = DEMO_BENCHMARKS[t]
+        today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
+        return [Bar(ts=today - timedelta(days=i), open=c, high=c, low=c, close=c, volume=0)
+                for i in range(days, -1, -1)
+                for c in [round(last * (1 - drift * i + amp * math.sin(i / period)), 2)]]
+
+
+# Sample index-fund series for the demo's dashboard comparison: (last close,
+# daily drift, wiggle size, wiggle period in days). Illustrative only.
+DEMO_BENCHMARKS: dict[str, tuple[float, float, float, float]] = {
+    "SPY": (680.0, 0.00040, 0.020, 13.0),
+    "QQQ": (610.0, 0.00055, 0.032, 10.0),
+    "DIA": (470.0, 0.00030, 0.015, 15.0),
+    "IWM": (240.0, 0.00025, 0.030, 8.0),
+}
+
 
 class DemoBroker(Broker):
     """Static sample portfolio. Orders fill instantly at the sample price and
@@ -387,6 +415,10 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
         "plan": "Fits the plan to add to this core holding only on pullbacks.",
         "origin": "demo"})
     strategies.set_rule_state("nvda-ai-infra", "add-on-pullback", RuleState.TRIGGERED)
+    # V2 Track A: the fire behind that review, so the event feed, the day
+    # page and the chart's fire marker have something real to show.
+    strategies.record_fire("nvda-ai-infra", "add-on-pullback",
+                           datetime.now(UTC) - timedelta(minutes=3))
 
     old = AAPL_YAML
     new = (AAPL_YAML.replace("version: 2", "version: 3")
@@ -425,7 +457,18 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
     memory.apply("lesson", "trailing-stops", "add",
                  "Re-check fixed stops once a position is more than 10% in profit.")
 
+    from allpath_trade.strategy.loader import parse_strategy_text
+
+    for sid, text in STRATEGY_FILES.items():
+        # From the file text, not `strategies.load` (which folds in SQLite
+        # rule state): a snapshot must hold what the YAML says.
+        strategies.snapshot_version(parse_strategy_text(sid, text), "sample version (demo data)")
+
     app_state.set(SETUP_DISMISSED_KEY, "1")
+    # V2 Track A: a first visit to the demo reads as "back after two days",
+    # so the Desk's catch-up panel has a gap to summarise.
+    app_state.set("last_seen:paper",
+                  (datetime.now(UTC) - timedelta(days=2, hours=3)).isoformat())
     app_state.set(SEEDED_KEY, datetime.now(UTC).isoformat())
     return True
 

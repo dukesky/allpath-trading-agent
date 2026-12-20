@@ -70,11 +70,14 @@ def test_empty_web_token_never_authenticates(tmp_path, monkeypatch):
         assert "allpath_session" not in c.cookies
 
 
-def test_session_cookie_is_httponly_and_samesite_strict(client):
+def test_session_cookie_is_httponly_and_samesite_lax(client):
+    # V2 Track A: Lax (was Strict) so a tapped Telegram deep link -- a
+    # cross-site top-level GET -- arrives signed in. Cross-site POSTs still
+    # carry no cookie under Lax.
     r = client.post("/login", data={"token": "secret"}, follow_redirects=False)
     set_cookie = r.headers["set-cookie"]
     assert "HttpOnly" in set_cookie
-    assert "samesite=strict" in set_cookie.lower()
+    assert "samesite=lax" in set_cookie.lower()
 
 
 def test_forged_cookie_value_is_rejected(client):

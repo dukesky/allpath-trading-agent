@@ -6,11 +6,13 @@
 {% if notice %}<p class="error" id="chat-notice" role="alert">{{ notice }}</p>{% endif %}
 {% if llm_error %}
 <div class="card" style="margin-bottom:12px">
-  <p><strong>Chat needs an LLM key.</strong> None is configured yet — add one
-  on the <a href="/settings">Settings</a> page, then reload this page.</p>
+  <p><strong>The agent has no AI model to think with yet.</strong> Connect one in
+  <a href="/setup?step=1">Setup, step 1</a> (one key is enough), or on the
+  <a href="/settings">Settings</a> page, then reload this page.</p>
   <p class="muted" style="font-size:13px;margin:6px 0 0">{{ llm_error }}</p>
 </div>
 {% else %}
+{% if llm_problem_line %}<p class="error" role="status" id="llm-problem">{{ llm_problem_line }} <a href="/settings#model">Open Settings</a></p>{% endif %}
 {% for m in messages %}
   {% if m['role'] == 'user' and m.get('kind') == 'system_note' %}
     {# An out-of-band event (approve/reject outcome), appended by
@@ -19,7 +21,7 @@
        words, and from `display` (plain text) rather than `content` (which
        carries the fence_external-wrapped version sent to the model -- see
        chat_service.py). #}
-    <div class="msg system"><span>{{ m['display'] }}</span></div>
+    <div class="msg system"><span>{{ note_words(m['display']) if note_words is defined else m['display'] }}</span></div>
   {% elif m['role'] == 'user' %}
     {# setup-wizard T6: `display` is `content` prefixed with the attachment
        placeholders ("[image: a.png, 12 KB] hello") when the turn carried
@@ -28,6 +30,10 @@
        auto-escaped plain text, exactly as before: the placeholder is
        server-built, but `content` is whatever the human typed. #}
     <div class="msg user"><span>{{ m.get('display') or m['content'] }}</span></div>
+  {% elif m['role'] == 'assistant' and llm_notice(m['content']) %}
+    {# The model did not answer: one plain line instead of the provider's
+       raw error, which stays in the stored notice only (llm/health.py). #}
+    <div class="msg assistant failed">{{ llm_notice(m['content']) }}</div>
   {% elif m['role'] == 'assistant' and m['content'] %}
     {# Only assistant replies go through the Markdown renderer -- the
        user's own bubble above and the system_note echo stay plain
@@ -63,11 +69,11 @@
   <div class="card" style="margin:12px 0">
     <div class="row">
       <strong>{{ 'new strategy' if item['is_new'] else 'revise strategy' }} · {{ item['ticker'] }}</strong>
-      <span style="margin-left:auto" class="muted">#{{ id }}</span>
+      <span style="margin-left:auto" class="muted">strategy draft {{ id }}</span>
     </div>
     <p class="muted" style="font-size:13px;margin:8px 0">
-      Strategy draft #{{ id }} is waiting for your review —
-      <a href="/reviews">review it on the Reviews page</a>.
+      Strategy draft {{ id }} is waiting for your review —
+      decide on it under <a href="/reviews">Action needed</a>.
     </p>
     {% if item['auth_becomes_auto'] %}
     <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</p>
@@ -86,18 +92,18 @@
   <div class="card" style="margin:12px 0">
     <div class="row">
       <strong>{{ item['action'] }}</strong>
-      <span style="margin-left:auto" class="muted">#{{ id }}</span>
+      <span style="margin-left:auto" class="muted">ledger change {{ id }}</span>
     </div>
     <p class="muted" style="font-size:13px;margin:8px 0">
-      Ledger change #{{ id }} is waiting for your review —
-      <a href="/reviews">review it on the Reviews page</a>.
+      Ledger change {{ id }} is waiting for your review —
+      decide on it under <a href="/reviews">Action needed</a>.
     </p>
   </div>
   {% elif item['source'] == 'chat' and item['kind'] == 'order' %}
   <div class="card" style="margin:12px 0">
     <div class="row">
       <strong>Waiting for your approval</strong>
-      <span style="margin-left:auto" class="muted">#{{ id }}</span>
+      <span style="margin-left:auto" class="muted">order card {{ id }}</span>
     </div>
     <p style="font-family:var(--mono);margin:8px 0">{{ item['action'] }} · {{ item['ticker'] }}</p>
     <p class="muted" style="font-size:13px;margin:0">Risk pre-check: {{ item['risk_preview'] or 'not checked' }}</p>
@@ -116,11 +122,11 @@
   <div class="card" style="margin:12px 0">
     <div class="row">
       <strong>Waiting for your review</strong>
-      <span style="margin-left:auto" class="muted">#{{ id }}</span>
+      <span style="margin-left:auto" class="muted">item {{ id }}</span>
     </div>
     <p class="muted" style="font-size:13px;margin:8px 0">
-      Item #{{ id }} is waiting for your review —
-      <a href="/reviews">open Pending</a>.
+      Item {{ id }} is waiting for your review —
+      <a href="/reviews">open Action needed</a>.
     </p>
   </div>
   {% endif %}

@@ -1,0 +1,30 @@
+{# V2 Track A: the reduced nav -- Desk, Timeline, Strategies, Agent,
+   Settings. Shared by base_v2.html and (A4) base.html. #}
+<header class="v-top">
+  <a class="v-brand" href="/">allpath <b>trade</b></a>
+  {% if not setup_chrome %}
+  <nav class="v-nav" aria-label="Main">
+    <a href="/" class="{{ 'on' if page in ('desk', 'dashboard', 'reviews', 'chat') }}">Desk{% if pending_count %}<span class="count" data-pending-count title="{{ pending_count }} need your action">{{ pending_count }}</span>{% else %}<span class="count" data-pending-count hidden></span>{% endif %}</a>
+    <a href="/timeline" class="{{ 'on' if page in ('timeline', 'day', 'reports') }}">Timeline</a>
+    <a href="/strategies" class="{{ 'on' if page == 'strategies' }}">Strategies</a>
+    {% if plan_nav %}<a href="/plan" class="{{ 'on' if page == 'plan' }}">Plan</a>{% endif %}
+    <a href="/memory" class="{{ 'on' if page in ('memory', 'agent') }}">Agent</a>
+    <a href="/settings" class="{{ 'on' if page == 'settings' }}">Settings</a>
+  </nav>
+  {% endif %}
+  <span class="spacer"></span>
+  {% if live is not defined or live %}<span id="v-live" class="v-live" title="Live updates"><i></i><span>Connecting</span></span>{% endif %}
+  {% if regime_chip and (current_account != 'paper' or regime_name is not none or 'invalid' in regime_chip|lower) %}<span class="v-chip regime-chip" title="{{ regime_title }}" style="margin-right:8px">{{ regime_chip }}</span>{% endif %}
+  {% if practice_mode and current_account == 'paper' %}<span class="v-chip practice-chip" title="This is a practice account. The cash is virtual, orders are filled by this app at the latest quote, and nothing reaches a broker." style="margin-right:8px">Practice money</span>{% endif %}
+  {% if not setup_chrome %}
+  <form method="post" action="/account/switch" class="v-acct account-switcher" aria-label="Account">
+    <button type="submit" name="account" value="paper" class="acct-paper{{ ' on' if current_account == 'paper' }}" aria-pressed="{{ 'true' if current_account == 'paper' else 'false' }}" title="{{ term_tip('practice' if practice_mode else 'paper') }}">{{ 'Practice' if practice_mode else 'Paper' }}{% if other_account == 'paper' and other_account_pending %}<span class="dot"></span>{% endif %}</button>
+    {% if not shadow_hidden %}<button type="submit" name="account" value="shadow" class="acct-shadow{{ ' on' if current_account == 'shadow' }}" aria-pressed="{{ 'true' if current_account == 'shadow' else 'false' }}" title="{{ term_tip('shadow') }}">Shadow{% if other_account == 'shadow' and other_account_pending %}<span class="dot"></span>{% endif %}</button>{% endif %}
+  </form>
+  {% endif %}
+</header>
+{% if demo_mode %}
+<p class="v-banner">Demo mode: sample data and simulated fills. Nothing reaches a broker. Run <code>allpath-trade start</code> to set up your own.</p>
+{% elif setup_banner %}
+<p class="v-banner">Setup is not finished: {{ setup_missing_plain | join(' and ') }} still needed. <a href="/setup">Finish setup</a></p>
+{% endif %}

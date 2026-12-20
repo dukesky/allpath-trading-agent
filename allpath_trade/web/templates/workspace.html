@@ -1,0 +1,84 @@
+{% extends "base_v2.html" %}
+{% block title %}{{ name }} · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/workspace.js?v={{ workspace_js_v }}" defer></script>{% endblock %}
+{% set confirm_text = {
+  'active': "the price watcher will check this strategy's rules while the market is open. Depending on who decides for this strategy, a rule can then ask you, or place an order by itself. Any change the agent has proposed for this strategy and that is still waiting will have to be proposed again. Continue?",
+  'paused': "the price watcher will stop checking this strategy's rules: its stop-loss and other rules will not act until you resume it. Any change the agent has proposed for this strategy and that is still waiting will have to be proposed again. Continue?"} %}
+{% block content %}
+<main class="page" id="ws" data-strategy="{{ strategy_id }}">
+  <div class="page-head">
+    <div>
+      <div class="mute" style="font-size:12.5px"><a href="/strategies">Strategies</a> · <a href="/help/words">What do these words mean?</a></div>
+      <h1 id="ws-title">{{ name }}</h1>
+    </div>
+    <span class="grow"></span>
+    <div id="ws-chips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+    {% for to, label in moves %}
+    <form method="post" action="/strategies/{{ strategy_id }}/status" onsubmit="return confirm({{ (label ~ ': ' ~ confirm_text[to]) | tojson }})">
+      <input type="hidden" name="to" value="{{ to }}">
+      <button class="v-btn small" type="submit">{{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% if error %}<p class="v-flash err" role="alert">{{ error }}</p>{% endif %}
+  <div class="ws-grid">
+    <div class="stack">
+      <div class="v-panel">
+        <div class="focus-head" id="ws-head"></div>
+        <div style="display:flex;gap:8px;align-items:center;padding:0 14px">
+          <div class="v-seg" role="group" aria-label="Chart range" id="range">
+            <button type="button" data-days="30">1M</button>
+            <button type="button" data-days="90">3M</button>
+            <button type="button" data-days="180" class="on">6M</button>
+            <button type="button" data-days="365">1Y</button>
+          </div>
+        </div>
+        <div class="chart-wrap" id="chart"></div>
+        <div class="chart-legend" id="legend"></div>
+      </div>
+      <div class="v-panel">
+        <div class="v-h"><h2>Rules</h2><span class="grow"></span><span class="aside">Use Change to ask the agent for a different number</span></div>
+        <div id="ws-rules"><p class="v-empty">Loading…</p></div>
+        <p class="mute" style="font-size:12px;padding:0 14px 12px;margin:0">Re-arming a triggered rule makes it eligible to fire, and place an order, again. Changes to a rule go to the agent, which proposes them as a revision for you to approve on the Desk.</p>
+      </div>
+      <div class="v-panel">
+        <div class="v-h"><h2>When its rules fired</h2><span class="aside" id="fires-count"></span></div>
+        <div id="ws-fires"></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="v-panel" style="padding-bottom:10px">
+        <div class="v-h"><h2>Thesis</h2></div>
+        <div id="ws-thesis" style="padding:0 14px"></div>
+        <div id="ws-plan" style="padding:8px 14px 0"></div>
+      </div>
+      <div class="v-panel" id="ws-ask">
+        <div class="v-h"><h2>Ask the agent</h2></div>
+        <form class="chat-form" id="ask-form" style="border-top:0">
+          <div class="row">
+            <label for="ask-input" class="sr">Message the agent about this strategy</label>
+            <textarea id="ask-input" rows="2" maxlength="8000" placeholder="Ask about this strategy, or request a change…"></textarea>
+            <button class="v-btn" type="submit" id="ask-send">Send</button>
+          </div>
+        </form>
+        <div id="ask-out" style="padding:0 14px 12px"></div>
+      </div>
+      <div class="v-panel">
+        <div class="v-h"><h2>Action needed for this strategy</h2></div>
+        <div id="ws-pending"></div>
+      </div>
+      <div class="v-panel">
+        <div class="v-h"><h2>Versions</h2><span class="grow"></span><a class="aside" href="/strategies/{{ strategy_id }}/classic">Raw file</a></div>
+        <div id="ws-versions"></div>
+        <div id="ws-version-diff" style="padding:0 14px 12px"></div>
+      </div>
+      <div class="v-panel" style="padding:12px 14px">
+        <div style="font-size:13px;margin-bottom:8px">Email and push notifications for this strategy are <b>{{ 'on' if notify_email else 'off' }}</b>. This only changes whether you hear about triggers, not whether rules fire.</div>
+        <form method="post" action="/strategies/{{ strategy_id }}/notify-email">
+          <button class="v-btn small ghost" type="submit">{{ 'Turn off' if notify_email else 'Turn on' }} notifications</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}

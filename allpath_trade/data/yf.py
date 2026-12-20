@@ -56,6 +56,10 @@ def _finite(value: object) -> object | None:
 
 
 class YFinanceSource(DataSource):
+    # `Ticker.history()` defaults to auto_adjust=True: Close is adjusted for
+    # dividends and splits.
+    closes_include_dividends = True
+
     def __init__(self, ticker_factory: Callable[[str], object] = yfinance.Ticker) -> None:
         self._ticker = ticker_factory
 

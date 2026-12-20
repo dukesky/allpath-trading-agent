@@ -82,7 +82,7 @@ def test_every_page_renders_for_a_brand_new_install(client, path):
 
 
 def test_dashboard_shows_the_broker_unavailable_banner(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "unavailable" in body.lower()
 
 
@@ -92,7 +92,7 @@ def test_chat_shows_the_no_llm_key_banner(client):
     # rendered -- assert on the banner's own copy instead (see
     # _chat_messages.html's llm_error branch).
     body = client.get("/chat").text
-    assert "Chat needs an LLM key" in body
+    assert "The agent has no AI model to think with yet" in body
 
 
 def test_strategies_and_memory_show_their_own_empty_states(client):

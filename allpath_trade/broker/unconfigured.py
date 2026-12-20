@@ -17,7 +17,8 @@ from allpath_trade.broker.base import (
 # (the dashboard's "Broker unavailable: ..." slot, a sentinel report error
 # line, a chat tool result), and they must all say the same thing and point
 # at the same next step.
-_MESSAGE = "Alpaca keys are not set — finish setup"
+_MESSAGE = ("No account is connected yet — finish setup (choose the practice "
+            "account, or add Alpaca paper keys)")
 
 
 class UnconfiguredBroker(Broker):

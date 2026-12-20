@@ -1,0 +1,9 @@
+{# A rule's condition: plain words when rule_words can read it with
+   certainty, the exact rule under a small fold; otherwise the exact rule.
+   Display only (allpath_trade/rule_words.py). Needs `cond`. #}
+{%- set words = cond | rule_words -%}
+{%- if words -%}
+{{ lead }} {{ words }} <details class="exact-rule"><summary>exact rule</summary><code>{{ cond }}</code></details>
+{%- else -%}
+{{ raw_lead }} <code>{{ cond }}</code>
+{%- endif -%}

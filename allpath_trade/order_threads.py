@@ -158,6 +158,15 @@ def frame_order_thread(*, review_id: int, account: str, row: Any, card_text: str
         f"{_untrusted_section(untrusted)}")
 
 
+def threads_on(settings: Any, account: str) -> bool:
+    """Whether a reply to a recorded card of `account` opens a thread: the
+    TELEGRAM_ORDER_THREADS flag, or DECISION_CARDS with COMPACT_CARDS (V2
+    track B2: every decision card invites a reply)."""
+    return account_flag(settings, FLAG, account) or (
+        account_flag(settings, "decision_cards", account)
+        and account_flag(settings, "compact_cards", account))
+
+
 def order_thread_turn(components: Any, message: dict[str, Any], text: str, *,
                       chat_id: str, user_id: str,
                       log_error: Any = None) -> tuple[str, str] | None:
@@ -173,7 +182,7 @@ def order_thread_turn(components: Any, message: dict[str, Any], text: str, *,
         if conn is None:
             return None
         card = find_card(conn, chat_id, reply_to["message_id"])
-        if card is None or not account_flag(components.settings, FLAG, card["account"]):
+        if card is None or not threads_on(components.settings, card["account"]):
             return None
         account, review_id = card["account"], int(card["review_id"])
         OrderThreadStore(conn, account).log_message(

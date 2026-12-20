@@ -107,13 +107,13 @@ def client(tmp_path, monkeypatch):
 
 
 def test_dashboard_shows_account_and_strategies(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "Dashboard" in body
     assert "Semis core" in body
 
 
 def test_dashboard_is_english_only(client):
-    assert_english_only(client.get("/").text)
+    assert_english_only(client.get("/dashboard").text)
 
 
 def test_dashboard_trades_table_labels_submitted_column_and_shows_fill_pending(client):
@@ -133,7 +133,7 @@ def test_dashboard_trades_table_labels_submitted_column_and_shows_fill_pending(c
                  filled_avg_price=None, submitted_at=datetime.now(UTC))
     components.journal.record(intent, RiskDecision(approved=True), order)
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "Submitted" in body
     assert "fill pending" in body
 
@@ -152,7 +152,7 @@ def test_dashboard_trades_table_shows_fill_time_and_price_when_filled(client):
                  submitted_at=datetime.now(UTC), filled_at=datetime.now(UTC))
     components.journal.record(intent, RiskDecision(approved=True), order)
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "filled" in body
     assert "332.01" in body
 
@@ -175,7 +175,7 @@ def test_dashboard_trades_table_shows_partial_fill_and_keeps_polling(client):
                  submitted_at=datetime.now(UTC))
     components.journal.record(intent, RiskDecision(approved=True), order)
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "partially filled 3 @ 332.01 so far" in body
     assert "&middot; filled" not in body  # not the terminal "filled" label
 
@@ -197,7 +197,7 @@ def test_dashboard_trades_table_shows_status_unconfirmed_for_stale_submitted_row
         (old_ts,))
     components.journal._conn.commit()
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "status unconfirmed" in body
     assert "fill pending" not in body
 
@@ -209,7 +209,7 @@ def test_broker_outage_does_not_break_the_page(client, monkeypatch):
         raise RuntimeError("broker down")
 
     monkeypatch.setattr(holder.get().broker, "get_account", boom)
-    r = client.get("/")
+    r = client.get("/dashboard")
     assert r.status_code == 200
     assert "unavailable" in r.text.lower()
 
@@ -235,7 +235,7 @@ def test_a_hung_broker_call_degrades_to_the_banner_instead_of_holding_the_page(
     monkeypatch.setattr(holder.get().broker, "get_account", hang)
 
     start = time.monotonic()
-    r = client.get("/")
+    r = client.get("/dashboard")
     elapsed = time.monotonic() - start
 
     assert r.status_code == 200
@@ -249,7 +249,7 @@ def test_a_hung_broker_call_degrades_to_the_banner_instead_of_holding_the_page(
 
 
 def test_dashboard_heading_is_strategies_not_active(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "<h2>Strategies</h2>" in body
     assert "Active strategies" not in body
 
@@ -259,7 +259,7 @@ def test_dashboard_shows_open_pill_when_market_is_open(client, monkeypatch):
     # the same allpath_trade.scheduler.is_market_hours the sentinel gates
     # its pass on, imported directly into dashboard.py.
     monkeypatch.setattr(dashboard_route, "is_market_hours", lambda: True)
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'class="chip market-pill open"' in body
     assert "Market open" in body
     assert "Market closed" not in body
@@ -267,7 +267,7 @@ def test_dashboard_shows_open_pill_when_market_is_open(client, monkeypatch):
 
 def test_dashboard_shows_closed_pill_when_market_is_closed(client, monkeypatch):
     monkeypatch.setattr(dashboard_route, "is_market_hours", lambda: False)
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'class="chip market-pill closed"' in body
     assert "Market closed" in body
     assert "Market open" not in body
@@ -288,7 +288,7 @@ def test_position_at_zero_pl_has_no_color_class(client, monkeypatch):
                          unrealized_pl=Decimal(0))]
 
     monkeypatch.setattr(broker, "get_positions", get_positions_with_zero_pl)
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     # The row should contain the ticker and P/L value but not 'up' or 'down' class
     assert "TEST" in body
     # Check that the P/L cell doesn't have up or down class for zero
@@ -440,7 +440,7 @@ def test_summarize_strategy_alerts_rule_triggered():
 
 def test_summarize_strategy_alerts_pending_review():
     result = summarize_strategy(_doc(), None, None, has_pending=True)
-    assert "pending review" in result["alerts"]
+    assert "pending" in result["alerts"]
 
 
 def test_summarize_strategy_no_alerts_when_clean():
@@ -465,7 +465,7 @@ _FROZEN_NOW = datetime(2026, 8, 9, 12, 0, tzinfo=UTC)
 
 def test_sentinel_heartbeat_status_never_ran_when_row_absent():
     result = sentinel_heartbeat_status(None, 60, now=_FROZEN_NOW)
-    assert result == {"text": "Sentinel: never ran (daemon not running?)", "warn": False}
+    assert result == {"text": "Price watcher: has not run yet", "warn": False}
 
 
 def test_sentinel_heartbeat_status_shows_minutes_ago():
@@ -474,7 +474,7 @@ def test_sentinel_heartbeat_status_shows_minutes_ago():
     # keeps its plain "last check" copy (a lagging or missing last-ok is
     # what changes it; see the I7 cases at the end of this section).
     result = sentinel_heartbeat_status(raw, 60, last_ok_raw=raw, now=_FROZEN_NOW)
-    assert result["text"] == "Sentinel: last check 12m ago · interval 60m"
+    assert result["text"] == "Price watcher: last check 12m ago · every 60m"
     assert result["warn"] is False
 
 
@@ -497,7 +497,7 @@ def test_sentinel_heartbeat_status_tolerates_a_naive_timestamp():
     # codebase (see fmt.ago).
     raw = (_FROZEN_NOW - timedelta(minutes=5)).replace(tzinfo=None).isoformat()
     result = sentinel_heartbeat_status(raw, 60, last_ok_raw=raw, now=_FROZEN_NOW)
-    assert result["text"] == "Sentinel: last check 5m ago · interval 60m"
+    assert result["text"] == "Price watcher: last check 5m ago · every 60m"
 
 
 def test_sentinel_heartbeat_status_tolerates_a_non_utc_offset():
@@ -508,12 +508,12 @@ def test_sentinel_heartbeat_status_tolerates_a_non_utc_offset():
     et_time = _FROZEN_NOW.astimezone(ZoneInfo("America/New_York")) - timedelta(minutes=8)
     result = sentinel_heartbeat_status(et_time.isoformat(), 60,
                                        last_ok_raw=et_time.isoformat(), now=_FROZEN_NOW)
-    assert result["text"] == "Sentinel: last check 8m ago · interval 60m"
+    assert result["text"] == "Price watcher: last check 8m ago · every 60m"
 
 
 def test_sentinel_heartbeat_status_malformed_value_degrades_to_never_ran():
     result = sentinel_heartbeat_status("not-a-timestamp", 60, now=_FROZEN_NOW)
-    assert result == {"text": "Sentinel: never ran (daemon not running?)", "warn": False}
+    assert result == {"text": "Price watcher: has not run yet", "warn": False}
 
 
 def test_sentinel_heartbeat_status_market_closed_says_paused_not_checked():
@@ -523,14 +523,14 @@ def test_sentinel_heartbeat_status_market_closed_says_paused_not_checked():
     # falsely claims an evaluation that never happened.
     raw = (_FROZEN_NOW - timedelta(minutes=5)).isoformat()
     result = sentinel_heartbeat_status(raw, 60, market_open_raw="false", now=_FROZEN_NOW)
-    assert result["text"] == "Sentinel: monitoring paused (market closed) · last tick 5m ago"
+    assert result["text"] == "Price watcher: resting while the market is closed · last ran 5m ago"
 
 
 def test_sentinel_heartbeat_status_market_open_keeps_last_check_copy():
     raw = (_FROZEN_NOW - timedelta(minutes=5)).isoformat()
     result = sentinel_heartbeat_status(raw, 60, market_open_raw="true",
                                        last_ok_raw=raw, now=_FROZEN_NOW)
-    assert result["text"] == "Sentinel: last check 5m ago · interval 60m"
+    assert result["text"] == "Price watcher: last check 5m ago · every 60m"
 
 
 def test_sentinel_heartbeat_status_missing_market_flag_keeps_last_check_copy():
@@ -539,7 +539,7 @@ def test_sentinel_heartbeat_status_missing_market_flag_keeps_last_check_copy():
     # default to today's copy rather than guessing.
     raw = (_FROZEN_NOW - timedelta(minutes=5)).isoformat()
     result = sentinel_heartbeat_status(raw, 60, last_ok_raw=raw, now=_FROZEN_NOW)
-    assert result["text"] == "Sentinel: last check 5m ago · interval 60m"
+    assert result["text"] == "Price watcher: last check 5m ago · every 60m"
 
 
 def test_sentinel_heartbeat_status_staleness_warning_still_keys_off_tick_age_when_paused():
@@ -561,7 +561,7 @@ def test_sentinel_heartbeat_status_warns_when_no_successful_check_recorded():
     result = sentinel_heartbeat_status(raw, 15, last_ok_raw=None, now=_FROZEN_NOW)
     assert result["warn"] is True
     assert result["text"] == (
-        "Sentinel: last check 1m ago · no successful check recorded")
+        "Price watcher: last check 1m ago · no successful check recorded")
 
 
 def test_sentinel_heartbeat_status_warns_when_last_ok_lags_the_tick():
@@ -569,7 +569,7 @@ def test_sentinel_heartbeat_status_warns_when_last_ok_lags_the_tick():
     last_ok = (_FROZEN_NOW - timedelta(minutes=47)).isoformat()
     result = sentinel_heartbeat_status(raw, 15, last_ok_raw=last_ok, now=_FROZEN_NOW)
     assert result["warn"] is True
-    assert result["text"] == "Sentinel: last check 0m ago · last successful 47m ago"
+    assert result["text"] == "Price watcher: last check 0m ago · last successful 47m ago"
 
 
 def test_sentinel_heartbeat_status_tolerates_lag_within_one_interval():
@@ -579,7 +579,7 @@ def test_sentinel_heartbeat_status_tolerates_lag_within_one_interval():
     last_ok = (_FROZEN_NOW - timedelta(minutes=15)).isoformat()
     result = sentinel_heartbeat_status(raw, 15, last_ok_raw=last_ok, now=_FROZEN_NOW)
     assert result["warn"] is False
-    assert result["text"] == "Sentinel: last check 0m ago · interval 15m"
+    assert result["text"] == "Price watcher: last check 0m ago · every 15m"
 
 
 def test_sentinel_heartbeat_status_market_closed_ignores_a_lagging_last_ok():
@@ -592,7 +592,7 @@ def test_sentinel_heartbeat_status_market_closed_ignores_a_lagging_last_ok():
                                        last_ok_raw=last_ok, now=_FROZEN_NOW)
     assert result["warn"] is False
     assert result["text"] == (
-        "Sentinel: monitoring paused (market closed) · last tick 5m ago")
+        "Price watcher: resting while the market is closed · last ran 5m ago")
 
 
 def test_sentinel_heartbeat_status_malformed_last_ok_reads_as_missing():
@@ -614,7 +614,7 @@ def test_sentinel_heartbeat_status_stale_tick_still_warns_with_a_fresh_last_ok()
 # --- rendered dashboard page -----------------------------------------------
 
 def test_dashboard_strategy_card_shows_compact_summary(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "AAPL" in body
     assert "stop &lt; 100" in body  # Jinja auto-escapes "<" in rendered HTML
     assert '/strategies/' in body
@@ -622,14 +622,14 @@ def test_dashboard_strategy_card_shows_compact_summary(client):
 
 
 def test_dashboard_strategy_card_links_to_detail_page(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'href="/strategies/' in body
 
 
 def test_dashboard_no_longer_lists_rule_ids_directly(client):
     # The detailed rule listing (id + state per rule) moved to the
     # Strategies page -- the dashboard only shows the compact card.
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "r1: armed" not in body
 
 
@@ -637,7 +637,7 @@ def test_dashboard_strategy_card_shows_green_up_change(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "data",
                         FakeDataSource(price="210.00", previous_close="200.00"))
     dashboard_route._quote_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'class="up">$210.00 +5.00%</span>' in body
 
 
@@ -645,14 +645,14 @@ def test_dashboard_strategy_card_shows_red_down_change(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "data",
                         FakeDataSource(price="190.00", previous_close="200.00"))
     dashboard_route._quote_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'class="down">$190.00 -5.00%</span>' in body
 
 
 def test_dashboard_strategy_card_no_change_without_previous_close(client):
     # The fixture's FakeDataSource defaults previous_close to None -- no
     # percentage must be rendered, and the class must stay neutral.
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'class="">$210.00</span>' in body
 
 
@@ -664,7 +664,7 @@ def test_dashboard_strategy_card_suppresses_percentage_when_it_rounds_to_zero(cl
     monkeypatch.setattr(client.app.state.holder.get(), "data",
                         FakeDataSource(price="200.008", previous_close="200.00"))
     dashboard_route._quote_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     # No trailing percentage at all -- not "+0.00%", not the old "+0.0%".
     assert 'class="up">$200.01</span>' in body
 
@@ -673,7 +673,7 @@ def test_dashboard_strategy_card_no_signed_zero_when_exactly_flat(client, monkey
     monkeypatch.setattr(client.app.state.holder.get(), "data",
                         FakeDataSource(price="200.00", previous_close="200.00"))
     dashboard_route._quote_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'class="">$200.00</span>' in body
 
 
@@ -695,7 +695,7 @@ def test_dashboard_weight_bar_clamps_negative_ratio_to_zero(client, monkeypatch)
     # invalid CSS (silently dropped by the browser) rather than the empty
     # bar a non-positive weight should render as.
     monkeypatch.setattr(client.app.state.holder.get(), "broker", ShortPositionBroker())
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert 'style="width:0.0%"' in body
     assert "width:-" not in body
 
@@ -707,25 +707,25 @@ def test_dashboard_quote_failure_renders_dash_not_error(client):
     # a successful quote -- clear it so this request actually re-hits (and
     # fails against) the now-failing data source.
     dashboard_route._quote_cache.clear()
-    r = client.get("/")
+    r = client.get("/dashboard")
     assert r.status_code == 200
     assert "—" in r.text
 
 
 def test_dashboard_caches_quotes_across_requests(client):
     data = client.app.state.holder.get().data
-    client.get("/")
-    client.get("/")
+    client.get("/dashboard")
+    client.get("/dashboard")
     assert data.calls.count("AAPL") == 1
 
 
 def test_dashboard_refetches_quote_after_cache_expires(client, monkeypatch):
     data = client.app.state.holder.get().data
-    client.get("/")
+    client.get("/dashboard")
     # Simulate 60+ seconds passing without a real sleep.
     ts, quote = dashboard_route._quote_cache["AAPL"]
     dashboard_route._quote_cache["AAPL"] = (ts - 61, quote)
-    client.get("/")
+    client.get("/dashboard")
     assert data.calls.count("AAPL") == 2
 
 
@@ -737,12 +737,12 @@ position: {ticker: MSFT, target_weight: 5%}
 rules: []
 """)
     dashboard_route._quote_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "not monitored" in body
 
 
 def test_dashboard_strategy_card_omits_not_monitored_badge_for_active(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "not monitored" not in body
 
 
@@ -751,12 +751,12 @@ def test_dashboard_pending_review_shows_alert(client):
     c = holder.get()
     c.queue.add(strategy_id="semis", rule_id="r1", ticker="AAPL", rule_type="hard",
                 condition="price < 100", action="sell all", snapshot={}, intent=None)
-    body = client.get("/").text
-    assert "pending review" in body
+    body = client.get("/dashboard").text
+    assert ">pending<" in body
 
 
 def test_dashboard_is_english_only_with_strategy_cards(client):
-    assert_english_only(client.get("/").text)
+    assert_english_only(client.get("/dashboard").text)
 
 
 # --- rendered sentinel heartbeat line ---------------------------------------
@@ -766,8 +766,8 @@ def test_dashboard_sentinel_heartbeat_never_ran_on_fresh_install(client):
     # a user who has only ever run one-shot CLI commands (never `serve` or
     # `run`), must not be told a stale time; the copy must make clear the
     # daemon may simply never have started.
-    body = client.get("/").text
-    assert "Sentinel: never ran (daemon not running?)" in body
+    body = client.get("/dashboard").text
+    assert "Price watcher: has not run yet" in body
 
 
 def test_dashboard_sentinel_heartbeat_shows_minutes_ago(client, monkeypatch):
@@ -781,11 +781,11 @@ def test_dashboard_sentinel_heartbeat_shows_minutes_ago(client, monkeypatch):
     c.app_state.set(f"{SENTINEL_LAST_OK_KEY}:paper",
                     (frozen_now - timedelta(minutes=12)).isoformat())
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
-    assert "Sentinel: last check 12m ago" in body
+    assert "Price watcher: last check 12m ago" in body
     # Settings() defaults sentinel_interval_minutes to 60 -- see config.py.
-    assert "interval 60m" in body
+    assert "every 60m" in body
 
 
 def test_dashboard_sentinel_heartbeat_stale_carries_the_warn_class(client, monkeypatch):
@@ -796,10 +796,10 @@ def test_dashboard_sentinel_heartbeat_stale_carries_the_warn_class(client, monke
     c.app_state.set(f"{SENTINEL_HEARTBEAT_KEY}:paper",
                     (frozen_now - timedelta(minutes=200)).isoformat())
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
-    assert "Sentinel: last check 200m ago" in body
-    assert '<p class="warn">Sentinel: last check 200m ago' in body
+    assert "Price watcher: last check 200m ago" in body
+    assert '<p class="warn">Price watcher: last check 200m ago' in body
 
 
 def test_dashboard_sentinel_heartbeat_recent_does_not_carry_the_warn_class(client, monkeypatch):
@@ -811,9 +811,9 @@ def test_dashboard_sentinel_heartbeat_recent_does_not_carry_the_warn_class(clien
     c.app_state.set(f"{SENTINEL_LAST_OK_KEY}:paper",
                     (frozen_now - timedelta(minutes=12)).isoformat())
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
-    assert '<p class="muted">Sentinel: last check 12m ago' in body
+    assert '<p class="muted">Price watcher: last check 12m ago' in body
 
 
 def test_dashboard_sentinel_heartbeat_warns_when_checks_keep_failing(
@@ -830,9 +830,9 @@ def test_dashboard_sentinel_heartbeat_warns_when_checks_keep_failing(
     c.app_state.set(f"{SENTINEL_LAST_OK_KEY}:paper",
                     (frozen_now - timedelta(minutes=130)).isoformat())
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
-    assert '<p class="warn">Sentinel: last check 1m ago · last successful 130m ago' \
+    assert '<p class="warn">Price watcher: last check 1m ago · last successful 130m ago' \
         in body
 
 
@@ -848,10 +848,10 @@ def test_dashboard_sentinel_heartbeat_shows_paused_copy_when_market_was_closed(
                     (frozen_now - timedelta(minutes=5)).isoformat())
     c.app_state.set(SENTINEL_MARKET_OPEN_KEY, "false")
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
-    assert "Sentinel: monitoring paused (market closed) · last tick 5m ago" in body
-    assert "Sentinel: last check" not in body
+    assert "Price watcher: resting while the market is closed · last ran 5m ago" in body
+    assert "Price watcher: last check" not in body
 
 
 # --- Task 8: drawdown breaker halt banner -----------------------------------
@@ -860,7 +860,7 @@ def test_dashboard_shows_halt_banner_when_tripped(client):
     c = client.app.state.holder.get()
     c.app_state.set("drawdown_tripped:paper", "2026-08-20T00:00:00+00:00")
 
-    page = client.get("/").text
+    page = client.get("/dashboard").text
 
     assert "trading halted" in page.lower()
     assert "2026-08-20T00:00:00+00:00" in page
@@ -868,14 +868,14 @@ def test_dashboard_shows_halt_banner_when_tripped(client):
 
 
 def test_dashboard_no_banner_by_default(client):
-    assert "trading halted" not in client.get("/").text.lower()
+    assert "trading halted" not in client.get("/dashboard").text.lower()
 
 
 def test_dashboard_halt_banner_is_english_only(client):
     c = client.app.state.holder.get()
     c.app_state.set("drawdown_tripped:paper", "2026-08-20T00:00:00+00:00")
 
-    assert_english_only(client.get("/").text)
+    assert_english_only(client.get("/dashboard").text)
 
 
 def test_dashboard_halt_banner_shows_only_for_the_active_account(client):
@@ -885,11 +885,11 @@ def test_dashboard_halt_banner_shows_only_for_the_active_account(client):
     c = client.app.state.holder.get()
     c.app_state.set("drawdown_tripped:shadow", "2026-08-20T00:00:00+00:00")
 
-    body = client.get("/").text  # paper, the default view
+    body = client.get("/dashboard").text  # paper, the default view
     assert "trading halted" not in body.lower()
 
     client.post("/account/switch", data={"account": "shadow"})
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "trading halted" in body.lower()
 
 
@@ -912,9 +912,9 @@ def test_dashboard_heartbeat_line_renders_even_when_every_quote_hangs(client, mo
     monkeypatch.setattr(data, "get_quote", hang)
     dashboard_route._quote_cache.clear()
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
-    assert "Sentinel: never ran (daemon not running?)" in body
+    assert "Price watcher: has not run yet" in body
     release.set()  # let the background call finish so it doesn't linger
 
 
@@ -944,7 +944,7 @@ rules: []
     dashboard_route._quote_cache.clear()
 
     start = time.monotonic()
-    r = client.get("/")
+    r = client.get("/dashboard")
     elapsed = time.monotonic() - start
 
     assert r.status_code == 200
@@ -982,7 +982,7 @@ def test_dashboard_equity_chart_renders_line_for_each_range(client, monkeypatch)
     # broker just swapped in above.
     dashboard_route._equity_history_cache.clear()
     for key in ("1w", "1m", "ytd", "1y"):
-        body = client.get(f"/?range={key}").text
+        body = client.get(f"/dashboard?range={key}").text
         assert "<polyline" in body
         assert "No history yet" not in body
 
@@ -990,40 +990,40 @@ def test_dashboard_equity_chart_renders_line_for_each_range(client, monkeypatch)
 def test_dashboard_equity_chart_range_tabs_mark_active(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/?range=ytd").text
-    assert '<a href="/?range=ytd" class="tab-link on">YTD</a>' in body
+    body = client.get("/dashboard?range=ytd").text
+    assert '<a href="/dashboard?range=ytd" class="tab-link on">YTD</a>' in body
 
 
 def test_dashboard_equity_chart_default_range_is_month(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/").text
-    assert '<a href="/?range=1m" class="tab-link on">Month</a>' in body
+    body = client.get("/dashboard").text
+    assert '<a href="/dashboard?range=1m" class="tab-link on">Month</a>' in body
 
 
 def test_dashboard_equity_chart_invalid_range_falls_back_to_default(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/?range=garbage").text
-    assert '<a href="/?range=1m" class="tab-link on">Month</a>' in body
+    body = client.get("/dashboard?range=garbage").text
+    assert '<a href="/dashboard?range=1m" class="tab-link on">Month</a>' in body
 
 
 def test_dashboard_equity_chart_broker_failure_shows_placeholder(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", FailingEquityHistoryBroker())
-    r = client.get("/")
+    r = client.get("/dashboard")
     assert r.status_code == 200
     assert "No history yet" in r.text
 
 
 def test_dashboard_equity_chart_empty_history_shows_placeholder(client):
     # Default FakeBroker.get_equity_history inherits the base class's `[]`.
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "No history yet" in body
 
 
 def test_dashboard_equity_chart_shows_current_equity_and_change(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
-    body = client.get("/?range=1w").text
+    body = client.get("/dashboard?range=1w").text
     # FakeBroker.get_account().equity is a fixed 10000; history's first
     # point in a 5-point ascending series is also 10000 -- change is $0.
     assert "$10,000.00" in body
@@ -1031,7 +1031,7 @@ def test_dashboard_equity_chart_shows_current_equity_and_change(client, monkeypa
 
 def test_dashboard_equity_chart_is_english_only(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
-    assert_english_only(client.get("/?range=ytd").text)
+    assert_english_only(client.get("/dashboard?range=ytd").text)
 
 
 # --- Important 3: headline direction and chart-line colour must agree ------
@@ -1051,7 +1051,7 @@ def test_dashboard_equity_chart_colour_follows_the_headline_not_the_raw_line(
         client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", DivergentEquityBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/?range=1w").text
+    body = client.get("/dashboard?range=1w").text
     # Headline: live equity (9000) - first history point (10000) = -1000 -> down.
     assert 'class="down"> -$1,000.00' in body
     # The line itself trends up (last 10400 >= first 10000) -- naive
@@ -1067,7 +1067,7 @@ def test_equity_history_cache_retries_a_failure_well_before_the_success_ttl(
         client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", FailingEquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    client.get("/")
+    client.get("/dashboard")
     cache_key = ("fake", dashboard_route._DEFAULT_RANGE)
     ts, history = dashboard_route._equity_history_cache[cache_key]
     assert history == []
@@ -1077,7 +1077,7 @@ def test_equity_history_cache_retries_a_failure_well_before_the_success_ttl(
     # TTL meant for a working chart.
     dashboard_route._equity_history_cache[cache_key] = (ts - 31, history)
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "<polyline" in body
 
 
@@ -1106,9 +1106,9 @@ def test_equity_history_cache_keyed_by_broker_name_not_range_alone(client, monke
     holder = client.app.state.holder
 
     monkeypatch.setattr(holder.get(), "broker", _NamedEquityHistoryBroker("paper", 10000))
-    client.get("/")
+    client.get("/dashboard")
     monkeypatch.setattr(holder.get(), "broker", _NamedEquityHistoryBroker("shadow", 50000))
-    client.get("/")
+    client.get("/dashboard")
 
     assert len(dashboard_route._equity_history_cache) == 2
     paper_key = ("paper", dashboard_route._DEFAULT_RANGE)
@@ -1135,7 +1135,7 @@ def test_dashboard_equity_chart_one_point_history_hides_the_change_headline(
         client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", OnePointEquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     # Not enough points for equity_svg to draw a line -- placeholder chart.
     assert "No history yet" in body
     # A single point has nothing to compare against; the "current equity +
@@ -1149,13 +1149,13 @@ def test_dashboard_equity_chart_one_point_history_hides_the_change_headline(
 def test_dashboard_equity_chart_shows_since_caption_when_history_exists(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     first_et = datetime(2026, 8, 1, tzinfo=UTC).astimezone(ZoneInfo("America/New_York"))
     assert f"since {first_et.strftime('%b %d, %Y')}" in body
 
 
 def test_dashboard_equity_chart_no_since_caption_when_history_is_empty(client):
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "since " not in body
 
 
@@ -1180,8 +1180,8 @@ def test_range_days_ytd_anchors_to_et_calendar_date_not_utc():
 def test_dashboard_range_query_param_name_is_unchanged(client, monkeypatch):
     monkeypatch.setattr(client.app.state.holder.get(), "broker", EquityHistoryBroker())
     dashboard_route._equity_history_cache.clear()
-    body = client.get("/?range=1y").text
-    assert '<a href="/?range=1y" class="tab-link on">Year</a>' in body
+    body = client.get("/dashboard?range=1y").text
+    assert '<a href="/dashboard?range=1y" class="tab-link on">Year</a>' in body
 
 
 # ---------------------------------------------------------------------------
@@ -1196,14 +1196,14 @@ def test_dashboard_paper_never_shows_price_as_of_column(client):
     # position -- Alpaca's own live feed has no "last known, possibly
     # stale" concept for this app to surface, so the column must not exist
     # at all on paper's own dashboard render.
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "Price as of" not in body
 
 
 def test_dashboard_shadow_empty_ledger_shows_guidance_card(client):
     client.post("/account/switch", data={"account": "shadow"})
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
     assert "Your shadow ledger has no positions yet." in body
     assert "Import your positions" in body
@@ -1220,7 +1220,7 @@ def test_dashboard_shadow_position_never_priced_shows_never_recorded(client):
     b.broker.set_position("AAPL", Decimal(10), Decimal(100))
     client.post("/account/switch", data={"account": "shadow"})
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
     assert "Price as of" in body
     assert "never recorded" in body
@@ -1239,7 +1239,7 @@ def test_dashboard_shadow_position_stale_price_shows_price_as_of(client):
     client.app.state.holder.get().data.fail = True
 
     client.post("/account/switch", data={"account": "shadow"})
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
     assert "Price as of" in body
     assert "d ago" in body
@@ -1255,7 +1255,7 @@ def test_dashboard_shadow_position_fresh_quote_and_recent_ts_shows_current(clien
     # FakeDataSource (the client fixture's data source) succeeds by default.
 
     client.post("/account/switch", data={"account": "shadow"})
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
     assert "Price as of" in body  # column exists on shadow...
     assert "<td class=\"muted\">current</td>" in body  # ...but this row is fresh
@@ -1263,14 +1263,14 @@ def test_dashboard_shadow_position_fresh_quote_and_recent_ts_shows_current(clien
 
 def test_dashboard_shadow_empty_ledger_guidance_card_is_english_only(client):
     client.post("/account/switch", data={"account": "shadow"})
-    assert_english_only(client.get("/").text)
+    assert_english_only(client.get("/dashboard").text)
 
 
 def test_dashboard_shadow_stale_position_is_english_only(client):
     b = client.app.state.holder.get().accounts["shadow"]
     b.broker.set_position("AAPL", Decimal(10), Decimal(100))
     client.post("/account/switch", data={"account": "shadow"})
-    assert_english_only(client.get("/").text)
+    assert_english_only(client.get("/dashboard").text)
 
 
 # ---------------------------------------------------------------------------
@@ -1297,7 +1297,7 @@ def test_shadow_dashboard_trades_table_is_a_ledger_not_submissions(client):
     _record_shadow_trade(client)
     client.post("/account/switch", data={"account": "shadow"})
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
     assert "Recent ledger entries" in body
     assert "<th>Recorded</th>" in body
@@ -1318,7 +1318,7 @@ def test_paper_dashboard_trades_table_wording_is_unchanged(client):
                   submitted_at=datetime.now(UTC), filled_at=datetime.now(UTC))
     journal.record(intent, RiskDecision(approved=True), order)
 
-    body = client.get("/").text
+    body = client.get("/dashboard").text
 
     assert "Recent trades" in body
     assert "<th>Submitted</th>" in body
@@ -1327,7 +1327,7 @@ def test_paper_dashboard_trades_table_wording_is_unchanged(client):
 def test_shadow_dashboard_stays_english_only(client):
     _record_shadow_trade(client)
     client.post("/account/switch", data={"account": "shadow"})
-    assert_english_only(client.get("/").text)
+    assert_english_only(client.get("/dashboard").text)
 
 
 # -- setup-wizard T1: an unconfigured paper broker --
@@ -1343,13 +1343,13 @@ def test_heartbeat_says_the_broker_is_not_configured_and_warns():
         (now - timedelta(minutes=3)).isoformat(), 5,
         market_open_raw="true", last_ok_raw=(now - timedelta(minutes=3)).isoformat(),
         now=now, broker_unconfigured=True)
-    assert status == {"text": "Sentinel: paper broker not configured — finish setup",
+    assert status == {"text": "Price watcher: no account connected yet — finish setup",
                       "warn": True}
 
 
 def test_heartbeat_broker_unconfigured_beats_a_never_ran_heartbeat():
     status = sentinel_heartbeat_status(None, 5, broker_unconfigured=True)
-    assert status["text"] == "Sentinel: paper broker not configured — finish setup"
+    assert status["text"] == "Price watcher: no account connected yet — finish setup"
     assert status["warn"] is True
 
 
@@ -1377,11 +1377,11 @@ def unconfigured_client(tmp_path, monkeypatch):
 def test_dashboard_renders_with_an_unconfigured_broker(unconfigured_client):
     # The whole point of T1: with no Alpaca keys the app must still serve a
     # page (the setup wizard lives behind this server), never a 500.
-    response = unconfigured_client.get("/")
+    response = unconfigured_client.get("/dashboard")
     assert response.status_code == 200
     body = response.text
     assert "Broker unavailable" in body
-    assert "paper broker not configured" in body
+    assert "no account connected yet" in body
     assert_english_only(body)
 
 
@@ -1392,9 +1392,9 @@ def test_dashboard_unconfigured_broker_shows_guidance_card_with_step2_link(
     # UnconfiguredBroker specifically means "finish setup", so the
     # broker-failure slot also gets a guidance card pointing at the wizard's
     # paper-account step rather than leaving the user to guess.
-    body = unconfigured_client.get("/").text
+    body = unconfigured_client.get("/dashboard").text
 
-    assert "Connect your Alpaca paper account" in body
+    assert "No account is connected yet." in body
     assert 'href="/setup?step=2"' in body
     assert_english_only(body)
 
@@ -1407,9 +1407,9 @@ def test_dashboard_shows_regime_mismatch_banner(client):
         'name: "drifted"\nstatus: active\nauthorization: auto\n'
         "position: {ticker: AAPL, target_weight: 10%}\n"
         'rules:\n  - {id: r1, type: hard, condition: "price < 100", action: "sell all"}\n')
-    body = client.get("/").text
+    body = client.get("/dashboard").text
     assert "Regime mismatch: drifted do not match the human regime." in body
 
 
 def test_dashboard_has_no_regime_banner_without_mismatch(client):
-    assert "Regime mismatch" not in client.get("/").text
+    assert "Regime mismatch" not in client.get("/dashboard").text

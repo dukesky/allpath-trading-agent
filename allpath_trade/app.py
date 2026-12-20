@@ -150,6 +150,14 @@ def _build_broker(account: str, settings: Settings, conn: sqlite3.Connection,
         # opaque auth error on the first real call. `broker_override` still
         # wins above -- an injected broker (tests, `--broker-factory`) is an
         # explicit choice and says nothing about the .env file.
+        if settings.practice_mode:
+            # V2 track C: the practice account, a simulated broker with
+            # virtual cash on its own SQLite file. Only when PRACTICE_MODE
+            # is on, so an install without it builds exactly as before.
+            from allpath_trade.broker.practice import PracticeBroker
+
+            return PracticeBroker.open(settings.db_path, data,
+                                       settings.practice_starting_cash)
         if not (settings.alpaca_api_key and settings.alpaca_secret_key):
             from allpath_trade.broker.unconfigured import UnconfiguredBroker
 
@@ -189,7 +197,8 @@ def _build_account_components(account: str, *, settings: Settings,
     # (setup-wizard T1), construction here is byte-identical to before this
     # task: `options_backend` stays None and nothing below changes.
     options_backend: McpOptionsBackend | None = None
-    if account == DEFAULT_ACCOUNT and settings.options_trading and settings.alpaca_api_key:
+    if (account == DEFAULT_ACCOUNT and settings.options_trading and settings.alpaca_api_key
+            and getattr(broker, "name", "") != "practice"):
         options_backend = McpOptionsBackend(settings)
         # `McpOptionsBackend` is lazy -- this spawns nothing yet -- but once
         # a real pick/order call starts the `uvx alpaca-mcp-server`
@@ -249,6 +258,16 @@ def _build_account_components(account: str, *, settings: Settings,
         # owner to act at their broker; nothing is booked before they say so.
         queue.act_prompts = True
         queue.act_card_recorder = OrderThreadStore(conn, account).add_card
+    if any(account_flag(settings, f, account) for f in
+           ("daily_brief", "decision_cards", "catch_up", "reflection_decision_history",
+            "revision_lifecycle", "reject_reasons", "weekly_review")):
+        queue.record_resolver = True  # V2 track B: owner vs agent decisions
+    if account_flag(settings, "impulse_guard", account):
+        queue.impulse_guard = True  # IMPULSE_GUARD (allpath_trade/impulse_guard.py)
+    if account_flag(settings, "plan_profile", account):
+        # PLAN_PROFILE (V2 track D): every proposal of this account gets a
+        # plan check stored on it (allpath_trade/plan_check.py).
+        queue.plan_profile = True
     conversations = ConversationStore(conn, account=account)
     reports = ReportStore(conn, account=account)
     memory = MemoryStore(settings.memory_dir, conn, account=account)
@@ -277,6 +296,13 @@ def _build_account_components(account: str, *, settings: Settings,
         # Card text only. Off = every card built as before.
         queue.compact_cards = True
         queue.revision_effect = sentinel.revision_effect
+        if account_flag(settings, "decision_cards", account):
+            # Decision cards (allpath_trade/decision_cards.py, V2 track B2):
+            # richer compact cards, and every card invites a reply, so it is
+            # recorded for order threads even with that flag off.
+            queue.decision_cards = True
+            if queue.telegram_card_recorder is None:
+                queue.set_telegram_card_recorder(OrderThreadStore(conn, account).add_card)
 
     bundle = AccountComponents(
         account=account, broker=broker, data=data, conn=conn, journal=journal,
@@ -310,6 +336,8 @@ def _build_account_components(account: str, *, settings: Settings,
                 brief_kwargs["compact_brief"] = True
         if language != "en":
             brief_kwargs["language"] = language
+        if getattr(queue, "decision_cards", False):
+            brief_kwargs["confidence"] = True  # DECISION_CARDS
         sentinel.review_agent = ReviewAgent(review_llm, review_registry, memory=memory,
                                             broker=broker, **brief_kwargs)
         # TDSC R5: label memory-tier usage by role and account, so reflection

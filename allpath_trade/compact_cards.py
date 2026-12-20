@@ -63,6 +63,7 @@ class CardBody(str):
     email: str
     card_format: str
     lang: str
+    decision: bool = False  # DECISION_CARDS: the "reply to discuss" hint
 
     def __new__(cls, text: str, *, footer: str = "", lang: str = "en") -> Self:
         obj = super().__new__(cls, text)
@@ -348,7 +349,7 @@ def order_card(*, account: str, review_id: int, ticker: str, action: str,
                no_analysis_reason: str = "", stop_warning: str = "",
                approve_url: str = "", event: dict | None = None,
                prefix: str = "", lang: str = "en",
-               shadow_line: str = "") -> tuple[str, CardBody]:
+               shadow_line: str = "", decision: dict | None = None) -> tuple[str, CardBody]:
     """Subject text and body of a compact order card. `shadow_line`, when
     given, replaces the shadow "approving only records it" line (act-prompt
     cards, allpath_trade/advisor.py). `source` is "chat"
@@ -369,7 +370,16 @@ def order_card(*, account: str, review_id: int, ticker: str, action: str,
     if stop_warning:
         lines.append(f"⚠ {stop_warning}")
     lines.append(headline)
-    if verdict and not no_analysis_reason:
+    extra = None
+    if decision is not None:  # DECISION_CARDS (allpath_trade/decision_cards.py)
+        from allpath_trade.decision_cards import order_lines
+
+        extra = order_lines(decision, verdict="" if no_analysis_reason else verdict,
+                            lang=lang)
+        lines += extra["top"]
+    if verdict and not no_analysis_reason and extra is not None and extra["verdict"]:
+        lines.append(extra["verdict"])
+    elif verdict and not no_analysis_reason:
         lines.append(tr(lang, "Agent: {verdict}",
                         verdict=verdict.upper() if lang == "en" else word(lang, verdict)))
     elif chat:
@@ -384,6 +394,8 @@ def order_card(*, account: str, review_id: int, ticker: str, action: str,
             lines.append(tr(lang, "Why: {text}", text=why))
         if risk:
             lines.append(tr(lang, "Risk: {text}", text=risk))
+    if extra is not None and extra["bottom"]:
+        lines += ["", *extra["bottom"]]
     tail = []
     if account == "shadow" and kind == "order":
         tail.append(shadow_line or tr(lang, SHADOW_ORDER_LINE))
@@ -399,8 +411,10 @@ def order_card(*, account: str, review_id: int, ticker: str, action: str,
         outcome = tr(lang, "agent says {verdict}", verdict=word(lang, verdict.lower()))
     else:
         outcome = tr(lang, "waiting for your approval")
-    return f"{prefix}{what} — {outcome}", CardBody(
-        "\n".join(lines), footer=tr(lang, EMAIL_FOOTER), lang=lang)
+    body = CardBody("\n".join(lines), footer=tr(lang, EMAIL_FOOTER), lang=lang)
+    if decision is not None:
+        body.decision = True
+    return f"{prefix}{what} — {outcome}", body
 
 
 # ---------------------------------------------------------------------------
@@ -758,7 +772,7 @@ def revision_card(*, account: str, review_id: int, ticker: str, strategy_id: str
                   rationale: str = "", brief: dict | None = None, effect: str = "",
                   approve_url: str = "", web_base_url: str = "",
                   prefix: str = "", hold_reason: str = "",
-                  lang: str = "en") -> tuple[str, CardBody]:
+                  lang: str = "en", decision: dict | None = None) -> tuple[str, CardBody]:
     """Subject text and body of a compact strategy-revision card. `effect`
     is `revision_effect`'s sentence, or "" to leave the line out."""
     del account
@@ -785,9 +799,16 @@ def revision_card(*, account: str, review_id: int, ticker: str, strategy_id: str
         lines.append(tr(lang, "Why: {text}", text=why))
     if risk:
         lines.append(tr(lang, "Risk: {text}", text=risk))
+    if decision is not None:  # DECISION_CARDS (allpath_trade/decision_cards.py)
+        from allpath_trade.decision_cards import revision_lines
+
+        lines += revision_lines(decision, lang=lang)
     lines.append("")
     if approve_url:
         lines.append(tr(lang, "Full diff & approve: {url}", url=approve_url))
+    elif web_base_url and decision is not None:
+        lines.append(tr(lang, "Full reasoning and diff: {url}",
+                        url=f"{web_base_url}/reviews#review-{int(review_id)}"))
     elif web_base_url:
         lines.append(tr(lang, "Full diff: {url}",
                         url=f"{web_base_url}/reviews#review-{int(review_id)}"))
@@ -799,7 +820,10 @@ def revision_card(*, account: str, review_id: int, ticker: str, strategy_id: str
         outcome = tr(lang, "{count} strategy change proposed" if count == 1
                      else "{count} strategy changes proposed", count=count)
     subject = f"{prefix}{strategy_id or ticker} — {outcome}"
-    return subject, CardBody("\n".join(lines), footer=tr(lang, EMAIL_FOOTER), lang=lang)
+    body = CardBody("\n".join(lines), footer=tr(lang, EMAIL_FOOTER), lang=lang)
+    if decision is not None:
+        body.decision = True
+    return subject, body
 
 
 # ---------------------------------------------------------------------------

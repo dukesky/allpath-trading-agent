@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>{% block title %}AllPath Trade{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
+  <link rel="stylesheet" href="/static/v2.css?v={{ v2_css_v }}">
+  <script src="/static/v2.js?v={{ v2_js_v }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="v2" data-account="{{ current_account }}" data-live="{{ 'off' if live is defined and not live else 'on' }}">
+  {% include "_v2_nav.html" %}
+  {% block content %}{% endblock %}
+  {% block tabbar %}{% endblock %}
+</body>
+</html>

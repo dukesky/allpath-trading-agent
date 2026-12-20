@@ -87,6 +87,50 @@ class ConversationStore:
                     (str(conversation_id), message.get("role", ""), indexed,
                      self._account))
 
+    def last_turn_id(self, conversation_id: int) -> int:
+        """The id of the newest turn of this account's conversation, 0 if none."""
+        row = self._conn.execute(
+            "SELECT MAX(t.id) AS id FROM conversation_turns t"
+            " JOIN conversations c ON c.id = t.conversation_id"
+            " WHERE t.conversation_id = ? AND c.account = ?",
+            (conversation_id, self._account)).fetchone()
+        return int(row["id"] or 0) if row else 0
+
+    def discard_turns_after(self, conversation_id: int, after_turn_id: int) -> int:
+        """Remove this conversation's turns newer than `after_turn_id`, with
+        their search entries. Only the first conversation's failed opening
+        turn uses it (onboarding: a kickoff the model never answered must not
+        stay in the interview's context). Returns how many turns went."""
+        with self._conn.transaction() as conn:
+            owner = conn.execute(
+                "SELECT account FROM conversations WHERE id = ?",
+                (conversation_id,)).fetchone()
+            if owner is None or owner["account"] != self._account:
+                raise ValueError(
+                    f"conversation {conversation_id} does not belong to"
+                    f" account {self._account!r}")
+            rows = conn.execute(
+                "SELECT id, message FROM conversation_turns"
+                " WHERE conversation_id = ? AND id > ?",
+                (conversation_id, after_turn_id)).fetchall()
+            for row in rows:
+                message = json.loads(row["message"])
+                indexed = message.get("display", message.get("content"))
+                if isinstance(indexed, str) and indexed.strip():
+                    hit = conn.execute(
+                        "SELECT rowid FROM search_index WHERE kind = 'turn'"
+                        " AND ref_id = ? AND subject = ? AND content = ? AND account = ?"
+                        " ORDER BY rowid DESC LIMIT 1",
+                        (str(conversation_id), message.get("role", ""), indexed,
+                         self._account)).fetchone()
+                    if hit is not None:
+                        conn.execute("DELETE FROM search_index WHERE rowid = ?",
+                                     (hit["rowid"],))
+            conn.execute(
+                "DELETE FROM conversation_turns WHERE conversation_id = ? AND id > ?",
+                (conversation_id, after_turn_id))
+        return len(rows)
+
     def history(self, conversation_id: int, after_turn_id: int = 0) -> list[dict]:
         # Joined to `conversations` and filtered by account (shadow-dual-
         # active T1): `conversation_turns` carries no account column of its

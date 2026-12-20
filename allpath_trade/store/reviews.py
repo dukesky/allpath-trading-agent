@@ -86,6 +86,26 @@ def _json_default(value: object) -> str:
     raise TypeError(f"not JSON serializable: {type(value)}")
 
 
+def broker_kind(broker: object) -> str | None:
+    """The broker an order is prepared for, as stored on the review
+    (`queued_broker`): the broker's name, and for Alpaca whether it is the
+    paper or the live endpoint. None when there is no broker."""
+    name = getattr(broker, "name", None)
+    if not name:
+        return None
+    if name == "alpaca":
+        return "alpaca-paper" if getattr(broker, "is_paper", True) else "alpaca-live"
+    return str(name)
+
+
+_BROKER_WORDS = {"practice": "the practice account", "alpaca-paper": "the Alpaca paper account",
+                 "alpaca-live": "the live Alpaca account", "shadow": "the Shadow account"}
+
+
+def _broker_words(kind: str | None) -> str:
+    return _BROKER_WORDS.get(str(kind), f"the {kind} account")
+
+
 class ReviewQueue:
     """Service API for pending trigger reviews. The CLI today, the Web UI
     (Phase 5) and the agent (Phase 3) all operate this same interface."""
@@ -143,6 +163,13 @@ class ReviewQueue:
         # approving a strategy revision would do right now (compact cards
         # only; wired in app.py with the flag). None = the line is left out.
         self.revision_effect: Callable[[str, str], str] | None = None
+        # V2 track B: record who resolved a row the agent resolved itself
+        # (`mark_resolved_by`). Off = nothing written.
+        self.record_resolver: bool = False
+        # V2 track D (PLAN_PROFILE): proposals of this account carry a plan
+        # check on their snapshot (allpath_trade/plan_check.py). Off = no
+        # snapshot ever gains a key.
+        self.plan_profile: bool = False
 
     def set_telegram_card_recorder(self, fn: Callable[[int, str, int], None]) -> None:
         self._telegram_card_recorder = fn
@@ -183,6 +210,35 @@ class ReviewQueue:
         account's own `ReviewQueue`; wired once at startup in app.py."""
         self._shadow_edit_applier = fn
 
+    def _broker_kind(self) -> str | None:
+        return broker_kind(getattr(self._executor, "broker", None))
+
+    def broker_mismatch(self, row: sqlite3.Row) -> str | None:
+        """The plain refusal when an order-kind row was prepared for another
+        broker than the one this queue now trades on (a practice <-> Alpaca
+        switch while the card was waiting), else None. NULL `queued_broker`
+        (rows older than the column) and non-order rows are not restricted.
+        Read-only: the approve-link and Telegram paths ask this before they
+        spend the one-time link or strip the buttons."""
+        if row["kind"] not in ("order", "option_order"):
+            return None
+        queued = row["queued_broker"] if "queued_broker" in row.keys() else None
+        if not queued:
+            return None
+        now = self._broker_kind()
+        if now is not None and now != queued:
+            return (f"This was prepared for {_broker_words(queued)}, but the agent now trades "
+                    f"on {_broker_words(now)}, so it was not placed. Reject it, and ask for a "
+                    "new one if you still want it.")
+        return None
+
+    def _check_same_broker(self, row: sqlite3.Row) -> None:
+        """Raise `broker_mismatch`'s refusal. Raised before the row is
+        claimed, so it stays pending and can be rejected."""
+        refusal = self.broker_mismatch(row)
+        if refusal:
+            raise ReviewError(refusal)
+
     def _issue_token(self) -> tuple[str, str, str]:
         """Mint a fresh single-use approval-link token for a row about to
         be inserted. Returns (plaintext, hash, expires_iso) -- the caller
@@ -202,13 +258,14 @@ class ReviewQueue:
         cur = self._conn.execute(
             "INSERT INTO pending_reviews (account, ts, strategy_id, rule_id, ticker,"
             " rule_type, condition, action, snapshot, intent, source,"
-            " conversation_id, risk_preview, approval_token_hash, token_expires_ts)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " conversation_id, risk_preview, approval_token_hash, token_expires_ts,"
+            " queued_broker)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (self._account, datetime.now(UTC).isoformat(), strategy_id, rule_id, ticker,
              rule_type, condition, action,
              json.dumps(snapshot, default=_json_default),
              intent.model_dump_json() if intent else None, source,
-             conversation_id, risk_preview, token_hash, expires))
+             conversation_id, risk_preview, token_hash, expires, self._broker_kind()))
         self._conn.commit()
         return ReviewHandle(cur.lastrowid, token)
 
@@ -222,13 +279,13 @@ class ReviewQueue:
         cur = self._conn.execute(
             "INSERT INTO pending_reviews (account, ts, strategy_id, rule_id, ticker,"
             " rule_type, condition, action, snapshot, intent, source, kind,"
-            " approval_token_hash, token_expires_ts)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " approval_token_hash, token_expires_ts, queued_broker)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (self._account, datetime.now(UTC).isoformat(), strategy_id, rule_id,
              ticker, rule_type, condition, action,
              json.dumps(snapshot, default=_json_default),
              instruction.model_dump_json(), "sentinel", "option_order",
-             token_hash, expires))
+             token_hash, expires, self._broker_kind()))
         self._conn.commit()
         return ReviewHandle(cur.lastrowid, token)
 
@@ -236,7 +293,8 @@ class ReviewQueue:
                               new_yaml: str, diff: str, rationale: str,
                               conversation_id: int | None = None,
                               source: str = "reflection",
-                              is_new: bool = False) -> ReviewHandle:
+                              is_new: bool = False,
+                              new_evidence: str | None = None) -> ReviewHandle:
         """Queue a proposed strategy revision for human approval. Shares
         `pending_reviews` with order reviews (a unified inbox, see Phase 6
         design §④) rather than a separate table -- so it has to fill the
@@ -266,7 +324,16 @@ class ReviewQueue:
         could never apply (the applier demanded the file NOT exist, forever
         wrong). Persisted on the snapshot (there's no dedicated column,
         same as every other revision field) so `_approve_revision` can read
-        it back and thread it to the applier alongside `old_yaml` itself."""
+        it back and thread it to the applier alongside `old_yaml` itself.
+
+        `new_evidence` (REFLECTION_DECISION_HISTORY, allpath_trade/
+        decision_memory.py): what the proposer says changed since the owner
+        last turned the same proposal down. Stored on the snapshot only when
+        given, so every other row's snapshot is exactly as before."""
+        snapshot = {"old_yaml": old_yaml, "new_yaml": new_yaml,
+                    "diff": diff, "rationale": rationale, "is_new": is_new}
+        if new_evidence is not None:
+            snapshot["new_evidence"] = new_evidence
         token, token_hash, expires = self._issue_token()
         cur = self._conn.execute(
             "INSERT INTO pending_reviews (account, ts, strategy_id, rule_id, ticker,"
@@ -275,8 +342,7 @@ class ReviewQueue:
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (self._account, datetime.now(UTC).isoformat(), strategy_id, "reflection", ticker,
              "revision", rationale[:200], "revise strategy",
-             json.dumps({"old_yaml": old_yaml, "new_yaml": new_yaml,
-                        "diff": diff, "rationale": rationale, "is_new": is_new}),
+             json.dumps(snapshot),
              None, source, conversation_id, "strategy_revision",
              token_hash, expires))
         self._conn.commit()
@@ -409,6 +475,153 @@ class ReviewQueue:
                 " AND resolved_ts=? AND resolution_note=?",
                 (self._account, strategy_id, resolved_ts, note)).fetchone()
         return row["max_id"]
+
+    # --- AllPath V2 track B (allpath_trade/decision_memory.py) -------------
+    # Every method below is only called by code behind a per-account flag
+    # (REVISION_LIFECYCLE, REJECT_REASONS, REFLECTION_DECISION_HISTORY).
+
+    def supersede_pending_reflection_revisions(self, strategy_id: str, note: str, *,
+                                               exclude_id: int) -> list[int]:
+        """REVISION_LIFECYCLE: the reflection twin of
+        `supersede_pending_chat_revision`. Every still-pending reflection
+        proposal for `strategy_id` other than `exclude_id` (the one just
+        queued) becomes `superseded`, with `note` naming the replacement and
+        its approval token cleared. Chat proposals are never touched. Same
+        single-UPDATE-gated-on-pending shape, so a row an `approve()`
+        claimed first is left alone. Returns the ids superseded."""
+        resolved_ts = datetime.now(UTC).isoformat()
+        with self._conn.transaction():
+            ids = [int(r["id"]) for r in self._conn.execute(
+                "SELECT id FROM pending_reviews WHERE kind='strategy_revision'"
+                " AND source='reflection' AND account=? AND strategy_id=?"
+                " AND status='pending' AND id != ?",
+                (self._account, strategy_id, int(exclude_id)))]
+            if not ids:
+                return []
+            self._conn.execute(
+                "UPDATE pending_reviews SET status='superseded', resolved_ts=?,"
+                " resolution_note=?, approval_token_hash=NULL, token_expires_ts=NULL"
+                " WHERE kind='strategy_revision' AND source='reflection'"
+                " AND account=? AND strategy_id=? AND status='pending' AND id != ?",
+                (resolved_ts, note, self._account, strategy_id, int(exclude_id)))
+            still = {int(r["id"]) for r in self._conn.execute(
+                "SELECT id FROM pending_reviews WHERE account=? AND status='superseded'"
+                " AND resolved_ts=? AND resolution_note=?",
+                (self._account, resolved_ts, note))}
+        return [i for i in ids if i in still]
+
+    def merge_snapshot(self, review_id: int, extra: dict) -> None:
+        """Add keys to a review's snapshot (V2 track D: `plan_check`, the
+        cooling-off a chat order went through). Only ever called for an
+        account with the matching flag on; existing keys are kept."""
+        with self._conn.transaction() as conn:
+            row = conn.execute(
+                "SELECT snapshot FROM pending_reviews WHERE id=? AND account=?",
+                (review_id, self._account)).fetchone()
+            if row is None:
+                return
+            try:
+                snapshot = json.loads(row["snapshot"] or "{}")
+            except (TypeError, ValueError):
+                return
+            if not isinstance(snapshot, dict):
+                return
+            snapshot.update(extra)
+            conn.execute("UPDATE pending_reviews SET snapshot=? WHERE id=? AND account=?",
+                         (json.dumps(snapshot, default=_json_default), review_id,
+                          self._account))
+
+    def mark_resolved_by(self, review_id: int, who: str) -> None:
+        """Bookkeeping only (see `record_resolver`)."""
+        if not self.record_resolver:
+            return
+        self._conn.execute("UPDATE pending_reviews SET resolved_by=? WHERE id=? AND account=?",
+                           (who, review_id, self._account))
+        self._conn.commit()
+
+    def set_expiry(self, review_id: int, expires_ts: str) -> None:
+        """REVISION_LIFECYCLE: when this pending review expires unanswered."""
+        self._conn.execute(
+            "UPDATE pending_reviews SET expires_ts=? WHERE id=? AND account=?",
+            (expires_ts, review_id, self._account))
+        self._conn.commit()
+
+    def expire_due(self, now: datetime, *, legacy_before: str | None = None,
+                   note: str = "expired unanswered") -> list[int]:
+        """REVISION_LIFECYCLE: every pending reflection revision of this
+        account whose `expires_ts` has passed becomes `expired` (distinct
+        from `rejected`: nobody said no). `legacy_before` (ISO) also expires
+        pending reflection revisions queued before it that carry no expiry
+        at all (rows from before the flag). Token cleared, same as a
+        rejection. Returns the ids expired."""
+        now_iso = now.astimezone(UTC).isoformat()
+        clause = "(expires_ts IS NOT NULL AND expires_ts <= ?)"
+        params: list = [now_iso]
+        if legacy_before is not None:
+            clause = f"({clause} OR (expires_ts IS NULL AND ts < ?))"
+            params.append(legacy_before)
+        where = ("kind='strategy_revision' AND source='reflection' AND account=?"
+                 " AND status='pending' AND " + clause)
+        with self._conn.transaction():
+            ids = [int(r["id"]) for r in self._conn.execute(
+                "SELECT id FROM pending_reviews WHERE " + where,
+                (self._account, *params))]
+            if not ids:
+                return []
+            marks = ",".join("?" for _ in ids)
+            self._conn.execute(
+                "UPDATE pending_reviews SET status='expired', resolved_ts=?,"
+                " resolution_note=?, approval_token_hash=NULL, token_expires_ts=NULL"
+                f" WHERE account=? AND status='pending' AND id IN ({marks})",
+                (now_iso, note, self._account, *ids))
+        return ids
+
+    def record_reject_reason(self, review_id: int, reason: str | None,
+                             text: str | None = None) -> bool:
+        """REJECT_REASONS: why the owner rejected this review. Only a
+        rejected row of this account is written; `reason` None keeps the
+        stored code (used when only the free text arrives). Returns whether
+        a row was written. Never changes the status."""
+        sets, params = [], []
+        if reason is not None:
+            sets.append("reject_reason=?")
+            params.append(reason)
+        if text is not None:
+            sets.append("reject_reason_text=?")
+            params.append(text)
+        if not sets:
+            return False
+        cur = self._conn.execute(
+            f"UPDATE pending_reviews SET {', '.join(sets)}"
+            " WHERE id=? AND account=? AND status='rejected'",
+            (*params, review_id, self._account))
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def resolved_since(self, since_iso: str) -> list[sqlite3.Row]:
+        """Rows of this account resolved at or after `since_iso`, oldest
+        first. Read-only."""
+        return list(self._conn.execute(
+            "SELECT * FROM pending_reviews WHERE account=? AND status != 'pending'"
+            " AND resolved_ts IS NOT NULL AND resolved_ts >= ? ORDER BY resolved_ts, id",
+            (self._account, since_iso)))
+
+    def revisions_since(self, strategy_id: str, since_iso: str) -> list[sqlite3.Row]:
+        """Every strategy revision of `strategy_id` in this account queued or
+        resolved at or after `since_iso`, any status, oldest first. Read-only."""
+        return list(self._conn.execute(
+            "SELECT * FROM pending_reviews WHERE account=? AND kind='strategy_revision'"
+            " AND strategy_id=? AND (ts >= ? OR resolved_ts >= ?) ORDER BY id",
+            (self._account, strategy_id, since_iso, since_iso)))
+
+    def revisions_for_ticker_since(self, ticker: str, since_iso: str) -> list[sqlite3.Row]:
+        """Every strategy revision in this account for `ticker` (whatever
+        strategy it belongs to) queued or resolved at or after `since_iso`,
+        oldest first. Read-only (V2 track D: veto memory by ticker)."""
+        return list(self._conn.execute(
+            "SELECT * FROM pending_reviews WHERE account=? AND kind='strategy_revision'"
+            " AND UPPER(ticker)=UPPER(?) AND (ts >= ? OR resolved_ts >= ?) ORDER BY id",
+            (self._account, ticker, since_iso, since_iso)))
 
     def list(self, status: str | None = "pending") -> list[sqlite3.Row]:
         if status is None:
@@ -553,7 +766,27 @@ class ReviewQueue:
         # order and routed through the executor.
         row = self.get(review_id)
         if row["kind"] == "strategy_revision":
+            # REVISION_LIFECYCLE: `expires_ts` is only ever set with that flag
+            # on. Past it, the proposal has lapsed even if the nightly sweep
+            # has not run yet: expire it now instead of applying it.
+            expires = row["expires_ts"] if "expires_ts" in row.keys() else None
+            if expires and row["status"] == "pending":
+                try:
+                    lapsed = datetime.fromisoformat(str(expires)) <= datetime.now(UTC)
+                except ValueError:
+                    lapsed = False
+                if lapsed:
+                    self._conn.execute(
+                        "UPDATE pending_reviews SET status='expired', resolved_ts=?,"
+                        " resolution_note='expired unanswered', approval_token_hash=NULL,"
+                        " token_expires_ts=NULL WHERE id=? AND account=? AND status='pending'",
+                        (datetime.now(UTC).isoformat(), review_id, self._account))
+                    self._conn.commit()
+                    raise ReviewError(
+                        f"review {review_id} expired unanswered and can no longer be approved")
             return self._approve_revision(review_id)
+        if row["kind"] in ("order", "option_order"):
+            self._check_same_broker(row)
         if row["kind"] == "order":
             # TDSC red-team F2: `by_agent` is the review agent approving its
             # own order (auto regime, auto+soft rule). Such an order must stay

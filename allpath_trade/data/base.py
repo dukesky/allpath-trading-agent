@@ -28,6 +28,11 @@ class Bar(BaseModel):
 
 
 class DataSource(ABC):
+    # Whether `get_bars` closes are adjusted for dividends (and splits), so a
+    # percent change from them is a total return. None: not known. Read only
+    # by the dashboard's index comparison (web/api/benchmarks.py) to say so.
+    closes_include_dividends: bool | None = None
+
     @abstractmethod
     def get_quote(self, ticker: str) -> Quote: ...
 
