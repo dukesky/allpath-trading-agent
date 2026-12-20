@@ -1,11 +1,22 @@
-{% extends "base.html" %}
+{% extends "base_v2.html" %}
 {% block title %}Action needed · AllPath Trade{% endblock %}
+{% block head %}<script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
+{# V2 frame only. The cards themselves (_review_card*.html) -- their
+   content, wording, order and buttons -- are unchanged. #}
 {% block content %}
-<h1>Action needed {% include "_account_chip.html" %}</h1>
+<main class="page cl reviews-page">
+<div class="page-head">
+  <h1>Action needed</h1>{% include "_account_chip.html" %}
+  {% if items %}<span class="v-chip you">{{ items | length }} waiting</span>{% endif %}
+  <span class="grow"></span>
+  <a class="v-btn small ghost" href="/">Back to the Desk</a>
+</div>
 {% include "_regime_banner.html" %}
 <p class="hint" style="margin-top:-6px"><a class="words-link" href="/help/words">What do these words mean?</a></p>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if notice %}<p class="flash-ok">{{ notice }}{% if next_href %} <a href="{{ next_href }}">Open its strategy page</a>{% endif %}</p>{% endif %}
+<div class="page-grid">
+<div class="review-col">
 {% for item in items %}{% include ("_review_card_compact.html" if item.get('compact') else "_review_card.html") %}{% else %}
 <div class="card empty-state">
   <p><strong>Nothing is waiting for you.</strong></p>
@@ -18,4 +29,18 @@
 <h2>Resolved</h2>
 {% for item in recent %}{% include ("_review_card_compact.html" if item.get('compact') else "_review_card.html") %}{% endfor %}
 {% endif %}
+</div>
+<aside class="side stack">
+  <div class="v-panel" data-side="holdings">
+    <div class="v-h"><h2>Holdings</h2><span class="aside" data-side-count></span><span class="grow"></span><a class="aside" href="/dashboard">Portfolio</a></div>
+    <ul class="side-list" data-side-list><li class="v-empty">Loading…</li></ul>
+  </div>
+  <div class="v-panel" style="padding:12px 14px;font-size:13px">
+    <p style="margin:0 0 8px">Not sure about one of these? Ask the agent why it proposed it, or for a smaller size, before you decide.</p>
+    <a class="v-btn small" href="/chat">Ask the agent</a>
+    <a class="v-btn small ghost" href="/#tab=chat">On the Desk</a>
+  </div>
+</aside>
+</div>
+</main>
 {% endblock %}
