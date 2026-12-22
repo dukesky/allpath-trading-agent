@@ -782,7 +782,7 @@ def test_demo_seed_briefs_are_grounded_in_the_demo_analysis(tmp_path):
     conn = connect(tmp_path / "demo.db")
     seed_demo(conn, tmp_path / "strategies", tmp_path / "memory")
     rows = conn.execute("SELECT * FROM pending_reviews ORDER BY id").fetchall()
-    assert [r["kind"] for r in rows] == ["order", "strategy_revision"]
+    assert [r["kind"] for r in rows] == ["strategy_revision", "order"]
     for row in rows:
         brief = card_brief.load(row["decision_brief"])
         assert brief is not None

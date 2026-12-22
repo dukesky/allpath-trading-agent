@@ -48,7 +48,7 @@ def test_portfolio_numbers_add_up(demo_client):
     nvda = next(x for x in pos if x["ticker"] == "NVDA")
     assert nvda["weight_pct"] == pytest.approx(nvda["market_value"] / p["equity"] * 100)
     assert nvda["strategy"]["id"] == "nvda-ai-infra"
-    assert nvda["day_change_pct"] > 0
+    assert nvda["day_change_pct"] == pytest.approx((212.40 - 217.90) / 217.90 * 100)
 
 
 def test_strategy_detail_carries_rules_levels_fires_versions(demo_client):
