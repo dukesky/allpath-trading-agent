@@ -10,11 +10,11 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from allpath_trade import i18n, market_hours
 from allpath_trade.broker.unconfigured import UnconfiguredBroker
+from allpath_trade.config import account_flag
 from allpath_trade.execution import refresh_pending_fills
 from allpath_trade.notify import events
 from allpath_trade.sentinel import SentinelReport
 from allpath_trade.store.accounts import DEFAULT_ACCOUNT
-from allpath_trade.config import account_flag
 from allpath_trade.store.app_state import (
     SENTINEL_HEARTBEAT_KEY,
     SENTINEL_LAST_OK_KEY,

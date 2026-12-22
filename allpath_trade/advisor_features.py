@@ -15,13 +15,13 @@ import os
 # (Settings field, label, one plain line). The order is the Settings order.
 FEATURES: tuple[tuple[str, str, str], ...] = (
     ("plan_profile", "Your plan",
-     "Keep a written plan (horizon, limits, the loss you can stand) and check every proposal "
-     "against it."),
+     ("Keep a written plan (horizon, limits, the loss you can stand) and check every proposal "
+     "against it.")),
     ("impulse_guard", "Second look",
      "Pause a trade you ask for in chat when it goes against your plan, until you confirm it."),
     ("desk_context", "Share the open stock",
-     "When you message the advisor from the Desk, tell it which stock and strategy you have "
-     "open."),
+     ("When you message the advisor from the Desk, tell it which stock and strategy you have "
+     "open.")),
     ("lessons", "Lessons",
      "Keep the lessons you accept and remind the advisor of them."),
     ("weekly_review", "Weekly review",
@@ -31,17 +31,17 @@ FEATURES: tuple[tuple[str, str, str], ...] = (
     ("catch_up", "Catch-up",
      "After a few days away, start with what happened while you were gone."),
     ("decision_cards", "Decision cards",
-     "Proposals show the thesis, the position before and after, and what happens if you do "
-     "nothing."),
+     ("Proposals show the thesis, the position before and after, and what happens if you do "
+     "nothing.")),
     ("compact_cards", "Short cards",
-     "Proposals lead with the trade and the advisor's view in a few lines. Decision cards "
-     "need this."),
+     ("Proposals lead with the trade and the advisor's view in a few lines. Decision cards "
+     "need this.")),
     ("reflection_decision_history", "Remember my answers",
-     "The nightly review remembers what you rejected and does not ask again without new "
-     "facts."),
+     ("The nightly review remembers what you rejected and does not ask again without new "
+     "facts.")),
     ("revision_lifecycle", "Tidy proposals",
-     "A newer proposal for a strategy replaces the older one, and unanswered ones expire "
-     "after a few days."),
+     ("A newer proposal for a strategy replaces the older one, and unanswered ones expire "
+     "after a few days.")),
     ("reject_reasons", "Reject reasons",
      "When you reject something you can say why in one tap, so the advisor learns from it."),
 )

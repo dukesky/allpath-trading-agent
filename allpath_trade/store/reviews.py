@@ -222,7 +222,7 @@ class ReviewQueue:
         spend the one-time link or strip the buttons."""
         if row["kind"] not in ("order", "option_order"):
             return None
-        queued = row["queued_broker"] if "queued_broker" in row.keys() else None
+        queued = row["queued_broker"] if "queued_broker" in row.keys() else None  # noqa: SIM118
         if not queued:
             return None
         now = self._broker_kind()
@@ -769,7 +769,7 @@ class ReviewQueue:
             # REVISION_LIFECYCLE: `expires_ts` is only ever set with that flag
             # on. Past it, the proposal has lapsed even if the nightly sweep
             # has not run yet: expire it now instead of applying it.
-            expires = row["expires_ts"] if "expires_ts" in row.keys() else None
+            expires = row["expires_ts"] if "expires_ts" in row.keys() else None  # noqa: SIM118
             if expires and row["status"] == "pending":
                 try:
                     lapsed = datetime.fromisoformat(str(expires)) <= datetime.now(UTC)

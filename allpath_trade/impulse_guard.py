@@ -280,10 +280,10 @@ def find_conflicts(*, queue: Any, strategies: Any, broker: Any, data: Any, ticke
         if plan_check.enabled(queue):
             from allpath_trade.plan_profile import PlanStore
 
-            plan = PlanStore(queue._conn, queue._account).get()  # noqa: SLF001
+            plan = PlanStore(queue._conn, queue._account).get()
             check = plan_check.check_order(
-                plan, broker=broker, data=data, conn=queue._conn,  # noqa: SLF001
-                account=queue._account, ticker=ticker, side=side, qty=qty,  # noqa: SLF001
+                plan, broker=broker, data=data, conn=queue._conn,
+                account=queue._account, ticker=ticker, side=side, qty=qty,
                 notional=notional, waiting=plan_check.waiting_buys(queue, data=data))
     except Exception:  # noqa: BLE001 — the guard never invents a conflict
         check = None
@@ -356,8 +356,8 @@ def rejected_recently(queue: Any, ticker: str, now: Any = None) -> list[str]:
             continue
         note = str(row["resolution_note"] or "").strip().replace('"', "'")
         said = f' (your note: "{note[:160]}")' if note else ""
-        return [f"You rejected a buy of {ticker.upper()} (order card {row['id']}) in the last "
-                f"{REJECTED_DAYS} days{said}."]
+        return [(f"You rejected a buy of {ticker.upper()} (order card {row['id']}) in the last "
+                f"{REJECTED_DAYS} days{said}.")]
     return []
 
 
@@ -537,7 +537,7 @@ def stamp(cooloff: dict, *, via: str) -> dict:
             "via": via}
 
 
-from allpath_trade import i18n as _i18n  # noqa: E402
+from allpath_trade import i18n as _i18n
 
 _i18n.register({
     "Paused order {id}, not queued: {what}. Why it paused:":

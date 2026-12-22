@@ -386,7 +386,7 @@ def install_is_empty(conn, settings=None) -> bool:
     as not empty."""
     try:
         for table in _USE_TABLES:
-            if conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None:  # noqa: S608
+            if conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None:
                 return False
     except Exception:  # noqa: BLE001
         return False
@@ -536,8 +536,8 @@ PLAN_DRAFT_TOOL_NOTE = (
 def plan_draft_notice(edit: dict) -> str:
     """What code shows the owner under the closing reply: the draft's own
     summary lines and where to confirm it."""
-    lines = [f"Your answers, written up as a draft plan (plan edit {edit['id']}). Nothing is saved "
-             "until you confirm it:"]
+    lines = [(f"Your answers, written up as a draft plan (plan edit {edit['id']}). Nothing is saved "
+             "until you confirm it:")]
     lines += [f"• {line}" for line in edit["summary"]]
     lines.append(f"Open \"Plan\" at the top of the page to check it and press Accept, or "
                  f"reply \"confirm {edit['id']}\" here.")

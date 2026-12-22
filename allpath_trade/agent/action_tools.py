@@ -282,7 +282,7 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
             from allpath_trade import impulse_guard, owner_confirm
 
             cooloffs = impulse_guard.CooloffStore(
-                guard_q._conn, guard_q._account)  # noqa: SLF001
+                guard_q._conn, guard_q._account)
             waiting = cooloffs.open_for(intent.ticker, intent.side.value, intent.qty,
                                         intent.notional)
             if waiting is not None:
@@ -290,9 +290,9 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                     conversations, conversation_id, waiting["after_turn_id"],
                     proposed_in=waiting["conversation_id"], ref=str(waiting["id"]),
                     kind="order",
-                clash=owner_confirm.id_clash(guard_q._conn, guard_q._account, "order", waiting["id"]),  # noqa: SLF001
+                clash=owner_confirm.id_clash(guard_q._conn, guard_q._account, "order", waiting["id"]),
                 need_ref=owner_confirm.needs_number(
-                        guard_q._conn, guard_q._account,  # noqa: SLF001
+                        guard_q._conn, guard_q._account,
                         waiting["after_turn_id"]))
                 if notify_owner is None:
                     ok, said = False, "the owner confirms this on the Plan page"
@@ -368,7 +368,7 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                 return order_sink.propose(intent, checked.brief, checked.drop)
             return order_sink.propose(intent)
         size = f"qty {intent.qty}" if intent.qty else f"${intent.notional}"
-        if confirmed_cooloff is not None:
+        if confirmed_cooloff is not None:  # noqa: SIM102
             # Terminal chat with IMPULSE_GUARD: the owner confirmed the pause
             # in a later message; claim it, then still ask before placing.
             if not cooloffs.confirm(confirmed_cooloff["id"], via="chat", text=confirm_text):

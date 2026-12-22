@@ -139,7 +139,7 @@ def _intent_words(row) -> str:
     """'Buy $40,000 NVDA' from an order row's stored intent ('' when it
     cannot be read). A chat order's `action` is its whole reason, too long
     for a title; the reason goes in the detail instead."""
-    intent = _loads(row["intent"]) if "intent" in row.keys() else None
+    intent = _loads(row["intent"]) if "intent" in row.keys() else None  # noqa: SIM118
     if not isinstance(intent, dict):
         return ""
     side = str(intent.get("side") or "").lower()
@@ -160,7 +160,7 @@ def _intent_words(row) -> str:
 
 
 def _intent_reason(row) -> str:
-    intent = _loads(row["intent"]) if "intent" in row.keys() else None
+    intent = _loads(row["intent"]) if "intent" in row.keys() else None  # noqa: SIM118
     return str(intent.get("reason") or "").strip() if isinstance(intent, dict) else ""
 
 
@@ -272,13 +272,13 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                     + sql_r + " ORDER BY id DESC LIMIT ?", [account, *params_r, limit * 2]):
                 word = _RESOLVED_WORD.get(r["status"], r["status"].replace("_", " ").title())
                 # Track B records who resolved it; say so when it was not the owner.
-                if "resolved_by" in r.keys() and r["resolved_by"] == "agent":
+                if "resolved_by" in r.keys() and r["resolved_by"] == "agent":  # noqa: SIM118
                     word += " by the agent"
                 note = (r["resolution_note"] or "").strip()
                 if note and r["status"] == "rejected":
                     # The note is the owner's own (or the agent's): label it,
                     # so it does not run on after the order's reason.
-                    by_agent = "resolved_by" in r.keys() and r["resolved_by"] == "agent"
+                    by_agent = "resolved_by" in r.keys() and r["resolved_by"] == "agent"  # noqa: SIM118
                     note = f"{'Note' if by_agent else 'Your note'}: {note}"
                 result = _loads(r["execution_result"])
                 tone = _resolved_tone(r["status"])

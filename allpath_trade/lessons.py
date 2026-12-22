@@ -113,7 +113,7 @@ class LessonStore:
                  "weekly": "weekly_reviews"}[kind]
         column = "week_end" if kind == "weekly" else "id"
         row = self._conn.execute(
-            f"SELECT 1 FROM {table} WHERE {column}=? AND account=?",  # noqa: S608 — fixed names
+            f"SELECT 1 FROM {table} WHERE {column}=? AND account=?",
             (key, self.account)).fetchone()
         if row is None:
             raise LessonError(f"no {kind} {key} in this account; tie the lesson to a real "

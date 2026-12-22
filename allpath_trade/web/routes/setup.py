@@ -645,12 +645,12 @@ def explain_broker_failure(exc: BaseException, key: str, secret: str) -> tuple[s
     detail = _sanitize_error(exc, key, secret)
     lowered = detail.lower()
     if any(word in lowered for word in ("unauthorized", "forbidden", "401", "403")):
-        return ("rejected", "Alpaca rejected these keys. Check that both come from the "
-                "Paper Trading side of your Alpaca dashboard and were copied in full.", detail)
+        return ("rejected", ("Alpaca rejected these keys. Check that both come from the "
+                "Paper Trading side of your Alpaca dashboard and were copied in full."), detail)
     if isinstance(exc, (ConnectionError, TimeoutError)) or any(
             word in lowered for word in _NETWORK_WORDS):
-        return ("network", "Could not reach Alpaca. Check your internet connection and "
-                "try again.", detail)
+        return ("network", ("Could not reach Alpaca. Check your internet connection and "
+                "try again."), detail)
     return "other", "Alpaca did not accept the connection.", detail
 
 

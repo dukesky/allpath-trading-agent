@@ -51,7 +51,7 @@ def register_plan_tools(registry: ToolRegistry, *, plans: PlanStore, conversatio
         if on_edits_changed is not None:
             try:
                 on_edits_changed()
-            except Exception:  # noqa: BLE001 — the edit is recorded either way
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def _current() -> str:
@@ -121,9 +121,9 @@ def register_plan_tools(registry: ToolRegistry, *, plans: PlanStore, conversatio
             conversations, conversation_id, edit["after_turn_id"],
             proposed_in=edit["conversation_id"], ref=str(edit["id"]),
             kind="plan",
-                clash=owner_confirm.id_clash(plans._conn, plans.account, "plan", edit["id"]),  # noqa: SLF001
+                clash=owner_confirm.id_clash(plans._conn, plans.account, "plan", edit["id"]),
                 need_ref=owner_confirm.needs_number(
-                plans._conn, plans.account, edit["after_turn_id"]))  # noqa: SLF001
+                plans._conn, plans.account, edit["after_turn_id"]))
         if not ok:
             return f"not saved: {why}."
         try:
@@ -133,7 +133,7 @@ def register_plan_tools(registry: ToolRegistry, *, plans: PlanStore, conversatio
         if on_changed is not None:
             try:
                 on_changed()
-            except Exception:  # noqa: BLE001 — the plan is saved either way
+            except Exception:  # noqa: BLE001, S110
                 pass
         return (f"Saved: plan edit #{edit['id']} is now part of the owner's plan ("
                 + "; ".join(lines) + f").\n{_current()}\nThis is newer than the plan in your "
@@ -218,7 +218,7 @@ def register_plan_tools(registry: ToolRegistry, *, plans: PlanStore, conversatio
         decline_plan_edit)
 
 
-from allpath_trade import i18n as _i18n  # noqa: E402
+from allpath_trade import i18n as _i18n
 
 _i18n.register({
     "Proposed change to your plan (plan edit {id}) — not saved yet:":

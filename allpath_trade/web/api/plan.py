@@ -43,7 +43,7 @@ def plan_changed(request: Request, account: str) -> None:
         return
     try:
         bus.publish({"type": "plan", "account": account})
-    except Exception:  # noqa: BLE001 -- a stale fragment must never fail the action
+    except Exception:  # noqa: BLE001, S110
         pass
 
 

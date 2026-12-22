@@ -680,8 +680,8 @@ def _safety_lines(size: dict | None, safety: list[dict]) -> tuple[list[str], dic
     plan_room = size.get("room") if size else None
     if plan_room is None or tightest["room"] < plan_room:
         return [], tightest
-    return [f"Also, the safety limits (Settings): {tightest['what']}; that does not bind "
-            "here."], None
+    return [(f"Also, the safety limits (Settings): {tightest['what']}; that does not bind "
+            "here.")], None
 
 
 def size_text(size: dict | None, plan: PlanProfile | None, *, conn: Any = None,
@@ -706,13 +706,13 @@ def size_text(size: dict | None, plan: PlanProfile | None, *, conn: Any = None,
     head = [f"Largest buy of {size['ticker']} that would go through now: up to {money(room)}"
             + (f" (about {int(shares)} sh at ${price:,.2f})" if shares is not None else "")
             + ".",
-            f"Why: {binding['what']}. This is a safety limit (shown in Settings, not part of their "
+            (f"Why: {binding['what']}. This is a safety limit (shown in Settings, not part of their "
             "plan). The app checks it again when they approve; an order above it is not "
             "placed even if they approve it. Tell them this in one plain sentence along "
-            "with the size.",
+            "with the size."),
             "Their plan alone would allow more:"]
-    return "\n".join(head + [text, f"The size to give them is the smaller one, "
-                                    f"{money(room)}, and say the safety limit decides it."]) \
+    return "\n".join(head + [text, (f"The size to give them is the smaller one, "
+                                    f"{money(room)}, and say the safety limit decides it.")]) \
         + (CEILING_NOTE if room > 0 else "")
 
 
@@ -753,7 +753,7 @@ def strategy_buys(ticker: str, *, strategies: Any = None, queue: Any = None) -> 
         for doc in (strategies.load_all() if strategies is not None else []):
             if str(doc.position.ticker).upper() == symbol and buys(doc.rules):
                 found.append(f"the active strategy {doc.id}")
-    except Exception:  # noqa: BLE001 -- unreadable strategies say nothing
+    except Exception:  # noqa: BLE001, S110
         pass
     try:
         import yaml
@@ -766,7 +766,7 @@ def strategy_buys(ticker: str, *, strategies: Any = None, queue: Any = None) -> 
             if isinstance(doc, dict) and buys(doc.get("rules")):
                 found.append(f"strategy draft {row['id']} ({doc.get('id', row['strategy_id'])}, "
                              "waiting for the owner's approval)")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     if not found:
         return ""
@@ -791,10 +791,10 @@ def _size_text(size: dict, plan: PlanProfile | None, *, conn: Any = None,
                 rule_lines.append(f"Their own rule, in words (weigh it yourself): {rule.text}")
     if size["room"] is None:
         return "\n".join([
-            f"The owner's plan sets no limit that applies to {ticker} (no per-name limit, "
+            (f"The owner's plan sets no limit that applies to {ticker} (no per-name limit, "
             "theme limit or cash floor). Say the plan is silent on size here and ask what "
             "limit they want before proposing; do not treat silence as permission for "
-            "any size.", *rule_lines])
+            "any size."), *rule_lines])
     unvalued = int(size.get("unvalued") or 0)
     if unvalued:
         # A partial total is not the room: say plainly that it is an upper bound.
@@ -841,7 +841,7 @@ def account_findings(plan: PlanProfile | None, *, broker: Any, conn: Any = None,
         return "over" if now > limit else "near" if now >= limit * NEAR else "ok"
 
     for ticker, pos in sorted(state["held"].items()):
-        limit, _source_ = _source(plan, ticker)
+        limit, _ = _source(plan, ticker)
         share = pos["value"] / equity
         if limit is not None:
             out.append({"kind": "name", "label": ticker, "now": _f(share), "limit": _f(limit),
@@ -911,7 +911,7 @@ def standing_lines(findings: list[dict]) -> list[str]:
 def _plan_for(queue: Any) -> PlanProfile | None:
     from allpath_trade.plan_profile import PlanStore
 
-    return PlanStore(queue._conn, queue._account).get()  # noqa: SLF001 — same package
+    return PlanStore(queue._conn, queue._account).get()
 
 
 UNVALUED = "?"
@@ -982,8 +982,8 @@ def record_order(queue: Any, review_id: int, *, broker: Any, data: Any = None,
     if not enabled(queue):
         return None
     try:
-        check = check_order(_plan_for(queue), broker=broker, data=data, conn=queue._conn,  # noqa: SLF001
-                            account=queue._account, ticker=ticker, side=side, qty=qty,  # noqa: SLF001
+        check = check_order(_plan_for(queue), broker=broker, data=data, conn=queue._conn,
+                            account=queue._account, ticker=ticker, side=side, qty=qty,
                             notional=notional, price=price,
                             waiting=waiting_buys(queue, data=data,
                                                  exclude_id=int(review_id)))

@@ -121,7 +121,7 @@ def needs_number(conn: Any, account: str, after_turn_id: int | None) -> bool:
     waiting = same = 0
     for table, status in _OPEN.values():
         waiting += int(conn.execute(
-            f"SELECT COUNT(*) AS n FROM {table} WHERE account=? AND status=?",  # noqa: S608
+            f"SELECT COUNT(*) AS n FROM {table} WHERE account=? AND status=?",
             (account, status)).fetchone()["n"])
         same += same_turn(conn, table, account, after_turn_id)
     return waiting > 1 or same > 1
@@ -135,7 +135,7 @@ def id_clash(conn: Any, account: str, kind: str, item_id: int) -> bool:
         if other == kind:
             continue
         row = conn.execute(
-            f"SELECT 1 FROM {table} WHERE account=? AND status=? AND id=?",  # noqa: S608
+            f"SELECT 1 FROM {table} WHERE account=? AND status=? AND id=?",
             (account, status, int(item_id))).fetchone()
         if row is not None:
             return True
@@ -201,7 +201,7 @@ def same_turn(conn: Any, table: str, account: str, after_turn_id: int | None) ->
     if after_turn_id is None:
         return 0
     row = conn.execute(
-        f"SELECT COUNT(*) AS n FROM {table} WHERE account=? AND after_turn_id=?",  # noqa: S608
+        f"SELECT COUNT(*) AS n FROM {table} WHERE account=? AND after_turn_id=?",
         (account, int(after_turn_id))).fetchone()
     return int(row["n"])
 
@@ -242,5 +242,5 @@ class Notices:
             if on_lost is not None:
                 try:
                     on_lost()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110
                     pass

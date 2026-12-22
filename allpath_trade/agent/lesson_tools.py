@@ -65,7 +65,7 @@ def register_lesson_tools(registry: ToolRegistry, *, lessons: LessonStore, conve
         if on_changed is not None:
             try:
                 on_changed()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def propose_lesson(text: str = "", source_ref: str = "", source_note: str = "") -> str:
@@ -108,9 +108,9 @@ def register_lesson_tools(registry: ToolRegistry, *, lessons: LessonStore, conve
             conversations, conversation_id, item["after_turn_id"],
             proposed_in=item["conversation_id"], ref=str(item["id"]),
             kind="lesson",
-                clash=owner_confirm.id_clash(lessons._conn, lessons.account, "lesson", item["id"]),  # noqa: SLF001
+                clash=owner_confirm.id_clash(lessons._conn, lessons.account, "lesson", item["id"]),
                 need_ref=owner_confirm.needs_number(
-                lessons._conn, lessons.account, item["after_turn_id"]))  # noqa: SLF001
+                lessons._conn, lessons.account, item["after_turn_id"]))
         if not ok:
             return f"not saved: {why}."
         try:

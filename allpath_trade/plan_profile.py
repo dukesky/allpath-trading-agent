@@ -898,33 +898,33 @@ def _floats(value: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 _LABELS = (
-    ("horizon", re.compile(r"^(?:investment\s+)?horizon\s*[:：]\s*(.+)$", re.I)),
-    ("goal", re.compile(r"^(?:long[- ]term\s+)?goal\s*[:：]\s*(.+)$", re.I)),
+    ("horizon", re.compile(r"^(?:investment\s+)?horizon\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("goal", re.compile(r"^(?:long[- ]term\s+)?goal\s*[:：]\s*(.+)$", re.IGNORECASE)),
     ("position_limit", re.compile(
-        r"^position\s+limit\s+([A-Za-z][A-Za-z0-9.\-]{0,9})\s*[:：]\s*(.+)$", re.I)),
-    ("max_position", re.compile(r"^max(?:imum)?\s+position(?:\s+size)?\s*[:：]\s*(.+)$", re.I)),
-    ("theme", re.compile(r"^theme\s+([A-Za-z0-9 _\-]{1,30}?)\s*[:：]\s*(.+)$", re.I)),
-    ("cash_floor", re.compile(r"^cash\s+(?:floor|reserve)\s*[:：]\s*(.+)$", re.I)),
-    ("max_loss", re.compile(r"^max(?:imum)?\s+(?:loss|drawdown)\s*[:：]\s*(.+)$", re.I)),
-    ("involvement", re.compile(r"^(?:involvement|hands[- ]on)\s*[:：]\s*(.+)$", re.I)),
-    ("rule", re.compile(r"^(?:my\s+)?rule\s*[:：]\s*(.+)$", re.I)),
+        r"^position\s+limit\s+([A-Za-z][A-Za-z0-9.\-]{0,9})\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("max_position", re.compile(r"^max(?:imum)?\s+position(?:\s+size)?\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("theme", re.compile(r"^theme\s+([A-Za-z0-9 _\-]{1,30}?)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("cash_floor", re.compile(r"^cash\s+(?:floor|reserve)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("max_loss", re.compile(r"^max(?:imum)?\s+(?:loss|drawdown)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("involvement", re.compile(r"^(?:involvement|hands[- ]on)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("rule", re.compile(r"^(?:my\s+)?rule\s*[:：]\s*(.+)$", re.IGNORECASE)),
     # The first-run interview's shape (onboarding.PLAN_TOPICS / _PLAN_ENTRY,
     # spelled out here so this module does not import onboarding):
     # `Plan (<topic>): <answer>`. "holdings and interests" has no place in
     # the plan and is matched only to be skipped ("plan_skip").
-    ("plan_horizon", re.compile(r"^plan\s*\(\s*horizon\s*\)\s*[:：]\s*(.+)$", re.I)),
-    ("plan_goal", re.compile(r"^plan\s*\(\s*goals?\s*\)\s*[:：]\s*(.+)$", re.I)),
-    ("plan_max_loss", re.compile(r"^plan\s*\(\s*max(?:imum)?\s+loss\s*\)\s*[:：]\s*(.+)$", re.I)),
+    ("plan_horizon", re.compile(r"^plan\s*\(\s*horizon\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("plan_goal", re.compile(r"^plan\s*\(\s*goals?\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("plan_max_loss", re.compile(r"^plan\s*\(\s*max(?:imum)?\s+loss\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
     ("plan_max_position",
-     re.compile(r"^plan\s*\(\s*one\s+stock\s+limit\s*\)\s*[:：]\s*(.+)$", re.I)),
+     re.compile(r"^plan\s*\(\s*one\s+stock\s+limit\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
     ("plan_cash_floor",
-     re.compile(r"^plan\s*\(\s*cash\s+to\s+keep\s*\)\s*[:：]\s*(.+)$", re.I)),
+     re.compile(r"^plan\s*\(\s*cash\s+to\s+keep\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
     ("plan_involvement",
-     re.compile(r"^plan\s*\(\s*involvement\s*\)\s*[:：]\s*(.+)$", re.I)),
-    ("plan_skip", re.compile(r"^plan\s*\(\s*holdings\s+and\s+interests\s*\)\s*[:：]\s*(.+)$", re.I)),
+     re.compile(r"^plan\s*\(\s*involvement\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
+    ("plan_skip", re.compile(r"^plan\s*\(\s*holdings\s+and\s+interests\s*\)\s*[:：]\s*(.+)$", re.IGNORECASE)),
 )
 # An interview answer the user did not know is saved as "not sure yet".
-_UNANSWERED = re.compile(r"^\W*(?:not\s+sure(?:\s+yet)?|don'?t\s+know|unsure|n/?a)\W*$", re.I)
+_UNANSWERED = re.compile(r"^\W*(?:not\s+sure(?:\s+yet)?|don'?t\s+know|unsure|n/?a)\W*$", re.IGNORECASE)
 _PCT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 _USD = re.compile(r"\$\s*([\d,]+(?:\.\d+)?)")
 _YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|年)")
@@ -932,7 +932,7 @@ _YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|年)")
 # ONE clear number: any other number in the answer, or a hedge, imports
 # nothing and the owner's plan stays without that limit.
 _ANY_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-_HEDGE = re.compile(r"not\s+sure|unsure|don'?t\s+know|no\s+idea|不确定|不知道", re.I)
+_HEDGE = re.compile(r"not\s+sure|unsure|don'?t\s+know|no\s+idea|不确定|不知道", re.IGNORECASE)
 
 
 def horizon_years_from(text: str) -> int | None:
@@ -1127,7 +1127,7 @@ def _import_one(kind: str, m: re.Match, changes: dict) -> bool:
     if kind == "theme":
         theme = _theme(m.group(1))
         head = _PCT.split(value)[0]
-        head = re.split(r"\bmax\b|\blimit\b", head, flags=re.I)[0]
+        head = re.split(r"\bmax\b|\blimit\b", head, flags=re.IGNORECASE)[0]
         tickers = [t for t in re.findall(r"\b[A-Z][A-Z0-9.\-]{0,9}\b", head)
                    if t not in ("I", "A")]
         if not tickers or len(_PCT.findall(value)) > 1:

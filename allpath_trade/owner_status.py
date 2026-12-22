@@ -65,7 +65,7 @@ def _size(qty: Any, notional: Any) -> str:
 
 def _order_words(row: Any) -> str:
     """'buy $40,000 NVDA' from a queue row ('' when it cannot be read)."""
-    intent = _loads(row["intent"]) if "intent" in row.keys() else None
+    intent = _loads(row["intent"]) if "intent" in row.keys() else None  # noqa: SIM118
     if not isinstance(intent, dict):
         return ""
     side = str(intent.get("side") or "").lower()
@@ -89,7 +89,7 @@ def _review_outcome(row: Any) -> str:
     from allpath_trade import safety_words
 
     status = row["status"]
-    by_agent = "resolved_by" in row.keys() and row["resolved_by"] == "agent"
+    by_agent = "resolved_by" in row.keys() and row["resolved_by"] == "agent"  # noqa: SIM118
     who = "the agent" if by_agent else "the owner"
     result = _loads(row["execution_result"])
     if status == "rejected":
@@ -225,12 +225,12 @@ def advisor_words(queue: object) -> bool:
 
 
 def _is_new_strategy(row: Any) -> bool:
-    snap = _loads(row["snapshot"]) if "snapshot" in row.keys() else None
+    snap = _loads(row["snapshot"]) if "snapshot" in row.keys() else None  # noqa: SIM118
     return isinstance(snap, dict) and not (snap.get("old_yaml") or "").strip()
 
 
 def _source(row: Any) -> str:
-    return (row["source"] if "source" in row.keys() else "") or ""
+    return (row["source"] if "source" in row.keys() else "") or ""  # noqa: SIM118
 
 
 def pending_entry(row: Any) -> str:
@@ -270,8 +270,8 @@ def pending_list(rows: list[Any]) -> str:
     draft's or other non-order row's own text is fenced, as before."""
     if not rows:
         return "Nothing is waiting under Action needed."
-    lines = ["Waiting for the owner under Action needed (call each one by its kind word "
-             "and number, as written here):"]
+    lines = [("Waiting for the owner under Action needed (call each one by its kind word "
+             "and number, as written here):")]
     for r in rows:
         lines.append(f"- {pending_entry(r)}")
         if r["kind"] != "order":

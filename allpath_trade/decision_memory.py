@@ -636,7 +636,7 @@ def veto_check(queue: Any, *, strategy_id: str, old_yaml: str, new_yaml: str,
             history.append((row, snap, _signature(
                 row["strategy_id"], str(snap.get("old_yaml", "")),
                 str(snap.get("new_yaml", "")))))
-        except Exception:  # noqa: BLE001 — a row that cannot be read blocks nothing
+        except Exception:  # noqa: BLE001, S112
             continue
     blockers: list[str] = []
     rejected: list[tuple] = []
@@ -648,7 +648,7 @@ def veto_check(queue: Any, *, strategy_id: str, old_yaml: str, new_yaml: str,
         status = row["status"]
         if not relation:
             continue
-        agent = "resolved_by" in row.keys() and row["resolved_by"] == "agent"
+        agent = "resolved_by" in row.keys() and row["resolved_by"] == "agent"  # noqa: SIM118
         where = ("" if row["strategy_id"] == strategy_id
                  else f" on strategy {row['strategy_id']}")
         if status == "approved":
@@ -713,7 +713,7 @@ def veto_check(queue: Any, *, strategy_id: str, old_yaml: str, new_yaml: str,
         if code == "not_now" and decided and now - decided < timedelta(days=NOT_NOW_DAYS):
             return (head + f"The owner said \"not now\" on {_day(row['resolved_ts'])}; wait "
                     f"at least {NOT_NOW_DAYS} days before raising it again, whatever changed.")
-        if code == "too_big":
+        if code == "too_big":  # noqa: SIM102
             if _not_smaller(mine, theirs):
                 return (head + "The owner said it was too big; this proposal is not smaller "
                         "than the one they turned down. Propose a smaller size or leave it.")
