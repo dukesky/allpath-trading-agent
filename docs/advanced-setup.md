@@ -78,6 +78,31 @@ uv run allpath-trade status    # account, positions, recent journal
 uv run allpath-trade chat      # talk to the agent in a REPL
 ```
 
+## Advisor features
+
+These change how the advisor behaves. A new install set up with
+`allpath-trade start` and the practice account has them all on. An install
+that existed before V2, or one that uses Alpaca keys, has them off until you
+set them to `true` in `.env` and restart. On a practice install you can also
+switch each one in Settings, under "Advisor features".
+
+Put `SHADOW_` in front of a name to set it for the Shadow account only.
+
+| Variable | Name in Settings | What it does |
+|---|---|---|
+| `PLAN_PROFILE` | Your plan | Keep a written plan (horizon, limits, the loss you can stand) and check every proposal against it. |
+| `IMPULSE_GUARD` | Second look | Pause a trade you ask for in chat when it goes against your plan, until you confirm it. |
+| `DESK_CONTEXT` | Share the open stock | When you message the advisor from the Desk, tell it which stock and strategy you have open. |
+| `LESSONS` | Lessons | Keep the lessons you accept and remind the advisor of them. |
+| `WEEKLY_REVIEW` | Weekly review | A short look back at your week, your plan and your decisions, every Friday. |
+| `DAILY_BRIEF` | Daily brief | A two-paragraph summary after each trading day, sent on Telegram once you connect it. |
+| `CATCH_UP` | Catch-up | After a few days away, start with what happened while you were gone. |
+| `DECISION_CARDS` | Decision cards | Proposals show the thesis, the position before and after, and what happens if you do nothing. |
+| `COMPACT_CARDS` | Short cards | Proposals lead with the trade and the advisor's view in a few lines. Decision cards need this. |
+| `REFLECTION_DECISION_HISTORY` | Remember my answers | The nightly review remembers what you rejected and does not ask again without new facts. |
+| `REVISION_LIFECYCLE` | Tidy proposals | A newer proposal for a strategy replaces the older one, and unanswered ones expire after a few days. |
+| `REJECT_REASONS` | Reject reasons | When you reject something you can say why in one tap, so the advisor learns from it. |
+
 ## Key configuration (`.env`)
 
 | Variable | Default | Purpose |
