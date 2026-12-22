@@ -177,7 +177,15 @@ def prepare_demo(workdir: Path, host: str):
     save resolve inside it. Split from `cmd_demo` so tests can build the app
     without running uvicorn."""
     from allpath_trade.app import build_components
-    from allpath_trade.demo import DemoBroker, DemoData, demo_token, scrub_outbound_env, seed_demo
+    from allpath_trade.demo import (
+        DEMO_TOKEN,
+        DemoBroker,
+        DemoData,
+        demo_token,
+        is_loopback,
+        scrub_outbound_env,
+        seed_demo,
+    )
     from allpath_trade.demo_chat import DemoLLM, build_demo_llm, seed_sample_chat
     from allpath_trade.web.app import create_app
 
@@ -206,25 +214,53 @@ def prepare_demo(workdir: Path, host: str):
 
     app = create_app(settings, broker=DemoBroker(), start_scheduler=False,
                      builder=builder, llm_builder=build_demo_llm)
+    # The sign-in page names the demo's well-known token instead of sending a
+    # visitor to an .env file they never made. Never a random (non-loopback) one.
+    app.state.demo_token = token if token == DEMO_TOKEN and is_loopback(host) else None
     return app, token
 
 
-def cmd_demo(workdir: str | None, host: str, port: int | None) -> int:
+def cmd_demo(workdir: str | None, host: str, port: int | None, *,
+             open_browser: bool = True, opener=None, run=None) -> int:
+    """`allpath-trade demo`. On a loopback bind it opens the browser on a
+    one-time link that signs the visitor in, and moves to the next free port
+    when the usual one is taken, the way `start` does. Bound to anything
+    another machine can reach (Docker, --host 0.0.0.0) it only prints the
+    address and the token."""
     import tempfile
+    import threading
+    import webbrowser
 
-    from allpath_trade.demo import DEMO_PORT
+    from allpath_trade.demo import DEMO_PORT, is_loopback
+    from allpath_trade.web.auth import issue_start_ticket
 
-    port = port or DEMO_PORT
+    local = is_loopback(host)
+    wanted = port or DEMO_PORT
+    port = _first_free_port(host, wanted) if local else wanted
     path = (Path(workdir).expanduser().resolve() if workdir
             else Path(tempfile.mkdtemp(prefix="allpath-demo-")))
     app, token = prepare_demo(path, host)
     shown = "localhost" if host in {"127.0.0.1", "localhost"} else host
+    address = f"http://{shown}:{port}"
+    if port != wanted:
+        print(f"[allpath-trade demo] port {wanted} is in use, using {port} instead",
+              flush=True)
     print(f"[allpath-trade demo] sample data in {path}", flush=True)
-    print(f"[allpath-trade demo] open http://{shown}:{port} and sign in with: {token}",
-          flush=True)
+    if local:
+        url = f"{address}/welcome?k={issue_start_ticket(app)}"
+        print(f"[allpath-trade demo] open this link (it signs you in once): {url}",
+              flush=True)
+        print(f"[allpath-trade demo] or open {address} and sign in with: {token}",
+              flush=True)
+        if open_browser:
+            threading.Thread(target=_open_when_ready,
+                             args=(host, port, url, opener or webbrowser.open),
+                             daemon=True, name="open-browser").start()
+    else:
+        print(f"[allpath-trade demo] open {address} and sign in with: {token}", flush=True)
     print("[allpath-trade demo] nothing here reaches a broker; Ctrl-C to stop",
           flush=True)
-    serve_http(app, host=host, port=port, log_level="warning")
+    (run or serve_http)(app, host=host, port=port, log_level="warning")
     return 0
 
 
@@ -1208,6 +1244,8 @@ def main(argv: list[str] | None = None,
     p_demo.add_argument("--host", default="127.0.0.1", help="bind address")
     p_demo.add_argument("--port", type=int, default=None,
                         help="port (default 8790)")
+    p_demo.add_argument("--no-browser", action="store_true",
+                        help="print the link instead of opening a browser")
 
     if argv is not None and len(argv) == 0:
         parser.print_help()
@@ -1217,7 +1255,8 @@ def main(argv: list[str] | None = None,
     # Before any settings load: the demo must never read the .env of the
     # directory it was started from (see allpath_trade/demo.py).
     if args.command == "demo":
-        return cmd_demo(args.dir, args.host, args.port)
+        return cmd_demo(args.dir, args.host, args.port,
+                        open_browser=not args.no_browser)
 
     try:
         settings = SettingsStore().load()

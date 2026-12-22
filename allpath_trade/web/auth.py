@@ -286,7 +286,8 @@ def install_auth(app: FastAPI) -> None:
     def login_form(request: Request) -> Response:
         return templates.TemplateResponse(request, "login.html", {
             "error": None, "next": safe_next(request.query_params.get("next")),
-            "link_used": request.query_params.get("link") == "used"})
+            "link_used": request.query_params.get("link") == "used",
+            "demo_token": getattr(request.app.state, "demo_token", None)})
 
     @app.post("/login")
     def login(request: Request, token: str = Form(""),

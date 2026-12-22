@@ -12,7 +12,7 @@ work="$(mktemp -d)"
 base="http://127.0.0.1:${port}"
 jar="${work}/cookies.txt"
 
-uv run allpath-trade demo --host 127.0.0.1 --port "${port}" --dir "${work}/demo" \
+uv run allpath-trade demo --host 127.0.0.1 --port "${port}" --dir "${work}/demo" --no-browser \
   >"${work}/demo.log" 2>&1 &
 pid=$!
 cleanup() {

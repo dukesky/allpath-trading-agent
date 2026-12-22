@@ -227,13 +227,16 @@ def test_main_dispatches_demo_before_reading_the_local_env(tmp_path, monkeypatch
     (tmp_path / ".env").write_text("SENTINEL_INTERVAL_MINUTES=0\n")
     seen = {}
 
-    def fake(workdir, host, port):
-        seen.update(workdir=workdir, host=host, port=port)
+    def fake(workdir, host, port, *, open_browser):
+        seen.update(workdir=workdir, host=host, port=port, open_browser=open_browser)
         return 0
 
     monkeypatch.setattr(cli, "cmd_demo", fake)
     assert cli.main(["demo", "--port", "8799"]) == 0
-    assert seen == {"workdir": None, "host": "127.0.0.1", "port": 8799}
+    assert seen == {"workdir": None, "host": "127.0.0.1", "port": 8799,
+                    "open_browser": True}
+    assert cli.main(["demo", "--no-browser"]) == 0
+    assert seen["open_browser"] is False
     assert cli.main(["status"]) == 2  # sanity: the .env really is invalid
 
 
@@ -260,3 +263,48 @@ def test_demo_banner_replaces_the_setup_banner(demo):
     html = client.get("/strategies").text
     assert "Demo mode" in html
     assert "Setup is not finished" not in html
+
+
+def _run_demo(tmp_path, monkeypatch, capsys, host, **kw):
+    for key in OUTBOUND_ENV:
+        monkeypatch.delenv(key.upper(), raising=False)
+    monkeypatch.chdir(tmp_path)
+    got = {}
+    assert cli.cmd_demo(str(tmp_path / "demo"), host, 8797, open_browser=False,
+                        run=lambda app, **k: got.update(app=app, **k), **kw) == 0
+    return got, capsys.readouterr().out
+
+
+def test_demo_link_signs_the_visitor_in_once(tmp_path, monkeypatch, capsys):
+    import re
+
+    got, out = _run_demo(tmp_path, monkeypatch, capsys, "127.0.0.1")
+    link = re.search(r"http://localhost:(\d+)(/welcome\?k=\S+)", out)
+    assert link and int(link[1]) == got["port"]
+    base = f"http://localhost:{got['port']}"
+    with TestClient(got["app"], base_url=base, client=("127.0.0.1", 5000)) as client:
+        r = client.get(link[2], follow_redirects=False)
+        assert (r.status_code, r.headers["location"]) == (303, "/")
+        assert client.get("/", follow_redirects=False).status_code == 200
+        client.cookies.clear()
+        r = client.get(link[2], follow_redirects=False)
+        assert r.headers["location"] == "/login?link=used"
+
+
+def test_demo_reachable_from_other_machines_offers_no_link(tmp_path, monkeypatch, capsys):
+    got, out = _run_demo(tmp_path, monkeypatch, capsys, "0.0.0.0")
+    assert "/welcome" not in out
+    assert getattr(got["app"].state, "start_ticket", None) is None
+    token = out.split("sign in with: ")[1].split()[0]
+    with TestClient(got["app"]) as client:
+        assert token not in client.get("/login").text
+
+
+def test_demo_sign_in_page_names_its_token_and_a_real_one_does_not(demo):
+    client, *_ = demo
+    client.cookies.clear()
+    html = client.get("/login").text
+    assert "The access token is <code>demo</code>" in html
+    client.app.state.demo_token = None
+    html = client.get("/login").text
+    assert "<code>demo</code>" not in html and "WEB_TOKEN=" in html

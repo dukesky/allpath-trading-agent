@@ -16,7 +16,8 @@
     <input type="password" name="token" autofocus autocomplete="current-password">
     <label class="check"><input type="checkbox" name="remember" value="1"> Remember me on this device</label>
     <button type="submit" class="primary">Sign in</button>
-    <p class="hint">Your access token is the line that starts with <code>WEB_TOKEN=</code> in the <code>.env</code> file, in the folder you started the app from. If the app is not running yet, <code>allpath-trade start</code> starts it and signs you in by itself.</p>
+    {% if demo_token %}<p class="hint">This is the demo, on sample data. The access token is <code>{{ demo_token }}</code>.</p>
+    {% else %}<p class="hint">Your access token is the line that starts with <code>WEB_TOKEN=</code> in the <code>.env</code> file, in the folder you started the app from. If the app is not running yet, <code>allpath-trade start</code> starts it and signs you in by itself.</p>{% endif %}
   </form>
 </body>
 </html>
