@@ -24,10 +24,13 @@ a few sample questions through the real tool loop.
 from __future__ import annotations
 
 import difflib
+import functools
 import ipaddress
+import itertools
 import json
 import math
 import os
+import random
 import secrets
 import sqlite3
 from collections.abc import MutableMapping
@@ -69,7 +72,7 @@ DEMO_PRICES: dict[str, Decimal] = {
     "AMZN": Decimal("231.50"),  # not held: the keyless chat drafts a strategy on it
 }
 _PREV_CLOSE: dict[str, Decimal] = {
-    "NVDA": Decimal("209.85"),
+    "NVDA": Decimal("217.90"),
     "AAPL": Decimal("270.02"),
     "MSFT": Decimal("501.10"),
     "AMZN": Decimal("229.90"),
@@ -107,6 +110,45 @@ def demo_token(host: str) -> str:
     return DEMO_TOKEN if is_loopback(host) else secrets.token_urlsafe(16)
 
 
+# Where each sample price path passes through, as {days ago: price}. Today's
+# quote and yesterday's close are added to it, and the seeded fills sit on it,
+# so a fill marker on the chart touches the line.
+_FILL_DAYS = {"nvda-entry": 112, "nvda-add": 47, "aapl-entry": 76}
+_PATH_POINTS: dict[str, dict[int, float]] = {
+    "NVDA": {400: 128.0, 230: 168.0, 160: 196.0, 112: 181.40, 80: 207.0,
+             47: 199.66, 12: 221.30},
+    "AAPL": {400: 205.0, 230: 228.0, 130: 251.0, 76: 241.60, 30: 263.0},
+    "MSFT": {400: 418.0, 220: 471.0, 120: 512.0, 60: 488.0},
+    "AMZN": {400: 186.0, 200: 214.0, 90: 205.0, 35: 236.0},
+}
+
+
+@functools.cache
+def _sample_path(ticker: str) -> tuple[float, ...]:
+    """Closes by days ago (index 0 is today): a fixed random walk pinned to
+    the points above, so it looks like a price and never changes between
+    runs. Illustrative, not market data."""
+    return _pinned_walk(ticker, {**_PATH_POINTS[ticker], 1: float(_PREV_CLOSE[ticker]),
+                                 0: float(DEMO_PRICES[ticker])}, 0.012)
+
+
+def _pinned_walk(name: str, points: dict[int, float], step: float) -> tuple[float, ...]:
+    rng = random.Random(f"allpath-demo-{name}")
+    days = sorted(points)
+    path = [0.0] * (days[-1] + 1)
+    for near, far in itertools.pairwise(days):
+        span = far - near
+        walk = [0.0]
+        for _ in range(span):
+            walk.append(walk[-1] + rng.gauss(0, step))
+        start, end = math.log(points[near]), math.log(points[far])
+        for k in range(span + 1):
+            part = k / span
+            path[near + k] = round(math.exp(
+                start + (end - start) * part + walk[k] - walk[-1] * part), 2)
+    return tuple(path)
+
+
 class DemoData(DataSource):
     """Offline market data: fixed sample quotes and a deterministic daily
     bar series. Unknown tickers raise, like a real source would."""
@@ -120,13 +162,15 @@ class DemoData(DataSource):
 
     def get_bars(self, ticker: str, days: int = 365) -> list[Bar]:
         t = ticker.strip().upper()
-        last = float(self.get_quote(t).price)
+        self.get_quote(t)  # unknown tickers raise
+        path = _sample_path(t)
         today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
         bars = []
-        for i in range(days, 0, -1):
-            close = last * (1 - 0.0006 * i + 0.03 * math.sin(i / 9))
-            bars.append(Bar(ts=today - timedelta(days=i), open=close * 0.997,
-                            high=close * 1.01, low=close * 0.99, close=close,
+        for i in range(min(days, len(path) - 1) - 1, -1, -1):
+            close, before = path[i], path[i + 1]
+            bars.append(Bar(ts=today - timedelta(days=i), open=before,
+                            high=max(close, before) * 1.006,
+                            low=min(close, before) * 0.994, close=close,
                             volume=1_000_000))
         return bars
 
@@ -142,20 +186,19 @@ class DemoData(DataSource):
                 return self.get_bars(t, days)
             except LookupError:
                 return []
-        last, drift, amp, period = DEMO_BENCHMARKS[t]
+        path = _pinned_walk(t, DEMO_BENCHMARKS[t], 0.007)
         today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
         return [Bar(ts=today - timedelta(days=i), open=c, high=c, low=c, close=c, volume=0)
-                for i in range(days, -1, -1)
-                for c in [round(last * (1 - drift * i + amp * math.sin(i / period)), 2)]]
+                for i in range(min(days, len(path) - 1), -1, -1) for c in [path[i]]]
 
 
-# Sample index-fund series for the demo's dashboard comparison: (last close,
-# daily drift, wiggle size, wiggle period in days). Illustrative only.
-DEMO_BENCHMARKS: dict[str, tuple[float, float, float, float]] = {
-    "SPY": (680.0, 0.00040, 0.020, 13.0),
-    "QQQ": (610.0, 0.00055, 0.032, 10.0),
-    "DIA": (470.0, 0.00030, 0.015, 15.0),
-    "IWM": (240.0, 0.00025, 0.030, 8.0),
+# Sample index-fund series for the demo's comparison lines, as {days ago:
+# price}. Illustrative only.
+DEMO_BENCHMARKS: dict[str, dict[int, float]] = {
+    "SPY": {400: 618.0, 200: 655.0, 110: 644.0, 40: 688.0, 0: 680.0},
+    "QQQ": {400: 540.0, 200: 581.0, 110: 566.0, 40: 622.0, 0: 610.0},
+    "DIA": {400: 428.0, 200: 452.0, 0: 470.0},
+    "IWM": {400: 214.0, 200: 229.0, 0: 240.0},
 }
 
 
@@ -213,15 +256,11 @@ class DemoBroker(Broker):
         end = self.get_account().equity
         start = Decimal(100000)
         today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
-        total = 200
-        points = []
-        for i in range(total, -1, -1):
-            frac = Decimal(total - i) / total
-            wiggle = Decimal(str(round(
-                700 * math.sin(i / 11) + 380 * math.sin(i / 3.1)
-                + 160 * math.sin(i * 1.7), 2)))
-            value = start + (end - start) * frac + (wiggle if i else Decimal(0))
-            points.append((today - timedelta(days=i), value))
+        path = _pinned_walk("equity", {200: float(start), 130: 101600.0, 80: 99900.0,
+                                       30: 102900.0, 0: float(end)}, 0.004)
+        points = [(today - timedelta(days=i), Decimal(str(path[i])))
+                  for i in range(len(path) - 1, 0, -1)]
+        points.append((today, end))
         return points[-(days + 1):] if days >= 0 else []
 
 
@@ -318,7 +357,7 @@ STRATEGY_FILES = {
 
 REPORT_BODY = """\
 ## Day summary
-Sample report (demo data). Equity +0.4% on the day, led by NVDA (+1.2%).
+Sample report (demo data). Equity -0.3% on the day as NVDA gave back 2.5%.
 One rule fired: **nvda-ai-infra / add-on-pullback** (price 212.40 < 215,
 weight 8.3% < 12%). The strategy is `confirm`, so the order is waiting on
 the Pending page instead of executing.
@@ -370,23 +409,47 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
     ok = RiskDecision(approved=True)
     fills = [
         ("NVDA", Decimal(25), Decimal("181.40"), "nvda-ai-infra",
-         "initial entry: price < 185 (approved by you)"),
+         "initial entry: price < 185 (approved by you)", "nvda-entry"),
         ("NVDA", Decimal(15), Decimal("199.66"), "nvda-ai-infra",
-         "add-on-pullback (approved by you)"),
+         "add-on-pullback (approved by you)", "nvda-add"),
         ("AAPL", Decimal(25), Decimal("241.60"), "aapl-services",
-         "entry after services beat (approved by you)"),
+         "entry after services beat (approved by you)", "aapl-entry"),
     ]
-    for i, (ticker, qty, price, sid, reason) in enumerate(fills, start=1):
+    for i, (ticker, qty, price, sid, reason, when) in enumerate(fills, start=1):
         intent = OrderIntent(ticker=ticker, side=OrderSide.BUY, qty=qty,
                              reason=reason, strategy_id=sid)
-        ts = datetime.now(UTC) - timedelta(days=40 - 12 * i)
+        ts = datetime.now(UTC) - timedelta(days=_FILL_DAYS[when])
         order = Order(id=f"demo-seed-{i}", ticker=ticker, side=OrderSide.BUY,
                       qty=qty, notional=None, status=OrderStatus.FILLED,
                       filled_qty=qty, filled_avg_price=price,
                       submitted_at=ts, filled_at=ts)
-        journal.record(intent, ok, order)
+        trade_id = journal.record(intent, ok, order)
+        # `record` stamps now; the sample order belongs to its own day.
+        conn.execute("UPDATE trades SET ts = ? WHERE id = ?", (ts.isoformat(), trade_id))
+    conn.commit()
 
     queue = ReviewQueue(conn, executor=None, account="paper")
+    # The revision first: the Desk lists the newest card on top and opens on
+    # its stock, and the order is the better first thing to see.
+    old = AAPL_YAML
+    new = (AAPL_YAML.replace("version: 2", "version: 3")
+           .replace("price < 225", "price < 245"))
+    diff = "".join(difflib.unified_diff(
+        old.splitlines(keepends=True), new.splitlines(keepends=True),
+        fromfile="aapl-services.yaml (current)",
+        tofile="aapl-services.yaml (proposed)"))
+    revision = queue.add_strategy_revision(
+        strategy_id="aapl-services", ticker="AAPL", old_yaml=old, new_yaml=new,
+        diff=diff, rationale=(
+            "Sample proposal (demo data) from last night's reflection: AAPL is "
+            "11% above entry, so the 225 stop would give back most of the "
+            "gain. Raise it to 245."))
+    queue.attach_brief(int(revision), {
+        "why": "AAPL is 11% above entry, so the 225 stop gives back most of the gain.",
+        "risk": "A stop at 245 sits closer to the price and can trigger on a normal dip.",
+        "plan": "",
+        "origin": "demo"})
+
     price = DEMO_PRICES["NVDA"]
     order_intent = OrderIntent(ticker="NVDA", side=OrderSide.BUY,
                                notional=Decimal(2000),
@@ -419,25 +482,6 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
     # page and the chart's fire marker have something real to show.
     strategies.record_fire("nvda-ai-infra", "add-on-pullback",
                            datetime.now(UTC) - timedelta(minutes=3))
-
-    old = AAPL_YAML
-    new = (AAPL_YAML.replace("version: 2", "version: 3")
-           .replace("price < 225", "price < 245"))
-    diff = "".join(difflib.unified_diff(
-        old.splitlines(keepends=True), new.splitlines(keepends=True),
-        fromfile="aapl-services.yaml (current)",
-        tofile="aapl-services.yaml (proposed)"))
-    revision = queue.add_strategy_revision(
-        strategy_id="aapl-services", ticker="AAPL", old_yaml=old, new_yaml=new,
-        diff=diff, rationale=(
-            "Sample proposal (demo data) from last night's reflection: AAPL is "
-            "11% above entry, so the 225 stop would give back most of the "
-            "gain. Raise it to 245."))
-    queue.attach_brief(int(revision), {
-        "why": "AAPL is 11% above entry, so the 225 stop gives back most of the gain.",
-        "risk": "A stop at 245 sits closer to the price and can trigger on a normal dip.",
-        "plan": "",
-        "origin": "demo"})
 
     yesterday = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
     ReportStore(conn, account="paper").add(

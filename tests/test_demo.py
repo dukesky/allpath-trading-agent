@@ -308,3 +308,25 @@ def test_demo_sign_in_page_names_its_token_and_a_real_one_does_not(demo):
     client.app.state.demo_token = None
     html = client.get("/login").text
     assert "<code>demo</code>" not in html and "WEB_TOKEN=" in html
+
+
+@pytest.mark.parametrize("ticker", sorted(DEMO_PRICES))
+def test_sample_prices_end_at_the_quote_and_do_not_depend_on_the_range(ticker):
+    data = DemoData()
+    quote = data.get_quote(ticker)
+    long, short = data.get_bars(ticker, days=365), data.get_bars(ticker, days=30)
+    assert (len(long), len(short)) == (365, 30)
+    assert [b.close for b in long[-30:]] == [b.close for b in short]
+    assert long[-1].close == float(quote.price)
+    assert long[-2].close == float(quote.previous_close)
+    assert all(b.low <= min(b.open, b.close) <= max(b.open, b.close) <= b.high for b in long)
+
+
+def test_seeded_fills_sit_on_the_sample_price_line(demo):
+    client, *_ = demo
+    for ticker, count in (("NVDA", 2), ("AAPL", 1)):
+        body = client.get(f"/api/v1/chart/{ticker}?days=180").json()
+        closes = {b["t"][:10]: b["c"] for b in body["bars"]}
+        assert len(body["fills"]) == count
+        for fill in body["fills"]:
+            assert closes[fill["t"][:10]] == fill["price"]
