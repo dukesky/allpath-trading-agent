@@ -91,7 +91,7 @@ flowchart TB
     end
 
     subgraph Engine["Deterministic engine (no LLM)"]
-        SENTINEL["Sentinel<br/>evaluates YAML rules every 30 min"]
+        SENTINEL["Sentinel<br/>evaluates YAML rules every hour"]
         BREAKER["Drawdown circuit breaker<br/>15% from peak → halt"]
         GATE["Risk gate<br/>caps · exposure · cash reserve"]
         EXEC["Executor<br/>the ONLY path to a broker"]
@@ -129,7 +129,7 @@ flowchart TB
 Three loops share one process:
 
 1. **Conversation loop** (on demand) — you talk; the agent researches with live tools; anything touching money or strategy files becomes an approval-queue proposal.
-2. **Sentinel loop** (every 30 minutes during market hours, configurable) — deterministic rule evaluation at zero LLM cost. Hard rules execute with no model in the path; soft rules wake a cheap ReviewAgent to research before deciding.
+2. **Sentinel loop** (every 60 minutes during market hours by default, configurable) — deterministic rule evaluation at zero LLM cost. Hard rules execute with no model in the path; soft rules wake a cheap ReviewAgent to research before deciding.
 3. **Reflection loop** (nightly, after close) — a bounded agent session reviews the day, updates memory, re-arms burned triggers, and proposes strategy revisions.
 
 Design documents live in [`docs/superpowers/specs/`](superpowers/specs/), implementation plans in [`docs/superpowers/plans/`](superpowers/plans/) — the project is built spec-first and the whole paper trail is in the repo.
@@ -301,7 +301,7 @@ LLM / YAML rules → OrderIntent / OptionIntent → RiskGate (plain code) → Br
 | Stale writes refused | Byte-exact base check on every revision approval; version numbers strictly increase |
 | Fail-safe stop-losses | Hard rules execute without the LLM — immune to model/API outages |
 | Simulated accounts only | Orders go to the built-in practice account or an Alpaca paper account. The risk gate refuses any order to a non-paper broker (`allow_live` is off and nothing in the app turns it on) |
-| Local credentials | All keys live in a local gitignored `.env`; the web session cookie is `HttpOnly`/`SameSite=Strict`; state-changing routes are same-origin checked |
+| Local credentials | All keys live in a local gitignored `.env`; the web session cookie is `HttpOnly`/`SameSite=Lax`; state-changing routes are same-origin checked |
 
 ## Notifications
 

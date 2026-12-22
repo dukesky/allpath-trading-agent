@@ -48,7 +48,7 @@ Run these before you open a pull request; CI (`.github/workflows/ci.yml`) runs t
 
 ## Docker
 
-`docker compose --profile demo up` runs the keyless demo in a container on <http://localhost:8790>. See "Docker" in docs/advanced-setup.md.
+`docker compose --profile demo up` runs the keyless demo in a container on <http://localhost:8790>. See "Run with Docker" in docs/advanced-setup.md.
 
 ## Where to start
 

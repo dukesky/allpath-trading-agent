@@ -299,7 +299,9 @@ def install_auth(app: FastAPI) -> None:
         if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
             return templates.TemplateResponse(
                 request, "login.html", {"error": "That token is not valid.",
-                                        "next": safe_next(next)},
+                                        "next": safe_next(next),
+                                        "demo_token": getattr(
+                                            request.app.state, "demo_token", None)},
                 status_code=401)
         response = RedirectResponse(safe_next(next), status_code=303)
         # V2 Track A: Lax, not Strict. Strict withheld the cookie on the

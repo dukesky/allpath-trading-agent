@@ -156,7 +156,7 @@ LLM / 策略规则  →  订单意图  →  风控守门（确定性）  →  �
 `allpath-trade serve` 在同一进程里运行 FastAPI 应用与哨兵调度器（默认端口
 8791）。Token 在首次启动时生成一次并写入 `.env`；之后启动会复用它，不再重复
 打印；如果泄露，可以在设置页重置。用该 token 在打印出的地址登录——会话
-cookie 带 `HttpOnly` 和 `SameSite=Strict`。没有内置 HTTPS，所以只在你信任的
+cookie 带 `HttpOnly` 和 `SameSite=Lax`。没有内置 HTTPS，所以只在你信任的
 网络上使用 `--host 0.0.0.0`。
 
 | 页面 | 用途 |
@@ -197,8 +197,8 @@ token；bot 会尝试自动帮你删，但可能没有权限。
 Telegram 里（前缀 `You (web): ...`，后面跟 agent 的回复），你在 Telegram
 里发的消息也会在该频道内收到 agent 的回复，并同步显示在网页 Chat 页面
 ——同一条对话、同样的工具权限、同样的下单审批纪律（agent 提出的订单无论
-来自哪一端都照样进 Pending 队列等你批准，Telegram 里不能直接批准或拒绝
-任何东西）。批准/拒绝回执同样会镜像到 Telegram，相当于随身带一份实际发生
+来自哪一端都照样进 Pending 队列等你批准，你可以用 Telegram 卡片上的
+Approve / Reject 按钮处理）。批准/拒绝回执同样会镜像到 Telegram，相当于随身带一份实际发生
 了什么的记录。
 
 同一时间只能配对一个 Telegram chat（用 `/start` 重新配对会覆盖旧的）；

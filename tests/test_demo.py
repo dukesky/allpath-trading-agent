@@ -305,6 +305,9 @@ def test_demo_sign_in_page_names_its_token_and_a_real_one_does_not(demo):
     client.cookies.clear()
     html = client.get("/login").text
     assert "The access token is <code>demo</code>" in html
+    r = client.post("/login", data={"token": "wrong"})
+    assert r.status_code == 401
+    assert "The access token is <code>demo</code>" in r.text and "WEB_TOKEN=" not in r.text
     client.app.state.demo_token = None
     html = client.get("/login").text
     assert "<code>demo</code>" not in html and "WEB_TOKEN=" in html
@@ -330,3 +333,15 @@ def test_seeded_fills_sit_on_the_sample_price_line(demo):
         assert len(body["fills"]) == count
         for fill in body["fills"]:
             assert closes[fill["t"][:10]] == fill["price"]
+
+
+def test_a_reused_demo_folder_never_shows_its_token_to_other_machines(tmp_path, monkeypatch):
+    for key in OUTBOUND_ENV:
+        monkeypatch.delenv(key.upper(), raising=False)
+    monkeypatch.chdir(tmp_path)
+    cli.prepare_demo(tmp_path / "demo", "127.0.0.1")
+    app, token = cli.prepare_demo(tmp_path / "demo", "0.0.0.0")
+    assert token == DEMO_TOKEN  # kept from the first run
+    with TestClient(app) as client:
+        assert "<code>demo</code>" not in client.get("/login").text
+        assert "<code>demo</code>" not in client.post("/login", data={"token": "x"}).text

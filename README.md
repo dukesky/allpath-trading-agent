@@ -41,7 +41,7 @@ No account, no API key, nothing to clone. You need [uv](https://docs.astral.sh/u
 uvx --from git+https://github.com/dukesky/allpath-trading-agent allpath-trade demo
 ```
 
-It opens in your browser, already signed in, on a sample portfolio: a rule has just fired, an order is waiting for your decision, and last night's review wants to move a stop. Approve something, reject something, ask why. The demo runs in its own temporary folder on sample prices, and nothing reaches a broker. The chat answers a few suggested questions from a script.
+It opens in your browser, already signed in, on a sample portfolio: a rule has just fired, an order is waiting for your decision, and last night's review wants to move a stop. Approve something, reject something, ask why. The demo runs in its own temporary folder on sample prices, and nothing reaches a broker. With no AI key in your shell, the chat answers a few suggested questions from a script.
 
 <p align="center">
   <img src="docs/images/demo/desk.png" alt="The Desk: account and performance on the left, the NVDA chart with its add and stop levels in the middle, the waiting order card and the agent chat on the right. Sample data." width="900">
@@ -50,10 +50,10 @@ It opens in your browser, already signed in, on a sample portfolio: a rule has j
 ## What it does
 
 - **You talk, it writes the plan.** Tell it what you think about a stock, on the web or on Telegram. It looks up prices and news and drafts a strategy you can read: why you would own it, where to add, where to get out.
-- **Plain code watches the price.** Rules are checked on a schedule during market hours. No AI model is involved, so watching costs nothing.
-- **It comes to you when there is something to decide.** You get a card with the order, what triggered it, and what the agent thinks. Approve or Reject, on the web, by link, or in Telegram.
+- **Plain code watches the price.** Rules are checked every hour while the market is open, or as often as you set. No AI model is involved, so watching costs nothing.
+- **It comes to you when there is something to decide.** You get a card with the order, what triggered it, and what the agent thinks. Approve or Reject, on the web, in Telegram, or by a link you can switch on.
 - **You choose how much it does alone.** Each strategy is set to `notify` (tell me), `confirm` (ask me, the default) or `auto` (place the simulated order and send me a receipt).
-- **It reviews itself every night.** It checks the day against each plan, writes lessons to a memory you can open and read, and proposes changes to its own strategies.
+- **It reviews itself every night.** It checks the day against each plan, writes lessons to a memory you can open and read, and proposes changes to its own strategies. By default those wait for your approval too.
 
 It does not predict prices, and it does not promise returns.
 
@@ -98,7 +98,7 @@ To run it on a home server, with Docker, on your phone, or with an Alpaca paper 
 
 ## What stops it from doing something stupid
 
-- **The agent you talk to has no way to place an order.** It can only propose one. On an `auto` strategy, the rule you approved is what places it; a model may be asked for a second look first, and all it can answer is go or skip.
+- **The agent you talk to cannot place an order on its own.** It proposes one and waits for your yes. On an `auto` strategy, the rule you approved is what places it; a model may be asked for a second look first, and all it can answer is go or skip.
 - **Every order passes a risk check written in plain code**: order size, position size, cash reserve, trades per day. No model can bypass it.
 - **Simulated accounts only.** Orders go to the built-in practice account or an Alpaca paper account. The risk check refuses any other broker.
 - **A drawdown breaker.** If the account falls 15% from its peak, every `auto` strategy drops back to asking you first.

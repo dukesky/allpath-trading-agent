@@ -3,7 +3,7 @@
 #   docker compose --profile demo up    keyless demo, sample data, nothing saved
 #   docker compose --profile app up     your own install (paper trading by default)
 #
-# See "Run with Docker" in README.md.
+# See "Run with Docker" in docs/advanced-setup.md.
 
 services:
   demo:
