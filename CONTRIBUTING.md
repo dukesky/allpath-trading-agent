@@ -18,7 +18,7 @@ uv sync
 uv run allpath-trade demo
 ```
 
-Open <http://localhost:8790> and sign in with `demo`. The demo uses sample data, simulated fills and a scripted chat, in its own temp directory. It needs no Alpaca account and no LLM key, and nothing reaches a broker. Use it to check UI changes. Pass `--port` if 8790 is taken and `--dir PATH` to keep the sample data between runs.
+It opens in your browser, already signed in. The demo uses sample data, simulated fills and a scripted chat, in its own temp directory. It needs no Alpaca account and no LLM key, and nothing reaches a broker. Use it to check UI changes. Pass `--port` if 8790 is taken and `--dir PATH` to keep the sample data between runs.
 
 ## Tests and lint
 
@@ -48,7 +48,7 @@ Run these before you open a pull request; CI (`.github/workflows/ci.yml`) runs t
 
 ## Docker
 
-`docker compose --profile demo up` runs the keyless demo in a container on <http://localhost:8790>. See "Run with Docker" in the README.
+`docker compose --profile demo up` runs the keyless demo in a container on <http://localhost:8790>. See "Docker" in docs/advanced-setup.md.
 
 ## Where to start
 

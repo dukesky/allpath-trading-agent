@@ -1,4 +1,4 @@
-# AllPath in a container. See "Run with Docker" in README.md.
+# AllPath in a container. See docs/advanced-setup.md.
 #   docker compose --profile demo up     keyless demo on http://localhost:8790
 #   docker compose --profile app up      your own install on http://localhost:8791
 FROM ghcr.io/astral-sh/uv:0.9-python3.11-bookworm-slim AS build

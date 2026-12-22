@@ -182,7 +182,6 @@ def prepare_demo(workdir: Path, host: str):
         DemoBroker,
         DemoData,
         demo_token,
-        is_loopback,
         scrub_outbound_env,
         seed_demo,
     )
@@ -215,8 +214,9 @@ def prepare_demo(workdir: Path, host: str):
     app = create_app(settings, broker=DemoBroker(), start_scheduler=False,
                      builder=builder, llm_builder=build_demo_llm)
     # The sign-in page names the demo's well-known token instead of sending a
-    # visitor to an .env file they never made. Never a random (non-loopback) one.
-    app.state.demo_token = token if token == DEMO_TOKEN and is_loopback(host) else None
+    # visitor to an .env file they never made. Only ever that published one: a
+    # token made up for a non-loopback bind stays in the terminal.
+    app.state.demo_token = token if token == DEMO_TOKEN else None
     return app, token
 
 

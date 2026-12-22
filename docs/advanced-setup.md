@@ -1,6 +1,6 @@
 # Advanced setup
 
-The [README quick start](../README.md#quick-start) is the whole setup for most people: `uv run allpath-trade start`, then three short steps in the browser (an AI model, the built-in practice account, a first conversation). This page is for everything beyond that.
+The [README quick start](../README.md#set-it-up-for-real) is the whole setup for most people: `uv run allpath-trade start`, then three short steps in the browser (an AI model, the built-in practice account, a first conversation). This page is for everything beyond that.
 
 ## `start` and `serve`
 

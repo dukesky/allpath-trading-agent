@@ -2,6 +2,19 @@
 
 All notable changes to allpath-trade. Dates are merge dates to `main`.
 
+## A demo you can open in one command, and a shorter README (unreleased)
+
+- **`allpath-trade demo` opens your browser already signed in**, like `start`
+  does, and moves to the next free port when 8790 is taken. `--no-browser`
+  prints the link instead. The link works once, from this computer only; bound
+  to another address (Docker, `--host`) the demo still asks for its token. The
+  demo's sign-in page now names the token instead of pointing at an `.env`.
+- **Sample data that looks like prices**: fixed random walks instead of sine
+  waves, seeded fills on the price line, and the order card first in the queue.
+- **README** leads with what the app does for you and a recording of the Desk.
+  Architecture, strategy format, safety mechanisms and comparisons moved to
+  `docs/how-it-works.md` (and `docs/how-it-works.zh-CN.md`).
+
 ## Research exports are paper-only by default (unreleased)
 
 - **`--accounts` / `--include-shadow`** on every `allpath-research` command
