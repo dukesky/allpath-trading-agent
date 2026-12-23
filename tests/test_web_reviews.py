@@ -504,7 +504,7 @@ def test_pending_revision_card_does_not_say_triggered_on(client):
     rid = queue_revision(client)
     body = client.get("/reviews").text
     assert f'id="review-{rid}"' in body
-    assert "nightly review ·" in body.lower()
+    assert "nightly review," in body.lower()
     assert "triggered on" not in body.lower()
 
 
@@ -772,7 +772,7 @@ def new_strategy_yaml(*, authorization=None, status="draft"):
 def test_reflection_card_shows_reflection_chip(client):
     queue_revision(client)
     body = client.get("/reviews").text
-    assert '<span class="from">nightly review ·' in body  # polish: plain words
+    assert '<span class="from">nightly review, ' in body  # polish: plain words
 
 
 def test_chat_card_shows_chat_chip(client):
@@ -782,7 +782,7 @@ def test_chat_card_shows_chat_chip(client):
         source="chat")
     (client.app.state.holder.get().strategies.directory / "s1.yaml").write_text(CURRENT_S1_YAML)
     body = client.get("/reviews").text
-    assert '<span class="from">proposed by the agent in chat ·' in body
+    assert '<span class="from">proposed by the agent in chat,' in body
 
 
 def test_new_strategy_card_shows_new_badge_and_empty_left_column(client):
@@ -883,8 +883,8 @@ def test_source_chip_renders_actual_value_for_an_unrecognized_source(client):
         new_yaml=VALID_REVISION_YAML, diff="d", rationale="r", source="webhook")
     (client.app.state.holder.get().strategies.directory / "s1.yaml").write_text(CURRENT_S1_YAML)
     body = client.get("/reviews").text
-    assert '<span class="from">webhook ·' in body
-    assert '<span class="from">nightly review ·' not in body
+    assert '<span class="from">webhook, ' in body
+    assert '<span class="from">nightly review, ' not in body
 
 
 DRAFT_HINT = "Once approved, this strategy is saved as a draft"

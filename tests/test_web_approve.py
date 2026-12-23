@@ -510,7 +510,7 @@ def new_strategy_yaml(*, authorization=None, status="draft"):
 def test_confirm_page_shows_reflection_chip(client):
     rid = queue_revision(client)
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '· nightly review' in body
+    assert ', nightly review' in body
 
 
 def test_confirm_page_shows_chat_chip(client):
@@ -519,7 +519,7 @@ def test_confirm_page_shows_chat_chip(client):
         new_yaml=VALID_REVISION_YAML, diff="d", rationale="user asked",
         source="chat")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '· proposed by the agent in chat' in body
+    assert ', proposed by the agent in chat' in body
 
 
 def test_confirm_page_shows_new_strategy_badge_and_left_label(client):
@@ -528,7 +528,7 @@ def test_confirm_page_shows_new_strategy_badge_and_left_label(client):
         new_yaml=new_strategy_yaml(), diff="d", rationale="brand new idea",
         source="chat", is_new=True)
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '· New strategy</span>' in body
+    assert ', new strategy</span>' in body
     assert "— (new strategy)" in body
 
 
@@ -616,7 +616,7 @@ def test_confirm_page_shows_source_chip_for_an_unrecognized_source(client):
         strategy_id="s1", ticker="AAPL", old_yaml=CURRENT_S1_YAML,
         new_yaml=VALID_REVISION_YAML, diff="d", rationale="r", source="webhook")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '· webhook</span>' in body
+    assert ', webhook</span>' in body
     assert 'nightly review' not in body
 
 

@@ -115,7 +115,7 @@
     }
     $("hold-note").textContent = p.day_pl_note ? "Today: " + p.day_pl_note.charAt(0).toLowerCase() + p.day_pl_note.slice(1) + "." : "";
     $("s-sentinel").className = p.sentinel && p.sentinel.warn ? "warn" : "s mute";
-    $("s-sentinel").textContent = (p.sentinel ? p.sentinel.text.replace(/[.\s]+$/, "") + ". " : "") + (p.market_open ? "Market open." : "Market closed.");
+    $("s-sentinel").textContent = (p.sentinel ? p.sentinel.text.replace(/ · /g, ", ").replace(/[.\s]+$/, "") + ". " : "") + (p.market_open ? "Market open." : "Market closed.");
   }
   function isoDate(d) { return new Date(d + "T16:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }); }
   function loadReturn() {
@@ -206,18 +206,18 @@
   }
   function renderEmpty() {
     var box = V.clear($("desk-empty")), none = S.loaded && !items().length && !(S.snap && S.snap.broker_error);
-    box.hidden = !none; $("perf").hidden = none || !!(S.snap && S.snap.broker_error && !items().length);
-    if (!none) return;
-    var setupOpen = S.onboarding && S.onboarding.show && !S.onboarding.required_all_done;
+    var o = S.onboarding, open = !!(none && o && o.show && !o.required_all_done);
+    /* while the setup list is up it is the only thing that says what to do */
+    box.hidden = !none || open; $("perf").hidden = none || !!(S.snap && S.snap.broker_error && !items().length);
+    $("s-note").classList.toggle("first-run", none);
+    if ($("desk-plan")) $("desk-plan").hidden = open;
+    $("queue-panel").classList.toggle("first-run", open);
+    if (!none || open) return;
     box.appendChild(h("section", { class: "sec" }, h("h2", { text: "Start here" }),
-      h("p", { class: "prose", style: "margin-top:8px", text: "This account holds no stocks and has no strategies. A strategy is a short written plan for one stock: why you would own it, and what to do when the price moves. The agent drafts it with you; nothing happens until you approve it." }),
-      h("ol", { class: "first-steps" },
-        setupOpen ? h("li", null, h("b", { text: "Finish setting up. " }), "The list above shows what is left.") : null,
-        h("li", null, h("b", { text: "Talk to the agent. " }), "Say which stock you are thinking about and why."),
-        h("li", null, h("b", { text: "Approve its first draft. " }), "It shows up under Action needed.")),
-      h("p", { class: "s mute", text: "Or start with one of these:" }),
-      h("div", { class: "examples" }, EXAMPLES.map(function (x) { return h("button", { type: "button", class: "example", text: x, onclick: function () { fillChat(x); } }); }))));
+      h("p", { class: "prose", style: "margin-top:8px", text: "This account holds no stocks and has no strategies. Tell the agent which stock you are thinking about and why; it drafts a plan, and nothing happens until you approve it." }),
+      h("div", { class: "examples" }, examples())));
   }
+  function examples() { return EXAMPLES.map(function (x) { return h("button", { type: "button", class: "example", text: x, onclick: function () { fillChat(x); } }); }); }
 
   /* ---- one stock ------------------------------------------------------------------------ */
   function loadFocus() {
@@ -321,7 +321,7 @@
   function cooloffCard(k) {
     var what = cooloffTitle(k);
     var c = h("article", { class: "card cooloff", "aria-label": "Paused: " + what },
-      h("div", { class: "src", title: "Paused order " + k.id, text: "Paused order · " + V.when(k.ts) }),
+      h("div", { class: "src", title: "Paused order " + k.id, text: "Paused order, " + V.when(k.ts) }),
       h("h3", { text: what }),
       h("p", { text: "Paused for a second look, so no order card was made yet. Why it paused:" }),
       h("ul", { class: "changes cooloff-why" }, (k.shown || []).map(function (x) { return h("li", { text: x }); })),
@@ -359,7 +359,7 @@
   }
   function card(r) {
     var c = h("article", { class: "card", "aria-label": r.headline });
-    c.appendChild(h("div", { class: "src", title: (KIND_WORD[r.kind] || "Item") + " " + r.id, text: (SOURCE[r.source] || r.source) + " · " + V.when(r.ts) }));
+    c.appendChild(h("div", { class: "src", title: (KIND_WORD[r.kind] || "Item") + " " + r.id, text: (SOURCE[r.source] || r.source) + ", " + V.when(r.ts) }));
     c.appendChild(h("h3", { text: r.headline }));
     if (r.changes && r.changes.length > (r.is_new ? 0 : 1)) c.appendChild(h("ul", { class: "changes" }, r.changes.map(function (x) { return h("li", { text: x }); })));
     if (r.condition && r.kind === "order" && r.source !== "chat") c.appendChild(h("p", { class: "note" }, r.condition_words ? "Your rule: when " + r.condition_words + "." : ["Your rule: ", h("code", { text: r.condition })]));
@@ -413,6 +413,7 @@
     var a = r.agent_analysis;
     if (a && a.reasoning && (r.analysis_unparseable || r.compact || r.decision_brief)) det.push(h("p", { class: "pre" }, h("b", { text: r.analysis_unparseable ? "Raw agent reply: " : "Full analysis: " }), a.reasoning));
     if (a && a.sources && a.sources.length) det.push(h("p", null, "Sources: ", a.sources.map(function (x, i) { return [i ? ", " : "", /^https?:\/\//.test(x) ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer", text: x }) : x]; })));
+    if (r.hold_reason) det.push(h("p", { text: "Held for human: " + r.hold_reason }));
     if (r.revision_diff && r.revision_diff.rows) det.push(h("p", null, h("b", { text: "The exact change" })), h("div", { class: "diff" }, diffLines(r.revision_diff.rows)));
     det.push(h("p", { class: "mute", text: (KIND_WORD[r.kind] || "Item") + " " + r.id }));
     c.appendChild(h("details", { class: "fold" }, h("summary", { text: "Details" }), h("div", null, det)));
@@ -549,7 +550,7 @@
       var sig = "done " + d.text; if (!S.nodes[k] || S.nodes[k].sig !== sig) S.nodes[k] = { sig: sig, el: doneCard(d) };
       return S.nodes[k].el;
     });
-    if (!keys.length) nodes = [S.nodes.none = S.nodes.none || h("p", { class: "empty" }, h("b", { text: "Nothing needs you right now. " }), "When the agent proposes an order or a change to a strategy, it shows up here. Nothing happens until you approve it.")];
+    if (!keys.length) nodes = [S.nodes.none = S.nodes.none || h("p", { class: "empty" }, h("b", { text: "Nothing needs you right now. " }), h("span", { text: "When the agent proposes an order or a change to a strategy, it shows up here. Nothing happens until you approve it." }))];
     if (nodes.length !== root.childNodes.length || nodes.some(function (el, i) { return root.childNodes[i] !== el; })) {
       var pane = $("queue-panel"), top = pane.scrollTop;
       root.replaceChildren.apply(root, nodes); pane.scrollTop = top;
@@ -740,7 +741,8 @@
         if (it.action === "interview") action = h("button", { type: "button", class: "btn small", text: "Start now", onclick: startInterview });
         if (it.action === "skip") action = h("button", { type: "button", class: "btn small", text: "Stop the questions", onclick: function () { V.api("/onboarding/interview/skip", { body: {} }).then(loadOnboarding); } });
         return h("li", { class: it.done ? "done" : "" }, h("span", { class: "mark", "aria-hidden": "true", text: it.done ? "✓" : "" }),
-          h("div", { class: "what" }, h("a", { href: it.href, text: it.label }), h("span", { class: "sr", text: it.done ? " (done)" : " (to do)" }), h("div", { class: "why", text: it.detail })), action);
+          h("div", { class: "what" }, h("a", { href: it.href, text: it.label }), h("span", { class: "sr", text: it.done ? " (done)" : " (to do)" }), h("div", { class: "why", text: it.detail }),
+            it.id === "strategy" && !it.done && !items().length ? h("div", { class: "examples" }, examples()) : null), action);
       }
       var first = o.items.filter(function (i) { return !i.optional; }), later = o.items.filter(function (i) { return i.optional; });
       box.appendChild(h("div", { class: "sech" }, h("h2", { text: o.required_all_done ? "You are set up" : "Finish setting up" }),

@@ -21,10 +21,9 @@
     {% for d in docs %}
     {% set card = cards[d.id] %}{% set lf = last_fire.get(d.id) %}{% set waiting_n = pending_by_id.get(d.id, 0) %}
     <li class="srow s-{{ d.status.value }}" data-id="{{ d.id }}" data-ticker="{{ d.position.ticker }}">
-      <div><a class="tkr strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a><span class="nm">{{ d.name | replace(d.position.ticker ~ ' - ', '') }}</span> <span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">, not monitored</span>{% endif %}</div>
+      <div><a class="tkr strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a><span class="nm">{{ d.name | replace(d.position.ticker ~ ' - ', '') }}</span> <span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">, not monitored</span>{% endif %}{% for chip in chips[d.id] if chip != 'pending' %} <span class="badge">{{ chip }}</span>{% endfor %}</div>
       {% set day_change_rounded = card.day_change_pct | round(2) if card.day_change_pct is not none else none %}
       <div class="px"><b>{{ card.price | money }}</b>{% if day_change_rounded %} <span class="{{ card.price_class }}">{{ '▲' if card.day_change_pct > 0 else '▼' }} {{ "%.2f"|format(card.day_change_pct | abs) }}%</span>{% endif %}</div>
-      {% if d.status.value != 'active' or chips[d.id] | reject('equalto', 'pending') | list %}<div class="meta">{% for chip in chips[d.id] if chip != 'pending' %}<span class="badge">{{ chip }}</span> {% endfor %}</div>{% endif %}
       <dl class="vals">
         <div><dt>Who decides</dt><dd>{{ auth_words.get(d.authorization.value, d.authorization.value) }}</dd></div>
         <div><dt>Weight</dt><dd data-weight>{% if card.target_weight_pct is not none %}Target {{ "%.1f"|format(card.target_weight_pct) }}%{% else %}No target{% endif %}</dd></div>

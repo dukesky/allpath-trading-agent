@@ -39,10 +39,10 @@
       {% for p in providers %}
       <label class="choice"><input type="radio" name="llm_provider" value="{{ p.id }}" {{ 'checked' if provider == p.id }}>
         <span><strong>{{ p.label }}</strong>
-        {% if p.id == 'openrouter' %}<span class="muted"> · recommended · one key for every model</span>
-        {% elif p.id == 'anthropic' %}<span class="muted"> · Claude models, direct</span>
-        {% elif p.id == 'openai' %}<span class="muted"> · GPT models, direct</span>
-        {% else %}<span class="muted"> · runs on your own computer (Ollama, LM Studio), free, no key</span>{% endif %}
+        {% if p.id == 'openrouter' %}<span class="muted">, recommended, one key for every model</span>
+        {% elif p.id == 'anthropic' %}<span class="muted">, Claude models, direct</span>
+        {% elif p.id == 'openai' %}<span class="muted">, GPT models, direct</span>
+        {% else %}<span class="muted">, runs on your own computer (Ollama, LM Studio), free, no key</span>{% endif %}
         </span></label>
       {% endfor %}
     </div>
@@ -109,10 +109,10 @@
     {% endif %}
     <div class="choice-list" role="radiogroup" aria-label="Account">
       <label class="choice"><input type="radio" name="account_kind" value="practice" {{ 'checked' if account_kind == 'practice' }}>
-        <span><strong>Practice account</strong><span class="muted"> · recommended · built in, ready now, no sign-up</span></span></label>
+        <span><strong>Practice account</strong><span class="muted">, recommended, built in, ready now, no sign-up</span></span></label>
       <label class="choice"><input type="radio" name="account_kind" value="alpaca" {{ 'checked' if account_kind == 'alpaca' }}>
-        {% if s.alpaca_paper %}<span><strong>Alpaca paper account</strong><span class="muted"> · optional · a free simulated account run by the broker Alpaca; needs a sign-up and two keys</span></span>
-        {% else %}<span><strong>Alpaca account</strong><span class="muted"> · live, real money · set by ALPACA_PAPER=false in .env</span></span>{% endif %}</label>
+        {% if s.alpaca_paper %}<span><strong>Alpaca paper account</strong><span class="muted">, optional, a free simulated account run by the broker Alpaca; needs a sign-up and two keys</span></span>
+        {% else %}<span><strong>Alpaca account</strong><span class="muted">, live, real money, set by ALPACA_PAPER=false in .env</span></span>{% endif %}</label>
     </div>
 
     <div data-for="practice" hidden>

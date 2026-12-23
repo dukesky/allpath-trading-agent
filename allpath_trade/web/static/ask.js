@@ -68,7 +68,7 @@
       no.addEventListener("click", function () { rejecting(form, false); form.querySelector("button[type=submit]").focus(); });
       form.appendChild(no);
     }
-    if (open) { var first = fold.querySelector("input"); if (first) first.focus(); }
+    if (open) { var first = fold.querySelector("input"); if (first) first.focus({ preventScroll: true }); acts.scrollIntoView({ block: "nearest" }); }
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("form[data-reject] button[type=submit]");

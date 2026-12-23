@@ -21,7 +21,7 @@
     <h2 style="margin-top:20px">Lessons you accepted</h2>
     {% if lessons.active %}
       <ul class="plan-lines">
-        {% for l in lessons.active %}<li>{{ l.text }} <span class="s mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></li>{% endfor %}
+        {% for l in lessons.active %}<li>{{ l.text }} <span class="s mute">{{ l.ts|local_date }}{% if l.source_label %}, from {{ l.source_label }}{% endif %}</span></li>{% endfor %}
       </ul>
     {% else %}
       <p class="empty">No lessons yet. They are saved only when you accept one.</p>

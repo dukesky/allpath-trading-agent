@@ -62,3 +62,14 @@ def _no_alpaca_key_check(monkeypatch):
     from allpath_trade.web.routes import setup as setup_route
 
     monkeypatch.setattr(setup_route, "check_alpaca_keys", lambda key, secret, paper: None)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_market_caches():
+    """The web layer keeps prices for a minute or so, by ticker, for the
+    whole process. One test's AAPL must not be the next test's."""
+    from allpath_trade.web.api import market, portfolio
+    from allpath_trade.web.routes import dashboard
+
+    for cache in (market._bars_cache, portfolio._snapshot_cache, dashboard._quote_cache):
+        cache.clear()

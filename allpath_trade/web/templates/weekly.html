@@ -3,7 +3,7 @@
 {% block content %}
 <main class="page narrow" id="weekly-page">
   <a class="crumb" href="/plan">Your plan</a>
-  <div class="page-head"><h1>Weekly review</h1><span class="mute">week ending {{ review.week_end }} · {{ plan_account }}</span></div>
+  <div class="page-head"><h1>Weekly review</h1><span class="mute">week ending {{ review.week_end }}, {{ plan_account }}</span></div>
   <div class="prose">{% for p in paragraphs %}<p style="margin-bottom:12px">{{ p }}</p>{% endfor %}</div>
   <p class="hint">The figures are computed from your account and decisions. {{ 'The reading paragraph was written by the model and checked against those figures.' if review.prose_status == 'model' else 'No model-written paragraph is included this week.' }} Nothing here is a forecast or a recommendation to trade.</p>
   {% if review.facts.decisions %}

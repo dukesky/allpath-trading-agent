@@ -4,26 +4,33 @@
 (function () {
   "use strict";
   var V = window.V2, h = V.h, $ = function (id) { return document.getElementById(id); };
-  var S = { id: null, d: null, days: 180, live: null };
+  var S = { id: null, d: null, live: null };
 
   function load() {
     return V.api("/strategies/" + encodeURIComponent(S.id)).then(function (d) {
-      S.d = d; d.who_error = S.whoError; S.whoError = null; who(); head(); rules(); fires(); thesis(); pending(); versions(); chart();
+      S.d = d; d.who_error = S.whoError; S.whoError = null; who(); head(); rules(); fires(); thesis(); pending(); versions(); held();
     }).catch(function (e) { V.clear($("ws-rules")).appendChild(h("p", { class: "flash-err", text: "Could not load this strategy: " + e.message })); });
   }
   function who() { V.clear($("who")).appendChild(V.whoDecides(S.d, function (err) { S.whoError = err; load(); })); }
-  function chart() {
-    V.api("/chart/" + encodeURIComponent(S.d.ticker) + "?days=" + S.days + "&strategy_id=" + encodeURIComponent(S.id))
-      .then(function (c) { S.avg = V.cost(c.position); V.chart($("chart"), c, V.levels(S.d.rules, S.avg)); V.legend($("legend"), c); head(); })
-      .catch(function (e) { $("chart")._plot = null; V.clear($("chart")).appendChild(h("p", { class: "empty", text: "Chart unavailable: " + e.message })); });
-    V.api("/positions").then(function (x) { S.pos = (x.positions || []).filter(function (p) { return p.ticker === S.d.ticker; })[0] || null; S.held = true; head(); }).catch(function () {});
+  /* what is held, and the rules on a scale; the price chart is on the Desk */
+  function held() {
+    V.api("/positions").then(function (x) {
+      S.pos = (x.positions || []).filter(function (p) { return p.ticker === S.d.ticker; })[0] || null; S.held = true; head();
+    }).catch(function () {});
+  }
+  function lane() {
+    var d = S.d, price = (S.pos && S.pos.price) || d.price, lv = V.levels(d.rules.filter(function (r) { return r.state !== "disabled"; }), V.cost(S.pos));
+    $("ws-chart").href = "/#t=" + encodeURIComponent(d.ticker) + "&s=" + encodeURIComponent(d.id);
+    $("ws-levels").hidden = !price || !lv.length;
+    if (!$("ws-levels").hidden) V.clear($("ws-lane")).appendChild(V.lane(lv, price));
   }
   function head() {
     var d = S.d, pct = d.price && d.previous_close ? (d.price - d.previous_close) / d.previous_close * 100 : null;
     var p = S.pos, facts = [["Price", h("span", null, V.price(d.price) + " ", V.delta(null, pct))], ["Status", V.cap(d.status)]];
     if (p) facts.push(["Shares", V.qty(p.qty)], ["Value", V.money(p.market_value)], ["Total gain", p.cost_known === false ? h("span", { class: "mute", text: "Cost not known" }) : V.delta(p.total_pl, p.total_pl_pct)]);
     else if (S.held) facts.push(["Shares", "None held"]);
-    facts.push(["Nearest rule", V.nearest(V.levels(d.rules, S.avg), d.price) || "None on price"]);
+    facts.push(["Nearest rule", V.nearest(V.levels(d.rules, V.cost(S.pos)), d.price) || "None on price"]);
+    lane();
     V.clear($("ws-head")).appendChild(h("dl", { class: "facts", style: "margin-top:0" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
   }
   /* "Change" opens a small field and sends the request to the agent, which
@@ -150,12 +157,6 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     S.id = $("ws").getAttribute("data-strategy");
-    document.querySelectorAll("#range button").forEach(function (b) {
-      b.addEventListener("click", function () {
-        document.querySelectorAll("#range button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-        S.days = +b.getAttribute("data-days"); chart();
-      });
-    });
     $("ask-form").addEventListener("submit", function (e) { e.preventDefault(); send(); });
     $("ask-input").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
     load();

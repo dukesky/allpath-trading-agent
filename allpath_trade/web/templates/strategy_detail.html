@@ -9,14 +9,14 @@
 <main class="page" id="strategy-raw">
   <div class="page-head">
     <div>
-      <div class="crumb"><a href="/strategies">Strategies</a> · <a href="/strategies/{{ doc.id }}">{{ doc.name }}</a> · Raw file</div>
+      <div class="crumb"><a href="/strategies">Strategies</a> / <a href="/strategies/{{ doc.id }}">{{ doc.name }}</a> / Raw file</div>
       <h1>{{ doc.name }}</h1>
     </div>
     {% include "_account_chip.html" %}
     <span class="grow"></span>
     <a class="btn" href="/strategies/{{ doc.id }}">Open the workspace</a>
   </div>
-  <p class="mute" style="margin:-14px 0 12px">{{ doc.id }} · v{{ doc.version }} · {{ doc.authorization.value }}</p>
+  <p class="mute" style="margin:-14px 0 12px">{{ doc.id }}, v{{ doc.version }}, {{ doc.authorization.value }}</p>
   <div class="row raw-status">
     <span class="chip">{{ doc.status.value }}</span>
     {% if doc.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}

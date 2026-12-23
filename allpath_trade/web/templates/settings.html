@@ -162,7 +162,7 @@
     <div data-provider="local">
       <label>Server address</label>
       <input name="llm_base_url" value="{{ s.llm_base_url }}" placeholder="http://localhost:11434/v1" autocomplete="off">
-      <label>API key <span class="muted">(only if your server asks for one) · {{ masks['llm_local_api_key'] or 'not set' }}</span></label>
+      <label>API key <span class="muted">(only if your server asks for one), {{ masks['llm_local_api_key'] or 'not set' }}</span></label>
       <input name="llm_local_api_key" type="password" placeholder="Replace" autocomplete="off">
       <p class="hint">For a local server, type the model's name into all three boxes under "Choose the models yourself" (pick "Custom…").</p>
     </div>
@@ -193,7 +193,7 @@
     </details>
   </div>
   <div class="block">
-    <p class="muted">Alpaca · {{ 'paper' if s.alpaca_paper else 'LIVE' }}{% if practice and alpaca_ready %} · keys saved; the agent is using the practice account above{% elif practice %} · not needed while you use the practice account above{% endif %}</p>
+    <p class="muted">Alpaca {{ 'paper' if s.alpaca_paper else 'LIVE' }}{% if practice and alpaca_ready %}, keys saved; the agent is using the practice account above{% elif practice %}, not needed while you use the practice account above{% endif %}</p>
     {# A practice install with no Alpaca keys does not need any of this:
        the fields and their Alpaca-only explanation stay folded away. #}
     {% set alpaca_folded = practice and not alpaca_ready %}
@@ -494,10 +494,10 @@
   </form>
   {% else %}
   <div class="block">
-    <p class="muted">Cash {{ shadow.cash | money }} · {{ shadow.position_count }} position{{ 's' if shadow.position_count != 1 else '' }}</p>
+    <p class="muted">Cash {{ shadow.cash | money }}, {{ shadow.position_count }} position{{ 's' if shadow.position_count != 1 else '' }}</p>
     <p class="muted">
       Last change recorded: {{ shadow.last_audit_ts | ago if shadow.last_audit_ts else 'never' }}
-      {%- if shadow.oldest_price_ts %} · oldest price as of {{ shadow.oldest_price_ts | ago }}{% endif %}
+      {%- if shadow.oldest_price_ts %}, oldest price as of {{ shadow.oldest_price_ts | ago }}{% endif %}
     </p>
   </div>
   <div class="block">

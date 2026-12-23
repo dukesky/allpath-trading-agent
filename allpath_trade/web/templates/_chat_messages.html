@@ -52,7 +52,7 @@
    only shows `activity` on the response to the POST /chat/send that just
    ran, never on a plain GET, so a page reload never renders a past turn's
    tools as if live. #}
-{% if activity %}<div class="activity">{{ activity | join(' · ') }}</div>{% endif %}
+{% if activity %}<div class="activity">{{ activity | join(', ') }}</div>{% endif %}
 {# This loop is filtered by `source == 'chat'`, NOT by `kind` -- any new
    pending kind that can carry source='chat' MUST get an explicit branch
    here, or it silently inherits whichever branch happens to match first.
@@ -68,7 +68,7 @@
      second, weaker way to approve the same row. #}
   <div class="card">
     <div class="src">strategy draft {{ id }}</div>
-    <h3>{{ 'New strategy' if item['is_new'] else 'Change to your strategy' }} · {{ item['ticker'] }}</h3>
+    <h3>{{ 'New strategy' if item['is_new'] else 'Change to your strategy' }}, {{ item['ticker'] }}</h3>
     <p>
       Strategy draft {{ id }} is waiting for your review —
       decide on it under <a href="/reviews">Action needed</a>.

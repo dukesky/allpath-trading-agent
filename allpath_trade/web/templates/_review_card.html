@@ -15,7 +15,7 @@
 {% set from_rule = item['source'] != 'chat' and is_order %}
 <{{ 'article' if pending else 'details' }} class="card{{ '' if pending else ' done' }}" id="review-{{ item['id'] }}">
   {% if not pending %}<summary><span class="t">{{ item['headline'] }}</span> <span class="w">{% include "_review_outcome.html" %}</span></summary>{% endif %}
-  <div class="src" title="{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}"><span class="from">{{ (source_words.get(item['source'], item['source']) or '?') }} · {{ item['ts'] | ago }}</span></div>
+  <div class="src" title="{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}"><span class="from">{{ (source_words.get(item['source'], item['source']) or '?') }}, {{ item['ts'] | ago }}</span></div>
   <h3>{{ item['headline'] }}</h3>
   {% if revision and item.get('changes') and (item['changes'] | length > 1 or item['is_new']) %}
   <ul class="changes">{% for c in item['changes'] %}<li>{{ c }}</li>{% endfor %}</ul>
@@ -99,6 +99,7 @@
     <p>{% if src.startswith('http://') or src.startswith('https://') %}<a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a>{% else %}{{ src }}{% endif %}</p>
     {% endfor %}
     {% endif %}
+    {% if item['hold_reason'] %}<p>Held for human: {{ item['hold_reason'] }}</p>{% endif %}
     {% if revision %}<p><strong>The exact change</strong></p>
     {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}{% endif %}
     <p class="mute">{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}</p>

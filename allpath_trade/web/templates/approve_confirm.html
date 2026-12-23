@@ -19,10 +19,10 @@
   <main class="solo">
     <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-logo"/></svg>allpath trade</div>
     <article class="card">
-      <div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> <span>· Review #{{ review_id }}{% if kind == 'strategy_revision' %} · {{ source_words.get(proposer, proposer) or '?' }}{% if is_new %} · New strategy{% endif %}{% endif %}</span></div>
+      <div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> <span>Review #{{ review_id }}{% if kind == 'strategy_revision' %}, {{ source_words.get(proposer, proposer) or '?' }}{% if is_new %}, new strategy{% endif %}{% endif %}</span></div>
       <h1>{{ headline }}</h1>
       {% if kind == 'strategy_revision' and changes and (changes | length > 1 or is_new) %}<ul class="changes">{% for c in changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
-      {% if kind == 'option_order' and amount_label %}<p class="note">{{ side }} {{ ticker }} · {{ amount_label }}</p>{% endif %}
+      {% if kind == 'option_order' and amount_label %}<p class="note">{{ side }} {{ ticker }}. {{ amount_label }}</p>{% endif %}
       {% if condition and source != 'chat' %}<div class="note">{% with cond=condition, lead='Your rule: when', raw_lead='Your rule:' %}{% include "_rule_condition.html" %}{% endwith %}</div>{% endif %}
       {% if brief %}<div class="decision-brief">{% for label, text in brief %}<p><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}</div>{% endif %}
       {% if no_analysis %}<div class="caution">No agent analysis: {{ no_analysis_reason }}. Check this order yourself before approving.</div>{% endif %}

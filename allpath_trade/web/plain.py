@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import re
 import sqlite3
+from datetime import date
 
 import yaml
 
@@ -170,6 +171,10 @@ def event_title(names: Names, ev: dict) -> str:
     if kind == "strategy_version":
         said = names.strategy(ev.get("strategy_id"))
         return f"{said[:1].upper()}{said[1:]} saved, version {ev['version']}"
+    if kind == "report":
+        day = date.fromisoformat(ev["report_date"])
+        failed = "" if ev["title"].endswith(ev["report_date"]) else ", not finished"
+        return f"Nightly review for {day:%b} {day.day}{failed}"
     if kind == "memory":
         return memory_title(names, ev["memory_action"], ev["memory_layer"], ev["memory_key"])
     if kind == "order":

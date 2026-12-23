@@ -405,9 +405,9 @@ STRATEGY_FILES = {
 REPORT_BODY = """\
 ## Day summary
 Sample report (demo data). Equity -0.3% on the day as NVDA gave back 2.5%.
-One rule fired: **nvda-ai-infra / add-on-pullback** (price 212.40 < 215,
-weight 8.3% < 12%). The strategy is `confirm`, so the order is waiting on
-the Pending page instead of executing.
+One rule fired: **NVDA, add on pullback** (the price, $212.40, is below $215
+and the weight, 8.3%, is under 12%). You asked to decide each time, so the
+order is waiting under Action needed.
 
 ## Per-strategy check
 - **NVDA - AI infrastructure core position:** thesis intact; the pullback
@@ -420,8 +420,8 @@ the Pending page instead of executing.
   stops whenever a position is more than 10% in profit.
 
 ## Proposed revisions
-- **aapl-services:** raise the stop from 225 to 245. Queued on Pending for
-  your approval (nothing changes until you approve it).
+- **AAPL:** raise the stop from $225 to $245. It is under Action needed;
+  nothing changes until you approve it.
 """
 
 

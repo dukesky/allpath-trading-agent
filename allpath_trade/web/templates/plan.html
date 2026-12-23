@@ -17,7 +17,7 @@
     {% for e in plan.pending_edits %}
     <div class="edit-row" id="plan-edit-{{ e.id }}">
       <div>
-        <b>Plan edit {{ e.id }}</b> <span class="mute">· {{ e.ts|local_date }} · {{ 'imported from your profile notes' if e.source == 'interview' else 'proposed by the agent in chat' }}</span>
+        <b>Plan edit {{ e.id }}</b> <span class="mute">{{ e.ts|local_date }}, {{ 'imported from your profile notes' if e.source == 'interview' else 'proposed by the agent in chat' }}</span>
         <ul class="plan-lines">{% for line in e.summary %}<li>{{ line }}</li>{% endfor %}</ul>
         {% if e.reason %}<p class="mute">Why: {{ e.reason }}</p>{% endif %}
       </div>
@@ -51,14 +51,14 @@
     <h2>Lessons</h2>
     {% for l in lessons.proposed %}
     <div class="edit-row" id="lesson-{{ l.id }}">
-      <div><span class="mute">Proposed</span> {{ l.text }} <span class="mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></div>
+      <div><span class="mute">Proposed</span> {{ l.text }} <span class="mute">{{ l.ts|local_date }}{% if l.source_label %}, from {{ l.source_label }}{% endif %}</span></div>
       <form method="post" action="/plan/lessons/{{ l.id }}/accept"><button class="btn small pri" type="submit">Accept</button></form>
       <form method="post" action="/plan/lessons/{{ l.id }}/decline"><button class="btn small" type="submit">Decline</button></form>
     </div>
     {% endfor %}
     {% for l in lessons.active %}
     <div class="edit-row" id="lesson-{{ l.id }}">
-      <div>{{ l.text }} <span class="mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></div>
+      <div>{{ l.text }} <span class="mute">{{ l.ts|local_date }}{% if l.source_label %}, from {{ l.source_label }}{% endif %}</span></div>
       <form method="post" action="/plan/lessons/{{ l.id }}/retire"><button class="btn small" type="submit">Retire</button></form>
     </div>
     {% endfor %}
