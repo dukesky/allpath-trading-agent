@@ -6,6 +6,7 @@ import yaml
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from allpath_trade import owner_controls
 from allpath_trade.regime import follow_regime
 from allpath_trade.strategy.loader import (
     atomic_write_text,
@@ -219,6 +220,7 @@ def detail(request: Request, strategy_id: str) -> HTMLResponse:
         "yaml_text": path.read_text() if path.exists() else "",
         "versions": c.strategies.versions(strategy_id)[:_MAX_VERSIONS_SHOWN],
         "pending_revisions": pending_revisions,
+        "authorization_control": owner_controls.authorization_control(c),
         "error": request.query_params.get("error"), **nav_context(request)})
 
 
@@ -245,6 +247,22 @@ def toggle_notify_email(request: Request, strategy_id: str) -> Response:
                               allow_unicode=True)
     atomic_write_text(path, new_text)
     c.strategies.snapshot_version(updated, "notify_email toggled via web")
+    return RedirectResponse(f"/strategies/{strategy_id}", status_code=303)
+
+
+@router.post("/strategies/{strategy_id}/authorization")
+def change_authorization(request: Request, strategy_id: str, authorization: str = Form(""),
+                         confirm: str = Form(""), expected: str = Form("")) -> Response:
+    """The owner sets who decides (allpath_trade/owner_controls.py, the same
+    call as the /api/v1 endpoint)."""
+    c = bundle(request)
+    if not is_valid_strategy_id(strategy_id) or _find_doc(c, strategy_id) is None:
+        return _not_found(request, c, "Strategy not found")
+    try:
+        owner_controls.set_authorization(c, strategy_id, authorization, confirm=confirm,
+                                         expected=expected)
+    except owner_controls.OwnerControlError as exc:
+        return error_redirect(f"/strategies/{strategy_id}", f"Not processed: {exc}")
     return RedirectResponse(f"/strategies/{strategy_id}", status_code=303)
 
 

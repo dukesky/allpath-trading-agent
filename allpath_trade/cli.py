@@ -197,6 +197,7 @@ def prepare_demo(workdir: Path, host: str):
     if not store.get("WEB_TOKEN"):
         store.set("WEB_TOKEN", token)
     settings = store.load()
+    broker = DemoBroker()
     conn = connect(settings.db_path)
     try:
         seed_demo(conn, settings.strategies_dir, settings.memory_dir)
@@ -205,6 +206,7 @@ def prepare_demo(workdir: Path, host: str):
         # is the real model's, as before.
         if isinstance(build_demo_llm(settings), DemoLLM):
             seed_sample_chat(conn)
+        broker.replay(conn)
     finally:
         conn.close()
     data = DemoData()
@@ -212,7 +214,7 @@ def prepare_demo(workdir: Path, host: str):
     def builder(s, b, c):
         return build_components(s, b, c, data=data)
 
-    app = create_app(settings, broker=DemoBroker(), start_scheduler=False,
+    app = create_app(settings, broker=broker, start_scheduler=False,
                      builder=builder, llm_builder=build_demo_llm)
     # The sign-in page names the demo's well-known token instead of sending a
     # visitor to an .env file they never made. Never on a bind other machines
@@ -241,6 +243,7 @@ def cmd_demo(workdir: str | None, host: str, port: int | None, *,
     path = (Path(workdir).expanduser().resolve() if workdir
             else Path(tempfile.mkdtemp(prefix="allpath-demo-")))
     app, token = prepare_demo(path, host)
+    app.state.listening_on = (host, port)
     shown = ("localhost" if host in {"127.0.0.1", "localhost"}
              else f"[{host}]" if ":" in host else host)
     address = f"http://{shown}:{port}"
@@ -1237,7 +1240,7 @@ def main(argv: list[str] | None = None,
     p_demo = sub.add_parser(
         "demo", help="tour the web UI on sample data, no keys needed",
         description="Start the web UI on seeded sample data in its own "
-                    "working directory: a static demo portfolio, simulated "
+                    "working directory: a demo portfolio, simulated "
                     "fills, offline sample prices, no scheduler, no "
                     "Telegram, no email. Never reads or writes the .env, "
                     "database, strategies or memory of the current directory.")

@@ -74,7 +74,6 @@ def test_demo_broker_account_adds_up():
 
 def test_demo_broker_simulates_fills_in_memory():
     b = DemoBroker()
-    before = b.get_positions()
     order = b.submit_order(OrderIntent(ticker="NVDA", side=OrderSide.BUY,
                                        notional=Decimal(2000), reason="t"))
     assert order.status == OrderStatus.FILLED
@@ -84,7 +83,8 @@ def test_demo_broker_simulates_fills_in_memory():
     assert b.get_order(order.id) == order
     assert b.get_orders(open_only=True) == []
     assert b.get_orders(open_only=False) == [order]
-    assert b.get_positions() == before  # the sample portfolio never moves
+    # The fill moves this broker's own shares (tests/test_usability_bugs.py).
+    assert next(p for p in b.get_positions() if p.ticker == "NVDA").qty == 40 + order.filled_qty
 
 
 def test_demo_broker_refuses_unknown_tickers_and_orders():

@@ -311,11 +311,13 @@ def _notify_shadow_edit_queued(c, b, review_id: int, action_title: str) -> None:
 def _listening(request: Request, s: Settings) -> dict:
     """What the Access section says the app listens on. `allpath-trade start`
     (V2 track C) binds 127.0.0.1 on a port of its own choosing, whatever
-    WEB_HOST/WEB_PORT say; every other start shows the settings as before."""
+    WEB_HOST/WEB_PORT say; `demo` records the host and port it really uses;
+    every other start shows the settings as before."""
     started = getattr(request.app.state, "started_on", None)
     if started:
         return {"address": f"{started[0]}:{started[1]}", "local_only": True}
-    return {"address": f"{s.web_host}:{s.web_port}", "local_only": False}
+    host, port = getattr(request.app.state, "listening_on", None) or (s.web_host, s.web_port)
+    return {"address": f"{host}:{port}", "local_only": False}
 
 
 @router.get("/settings", response_class=HTMLResponse)

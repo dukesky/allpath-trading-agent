@@ -21,12 +21,13 @@ from __future__ import annotations
 
 import concurrent.futures
 import time
+from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Request
 
 from allpath_trade.broker.unconfigured import UnconfiguredBroker
-from allpath_trade.scheduler import is_market_hours
+from allpath_trade.scheduler import is_market_hours, today_et_date
 from allpath_trade.strategy.model import StrategyStatus
 from allpath_trade.web.api.common import api_bundle, num
 from allpath_trade.web.routes import dashboard as dashboard_route
@@ -78,6 +79,13 @@ def sentinel_line(c, b) -> dict:
         broker_unconfigured=isinstance(b.broker, UnconfiguredBroker))
 
 
+def forget_snapshot(account: str) -> None:
+    """Drop the short cache for `account`, so the figures read right after
+    an order was placed show it."""
+    for key in [k for k in _snapshot_cache if k[0] == account]:
+        _snapshot_cache.pop(key, None)
+
+
 def portfolio_snapshot(c, b, *, use_cache: bool = True) -> dict:
     """Account summary + positions for bundle `b`. Never raises: a broker
     failure comes back as `broker_error` with empty figures."""
@@ -117,6 +125,12 @@ def portfolio_snapshot(c, b, *, use_cache: bool = True) -> dict:
             bought_today = b.broker.bought_today()
         except Exception:  # noqa: BLE001 -- fall back to the previous-close basis
             bought_today = None
+    unknown_cost: set[str] = set()
+    if hasattr(b.broker, "cost_unknown_tickers"):
+        try:
+            unknown_cost = set(b.broker.cost_unknown_tickers())
+        except Exception:  # noqa: BLE001 -- the figures themselves still show
+            unknown_cost = {p.ticker for p in positions}
     for p in positions:
         quote = (dashboard_route.cached_quote(c.data, p.ticker)
                  if time.monotonic() < deadline else None)
@@ -139,11 +153,18 @@ def portfolio_snapshot(c, b, *, use_cache: bool = True) -> dict:
         if price is None and p.qty:
             price = p.market_value / p.qty
         cost = p.qty * p.avg_entry_price
+        cost_known = p.ticker not in unknown_cost
+        pl_pct = float(p.unrealized_pl / cost * 100) if cost else None
         rows.append({
             "ticker": p.ticker, "qty": num(p.qty),
             "avg_entry_price": num(p.avg_entry_price), "price": num(price),
             "market_value": num(p.market_value), "unrealized_pl": num(p.unrealized_pl),
-            "unrealized_pl_pct": (float(p.unrealized_pl / cost * 100) if cost else None),
+            "unrealized_pl_pct": pl_pct,
+            # Total P/L of the shares held now. None when the ledger only has
+            # a placeholder cost (a holding synced without one).
+            "cost_known": cost_known,
+            "total_pl": num(p.unrealized_pl) if cost_known else None,
+            "total_pl_pct": pl_pct if cost_known else None,
             "day_change": num(day_change), "day_change_pct": day_change_pct,
             "weight_pct": (float(p.market_value / equity * 100) if equity else None),
             "strategy": owners.get(p.ticker),
@@ -188,6 +209,26 @@ def portfolio(request: Request) -> dict:
     snap = portfolio_snapshot(c, b)
     return {k: v for k, v in snap.items() if k != "positions"} | {
         "position_count": len(snap["positions"])}
+
+
+@router.get("/portfolio/return")
+def portfolio_return(request: Request) -> dict:
+    """Total return since a stated date, and against the S&P 500 over the
+    same dates (web/account_return.py says when it is left out)."""
+    from allpath_trade.web.account_return import account_return
+    from allpath_trade.web.api.benchmarks import FETCH_BUDGET_SECONDS, cached_closes
+
+    _account, c, b = api_bundle(request)
+    snap = portfolio_snapshot(c, b)
+    history: list = []
+    if snap["broker"] not in ("shadow", "practice") and snap["equity"] is not None:
+        history = dashboard_route._cached_equity_history(b.broker, "1y", 365)
+    return {"account": snap["account"], "broker_error": snap["broker_error"],
+            **account_return(
+                b.broker, equity=snap["equity"], today=date.fromisoformat(today_et_date()),
+                history=history,
+                closes=lambda: cached_closes(c.data, "SPY",
+                                             time.monotonic() + FETCH_BUDGET_SECONDS))}
 
 
 @router.get("/positions")

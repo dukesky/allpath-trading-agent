@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from allpath_trade.web import last_seen, timeline
+from allpath_trade.web import last_seen, timeline, timeline_query
 from allpath_trade.web.api.common import api_bundle
 
 router = APIRouter()
@@ -17,7 +17,16 @@ router = APIRouter()
 @router.get("/events")
 def list_events(request: Request, since: str | None = Query(None),
                 until: str | None = Query(None), kinds: str | None = Query(None),
-                limit: int = Query(200)) -> dict:
+                limit: int = Query(200), q: str = Query("", max_length=200),
+                ticker: str | None = Query(None), date_: str | None = Query(None, alias="date"),
+                days: int | None = Query(None), minor: bool = Query(True),
+                grouped: bool = Query(False)) -> dict:
+    """The feed, newest first. `date` (with `days`, default 14) shows the
+    New York days ending with that one, instead of `since`/`until`. `q` and
+    `ticker` filter; `minor=0` leaves out memory writes and strategy saves.
+    `empty`, `next_older` and `next_newer` (within the same filters) tell a
+    page where to go when a window has nothing; `truncated` says `limit` cut
+    the list. `grouped=1` adds `groups`, where one order is one entry."""
     account, _c, b = api_bundle(request)
     since_dt, until_dt = timeline.parse_bound(since), timeline.parse_bound(until)
     if since and since_dt is None:
@@ -28,11 +37,44 @@ def list_events(request: Request, since: str | None = Query(None),
     if wanted and not wanted <= set(timeline.KINDS):
         raise HTTPException(status_code=400,
                             detail=f"kinds must be among {', '.join(timeline.KINDS)}")
-    evts = timeline.events(b.conn, account, since=since_dt, until=until_dt,
-                           kinds=wanted, limit=max(1, min(limit, 1000)))
-    return {"account": account, "since": since_dt.isoformat() if since_dt else None,
+    window = None
+    if date_ is None and days is not None:
+        raise HTTPException(status_code=400, detail="days needs a date")
+    if date_ is not None:
+        if since or until:
+            raise HTTPException(status_code=400, detail="use date, or since and until, not both")
+        days = 14 if days is None else days
+        try:
+            if len(date_) != 10 or not 1 <= days <= 366:
+                raise ValueError
+            since_dt, until_dt = timeline_query.window_for(date.fromisoformat(date_), days)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD and days "
+                                                        "between 1 and 366") from exc
+        window = {"date": date_, "days": days}
+    symbol = None
+    if ticker:
+        symbol = timeline_query.clean_ticker(ticker)
+        if symbol is None:
+            raise HTTPException(status_code=400, detail="that is not a ticker symbol")
+    keep = timeline_query.make_filter(b, q=q, ticker=symbol, minor=minor)
+    limit = max(1, min(limit, 1000))
+    evts = timeline.events(b.conn, account, since=since_dt, until=until_dt, kinds=wanted,
+                           limit=limit + 1, keep=keep,
+                           scan=timeline_query.SCAN if keep is not None else None)
+    truncated = len(evts) > limit
+    evts = evts[:limit]
+    body = {"account": account, "since": since_dt.isoformat() if since_dt else None,
             "until": until_dt.isoformat() if until_dt else None,
-            "count": len(evts), "events": evts}
+            "count": len(evts), "events": evts, "empty": not evts, "truncated": truncated,
+            "window": window,
+            "next_older": (timeline_query.next_older(b, since_dt, kinds=wanted, keep=keep)
+                           if since_dt else None),
+            "next_newer": (timeline_query.next_newer(b, until_dt, kinds=wanted, keep=keep)
+                           if until_dt else None)}
+    if grouped:
+        body["groups"] = timeline_query.group(b, evts)
+    return body
 
 
 def parse_day(raw: str) -> date:

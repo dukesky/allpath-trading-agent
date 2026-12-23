@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from urllib.parse import quote
 
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from allpath_trade import owner_controls
 from allpath_trade.memory.store import LAYER_BUDGETS, MemoryStoreError
 from allpath_trade.web.account_ctx import bundle
 from allpath_trade.web.routes.dashboard import nav_context
@@ -78,5 +81,38 @@ def memory(request: Request) -> HTMLResponse:
         "layers": layers,
         "log": log,
         "active_tab": tab,
+        # The owner's edit and forget: the open tab's entries with their ids,
+        # and whether (and why not) they can be changed.
+        "memory_control": {
+            **(view := owner_controls.memory_view(b)),
+            "layers": [s for s in view["layers"] if s["layer"] == tab]},
+        "error": request.query_params.get("error"),
+        "notice": request.query_params.get("notice"),
         **nav_context(request),
     })
+
+
+def _back(layer: str, *, notice: str = "", error: str = "") -> RedirectResponse:
+    tab = layer if layer in LAYER_BUDGETS else "profile"
+    said = f"notice={quote(notice)}" if notice else f"error={quote(error)}"
+    return RedirectResponse(f"/memory?tab={tab}&{said}", status_code=303)
+
+
+@router.post("/memory/edit")
+def edit(request: Request, layer: str = Form(""), key: str = Form(""),
+         entry_id: str = Form(""), text: str = Form("")) -> RedirectResponse:
+    try:
+        owner_controls.edit_entry(bundle(request), layer, key, entry_id, text)
+    except owner_controls.OwnerControlError as exc:
+        return _back(layer, error=str(exc))
+    return _back(layer, notice="Saved. The agent reads the new text from now on.")
+
+
+@router.post("/memory/forget")
+def forget(request: Request, layer: str = Form(""), key: str = Form(""),
+           entry_id: str = Form("")) -> RedirectResponse:
+    try:
+        owner_controls.forget_entry(bundle(request), layer, key, entry_id)
+    except owner_controls.OwnerControlError as exc:
+        return _back(layer, error=str(exc))
+    return _back(layer, notice="Forgotten. The old text stays in the change log only.")

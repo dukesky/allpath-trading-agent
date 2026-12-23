@@ -163,6 +163,11 @@ class ShadowLedger(Broker):
                 (str(price), now.isoformat(), intent.ticker))
         return order
 
+    def order_note(self, order_id: str) -> str:
+        """Why an order was rejected, as the ledger noted it ("" for none)."""
+        row = self._get_order_row(order_id)
+        return str(row["note"] or "") if row is not None else ""
+
     def cancel_order(self, order_id: str) -> None:
         # Nothing is ever "open" (see get_orders) -- there is no in-flight
         # order to cancel. A genuine no-op, not an error: callers that

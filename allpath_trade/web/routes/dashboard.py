@@ -645,6 +645,15 @@ def notice_redirect(target: str, message: str) -> RedirectResponse:
     return RedirectResponse(f"{target}?notice={quote(message)}", status_code=303)
 
 
+def recent_trades(journal, limit: int) -> list:
+    """The latest `limit` trades by their date, newest first. `recent` goes
+    by row number, which is not date order when older trades were recorded
+    later (the demo's sample trades)."""
+    rows = journal.recent(limit=max(limit, 200))
+    return sorted(rows, key=lambda r: (_parse_heartbeat_ts(r["ts"]), r["id"]),
+                  reverse=True)[:limit]
+
+
 @router.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request,
               range_key: str = Query(_DEFAULT_RANGE, alias="range")) -> HTMLResponse:
@@ -797,7 +806,7 @@ def dashboard(request: Request,
         "price_as_of": price_as_of,
         "broker_error": broker_error, "broker_unconfigured": broker_unconfigured,
         "strategy_cards": strategy_cards,
-        "strategy_errors": errors, "trades": b.journal.recent(limit=8),
+        "strategy_errors": errors, "trades": recent_trades(b.journal, 8),
         "sentinel_status": sentinel_status, "market_open": market_open,
         "breaker_tripped": breaker_tripped,
         "range": range_key, "range_labels": _RANGE_LABELS,

@@ -25,6 +25,7 @@ import difflib
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
 from allpath_trade.scheduler import ET
@@ -32,12 +33,18 @@ from allpath_trade.scheduler import ET
 KINDS = ("rule_fire", "review_created", "review_resolved", "order", "fill",
          "report", "memory", "strategy_version", "observation", "plan_edit")
 
+# Bookkeeping a reader can fold away: what the agent wrote to its memory, and
+# each saved copy of a strategy file.
+MINOR_KINDS = {"memory", "strategy_version"}
+
 # `sentinel` observations restate a rule fire the feed already shows from
 # `rule_fires`; `sentinel_error` repeats on every tick while a data source is
 # down. Both stay in the database -- they are just not timeline events.
 _QUIET_OBSERVATION_SOURCES = {"sentinel", "sentinel_error"}
 
 _DETAIL_MAX = 400
+
+_MEMORY_WORDS = {"owner_edit": "You edited a memory", "owner_forget": "You removed a memory"}
 
 
 def parse_ts(raw: str | None) -> datetime | None:
@@ -215,9 +222,13 @@ def analysis_line(raw) -> str:
 
 def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = None,
            until: datetime | None = None, kinds: set[str] | None = None,
-           limit: int = 500) -> list[dict]:
+           limit: int = 500, keep: Callable[[dict], bool] | None = None,
+           scan: int | None = None) -> list[dict]:
     """Every event for `account` in `[since, until)`, newest first, at most
-    `limit`. `kinds` restricts to a subset of `KINDS`."""
+    `limit`. `kinds` restricts to a subset of `KINDS`; `keep` sees each
+    event before its detail is shortened and says whether it belongs, with
+    `scan` as how many rows per table to look through for it."""
+    rows_max = max(limit, scan or 0)
     want = set(KINDS) if not kinds else (set(kinds) & set(KINDS))
     out: list[dict] = []
 
@@ -228,6 +239,9 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
             for key in ("ticker", "strategy_id", "rule_id", "review_id", "link"):
                 ev.setdefault(key, None)
             ev.setdefault("tone", "info")
+            ev["minor"] = ev["kind"] in MINOR_KINDS
+            if keep is not None and not keep(ev):
+                return
             ev["detail"] = _clip(ev.get("detail"))
             ev["et_date"] = parsed.astimezone(ET).date().isoformat()
             out.append(ev)
@@ -236,7 +250,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
         sql, params = _range_sql("ts", since, until)
         for r in conn.execute(
                 "SELECT id, strategy_id, rule_id, ts FROM rule_fires WHERE account = ?"
-                + sql + " ORDER BY id DESC LIMIT ?", [account, *params, limit * 2]):
+                + sql + " ORDER BY id DESC LIMIT ?", [account, *params, rows_max * 2]):
             add({"id": f"fire:{r['id']}", "ts": r["ts"], "kind": "rule_fire",
                  "title": f"Rule fired: {r['strategy_id']} / {r['rule_id']}",
                  "detail": "", "strategy_id": r["strategy_id"],
@@ -249,7 +263,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
         rows = {}
         if "review_created" in want:
             for r in conn.execute("SELECT * FROM pending_reviews WHERE account = ?" + sql_c
-                                  + " ORDER BY id DESC LIMIT ?", [account, *params_c, limit * 2]):
+                                  + " ORDER BY id DESC LIMIT ?", [account, *params_c, rows_max * 2]):
                 rows[r["id"]] = r
                 snapshot = _loads(r["snapshot"]) or {}
                 detail = analysis_line(r["agent_analysis"])
@@ -257,7 +271,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                     detail = (f"Trigger: {r['condition']} at {_money(snapshot['price'])}. "
                               + detail).strip()
                 elif r["kind"] == "strategy_revision":
-                    detail = detail or _clip(snapshot.get("rationale"))
+                    detail = detail or str(snapshot.get("rationale") or "")
                 add({"id": f"review:{r['id']}", "ts": r["ts"], "kind": "review_created",
                      "title": review_title(r), "detail": _with_reason(r, detail),
                      "ticker": r["ticker"],
@@ -269,7 +283,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
         if "review_resolved" in want:
             for r in conn.execute(
                     "SELECT * FROM pending_reviews WHERE account = ? AND resolved_ts IS NOT NULL"
-                    + sql_r + " ORDER BY id DESC LIMIT ?", [account, *params_r, limit * 2]):
+                    + sql_r + " ORDER BY id DESC LIMIT ?", [account, *params_r, rows_max * 2]):
                 word = _RESOLVED_WORD.get(r["status"], r["status"].replace("_", " ").title())
                 # Track B records who resolved it; say so when it was not the owner.
                 if "resolved_by" in r.keys() and r["resolved_by"] == "agent":  # noqa: SIM118
@@ -302,9 +316,15 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                      "review_kind": r["kind"], "tone": tone})
 
     if want & {"order", "fill"}:
+        # An order placed on Friday evening can fill on Monday: look at both
+        # dates, or the fill is missing from the day it happened.
         sql, params = _range_sql("ts", since, until)
+        if sql:
+            sql_f, params_f = _range_sql("filled_at", since, until)
+            sql = f" AND ((1=1{sql}) OR (1=1{sql_f}))"
+            params = [*params, *params_f]
         for r in conn.execute("SELECT * FROM trades WHERE account = ?" + sql
-                              + " ORDER BY id DESC LIMIT ?", [account, *params, limit * 2]):
+                              + " ORDER BY id DESC LIMIT ?", [account, *params, rows_max * 2]):
             # Whole dollars as the order card's title says them ("$6,000").
             size = (f"{_qty(r['qty'])} sh" if r["qty"] else _amount(r["notional"]))
             side = (r["side"] or "").lower()
@@ -342,7 +362,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
         sql, params = _range_sql("created_at", since, until)
         for r in conn.execute("SELECT id, date, summary, status, created_at FROM reports"
                               " WHERE account = ?" + sql + " ORDER BY id DESC LIMIT ?",
-                              [account, *params, limit]):
+                              [account, *params, rows_max]):
             add({"id": f"report:{r['id']}", "ts": r["created_at"], "kind": "report",
                  "title": f"Nightly review for {r['date']}"
                           + ("" if r["status"] == "ok" else f" ({r['status']})"),
@@ -353,18 +373,19 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
         sql, params = _range_sql("ts", since, until)
         for r in conn.execute("SELECT id, ts, layer, key, action, before, after FROM memory_log"
                               " WHERE account = ?" + sql + " ORDER BY id DESC LIMIT ?",
-                              [account, *params, limit]):
+                              [account, *params, rows_max]):
             where = f"{r['layer']}/{r['key']}" if r["key"] else r["layer"]
             add({"id": f"memory:{r['id']}", "ts": r["ts"], "kind": "memory",
-                 "title": f"Memory {r['action']}: {where}",
+                 "title": f"{_MEMORY_WORDS.get(r['action'], 'Memory ' + r['action'])}: {where}",
                  "detail": memory_change(r["before"], r["after"]),
+                 "memory_layer": r["layer"], "memory_key": r["key"],
                  "link": "/memory"})
 
     if "strategy_version" in want:
         sql, params = _range_sql("ts", since, until)
         for r in conn.execute("SELECT id, strategy_id, version, ts, reason FROM strategy_versions"
                               " WHERE account = ?" + sql + " ORDER BY id DESC LIMIT ?",
-                              [account, *params, limit]):
+                              [account, *params, rows_max]):
             add({"id": f"version:{r['id']}", "ts": r["ts"], "kind": "strategy_version",
                  "title": f"{r['strategy_id']} saved as v{r['version']}",
                  "detail": r["reason"], "strategy_id": r["strategy_id"],
@@ -376,7 +397,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
         for r in conn.execute(
                 "SELECT id, ts, source, subject, text FROM observations WHERE account = ?"
                 f" AND source NOT IN ({marks})" + sql + " ORDER BY id DESC LIMIT ?",
-                [account, *sorted(_QUIET_OBSERVATION_SOURCES), *params, limit]):
+                [account, *sorted(_QUIET_OBSERVATION_SOURCES), *params, rows_max]):
             add({"id": f"obs:{r['id']}", "ts": r["ts"], "kind": "observation",
                  "title": f"Note ({r['source']})" + (f": {r['subject']}" if r["subject"] else ""),
                  "detail": r["text"], "ticker": r["subject"] if r["subject"]
@@ -391,7 +412,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                 "SELECT id, status, resolved_ts, summary, applied_version FROM plan_edits"
                 " WHERE account = ? AND status IN ('accepted', 'declined')"
                 " AND resolved_ts IS NOT NULL" + sql + " ORDER BY id DESC LIMIT ?",
-                [account, *params, limit]))
+                [account, *params, rows_max]))
         except sqlite3.OperationalError:  # no plan_edits table on this install
             rows = []
         for r in rows:
@@ -459,6 +480,12 @@ def summarize(evts: list[dict]) -> dict:
         parts.append(f"{counts['report']} daily reflection{'s' * (counts['report'] != 1)}")
     if counts["memory"]:
         parts.append(f"{counts['memory']} memory change{'s' * (counts['memory'] != 1)}")
+    if not parts:
+        # Only quieter kinds: still not "nothing".
+        for kind, word in (("review_resolved", "decision"), ("strategy_version", "strategy save"),
+                           ("plan_edit", "plan decision"), ("observation", "note")):
+            if counts[kind]:
+                parts.append(f"{counts[kind]} {word}{'s' * (counts[kind] != 1)}")
     sentence = ", ".join(parts) if parts else "Nothing happened"
     return {"counts": dict(counts), "sentence": sentence,
             "pending_created": [e["review_id"] for e in pending_now],
@@ -569,6 +596,12 @@ def day_view(b, day: date) -> dict:
     evts.reverse()  # the day reads top to bottom, oldest first
     report = b.reports.get(day.isoformat())
     memory = [e for e in evts if e["kind"] == "memory"]
+    summary = summarize(evts)
+    if report and not summary["counts"].get("report"):
+        # Written after midnight, so its own event belongs to the next day.
+        said = summary["sentence"]
+        summary["sentence"] = ("1 daily reflection" if said == "Nothing happened"
+                               else f"{said}, 1 daily reflection")
     return {
         "date": day.isoformat(), "account": account,
         "since": since.isoformat(), "until": until.isoformat(),
@@ -580,7 +613,7 @@ def day_view(b, day: date) -> dict:
         "events": evts,
         "diffs": _version_diffs(conn, account, since, until),
         "memory": memory,
-        "summary": summarize(evts),
+        "summary": summary,
         "prev": (day - timedelta(days=1)).isoformat(),
         "next": (day + timedelta(days=1)).isoformat(),
     }

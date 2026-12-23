@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from allpath_trade import owner_controls
 from allpath_trade.scheduler import today_et_date
 from allpath_trade.web.routes.dashboard import nav_context
 from allpath_trade.web.templating import templates
@@ -117,11 +118,19 @@ def workspace(request: Request, strategy_id: str) -> HTMLResponse:
         return strategies_route._not_found(request, b, "Strategy not found")
     doc = strategies_route._find_doc(b, strategy_id)
     if doc is None:
+        from allpath_trade.web.api.strategies import find_waiting_draft
+        from allpath_trade.web.routes.dashboard import notice_redirect
+
+        if find_waiting_draft(b, strategy_id) is not None:
+            return notice_redirect("/reviews", f"{strategy_id} is a draft waiting for your "
+                                               "answer. It gets its own page once you approve it.")
         return strategies_route._not_found(request, b, "Strategy not found")
     moves = [(to.value, label) for (frm, to), label in _MOVES.items() if frm == doc.status]
     return templates.TemplateResponse(request, "workspace.html", {
         "page": "strategies", "strategy_id": doc.id, "name": doc.name,
         "status": doc.status.value, "notify_email": doc.notify_email, "moves": moves,
+        "authorization": doc.authorization.value,
+        "authorization_control": owner_controls.authorization_control(b),
         "error": request.query_params.get("error"), **nav_context(request)})
 
 

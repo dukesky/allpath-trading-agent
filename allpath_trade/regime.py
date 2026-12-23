@@ -52,6 +52,22 @@ def invalid_regime_value(app_state: AppState, account: str) -> str | None:
     return value if value is not None and value not in REGIMES else None
 
 
+def regime_recorded(conn: sqlite3.Connection, account: str) -> bool:
+    """Whether `account` is, or ever was, under a recorded regime: a row in
+    `regime_events`, or (paper) any stored value, a mistyped one included.
+    The owner's hand controls are read-only then (allpath_trade/
+    owner_controls.py), so a running experiment changes only through
+    `regime set`. Fails safe: a database that cannot be read counts as
+    recorded. A stray `regime:shadow` value is ignored, as everywhere here."""
+    try:
+        if conn.execute("SELECT 1 FROM regime_events WHERE account = ? LIMIT 1",
+                        (account,)).fetchone() is not None:
+            return True
+        return account == "paper" and AppState(conn).get(regime_key(account)) is not None
+    except sqlite3.Error:
+        return True
+
+
 def regime_demands_confirm(app_state: AppState, account: str) -> bool:
     """True when no paper strategy may trade on its own authority: the paper
     regime is `human`, or a stored value is present but invalid (fail safe).

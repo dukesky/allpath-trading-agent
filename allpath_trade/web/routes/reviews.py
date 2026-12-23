@@ -8,7 +8,7 @@ import time
 
 import yaml
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from allpath_trade import card_brief, compact_cards
 from allpath_trade.agent.review import analysis_is_unparseable
@@ -565,8 +565,58 @@ def _locate_or_404(request: Request, review_id: int):
     return account, bundle_for(c, account)
 
 
+def _wants_json(request: Request) -> bool:
+    return "application/json" in request.headers.get("accept", "").lower()
+
+
+def _row_now(request: Request, review_id: int):
+    located = components(request).queue.locate(review_id)
+    return located if located is not None else (None, None)
+
+
 @router.post("/reviews/{review_id}/approve")
 def approve(request: Request, review_id: int) -> Response:
+    """Approve one item. A browser form gets the redirect it always got; a
+    client that sends `Accept: application/json` gets what really happened
+    as fields (web/approval_result.py). The approval itself is the same."""
+    account, before = _row_now(request, review_id)
+    response = _approve(request, review_id)
+    if account is not None:
+        from allpath_trade.web.api.portfolio import forget_snapshot
+
+        forget_snapshot(account)
+    if not _wants_json(request):
+        return response
+    return _approval_json(request, review_id, before, response)
+
+
+def _approval_json(request: Request, review_id: int, before, response: Response) -> JSONResponse:
+    from urllib.parse import parse_qs, urlsplit
+
+    from allpath_trade.web.approval_result import order_result
+
+    said = parse_qs(urlsplit(response.headers.get("location", "")).query)
+    text = (said.get("error") or said.get("notice") or [""])[0]
+    if before is None:
+        return JSONResponse({"ok": False, "review_id": review_id, "outcome": "not_found",
+                             "message": text}, status_code=404)
+    account, row = _row_now(request, review_id)
+    body = {"ok": False, "review_id": review_id, "account": account, "kind": row["kind"],
+            "ticker": row["ticker"], "strategy_id": row["strategy_id"], "status": row["status"],
+            "message": text}
+    if before["status"] != "pending" or text.startswith("Not processed"):
+        return JSONResponse({**body, "outcome": "not_processed"}, status_code=409)
+    if row["status"] == "pending":  # a revision or ledger change that no longer fits
+        return JSONResponse({**body, "outcome": "left_pending"}, status_code=409)
+    result = order_result(bundle_for(components(request), account), row)
+    if result is None:
+        return JSONResponse({**body, "ok": True, "outcome": "applied",
+                             "next": (said.get("next") or [None])[0]})
+    ok = result["outcome"] in ("filled", "partially_filled", "queued")
+    return JSONResponse({**body, **result, "ok": ok})
+
+
+def _approve(request: Request, review_id: int) -> Response:
     located = _locate_or_404(request, review_id)
     if located is None:
         return _back_to_reviews(f"Not processed: review {review_id} not found")
