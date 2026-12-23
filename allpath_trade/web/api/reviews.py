@@ -2,7 +2,8 @@
 
 Approving and rejecting stay exactly where they were: the existing
 `POST /reviews/{id}/approve` and `POST /reviews/{id}/reject` form endpoints
-(web/routes/reviews.py), unchanged. This module only describes rows, using
+(web/routes/reviews.py); approve answers with fields when asked for JSON
+(`Accept: application/json`). This module only describes rows, using
 the same decoration the Pending page applies (`reviews._decorate` and the
 `_attach_*` helpers) so a card on the Desk carries the same diff, price
 context, stop warning and staleness flag as the card on /reviews. Each item
@@ -138,5 +139,12 @@ def get_review(request: Request, review_id: int) -> dict:
     for status in ("pending", "resolved"):
         for item in decorated_reviews(c, b, status):
             if item["id"] == review_id:
-                return {"account": account, "review": item}
+                body = {"account": account, "review": item}
+                if status == "resolved":
+                    # What became of an approved order, as of now (a queued
+                    # one may have filled since). None for anything else.
+                    from allpath_trade.web.approval_result import order_result
+
+                    body["result"] = order_result(b, b.queue.get(review_id))
+                return body
     raise HTTPException(status_code=404, detail="review not found")

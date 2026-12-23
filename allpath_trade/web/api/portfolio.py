@@ -78,6 +78,13 @@ def sentinel_line(c, b) -> dict:
         broker_unconfigured=isinstance(b.broker, UnconfiguredBroker))
 
 
+def forget_snapshot(account: str) -> None:
+    """Drop the short cache for `account`, so the figures read right after
+    an order was placed show it."""
+    for key in [k for k in _snapshot_cache if k[0] == account]:
+        _snapshot_cache.pop(key, None)
+
+
 def portfolio_snapshot(c, b, *, use_cache: bool = True) -> dict:
     """Account summary + positions for bundle `b`. Never raises: a broker
     failure comes back as `broker_error` with empty figures."""
