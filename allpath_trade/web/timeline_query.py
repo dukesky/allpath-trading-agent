@@ -255,5 +255,5 @@ def group(b, evts: list[dict]) -> list[dict]:
                     "detail": mine[0]["detail"], "ticker": mine[0]["ticker"],
                     "strategy_id": mine[0]["strategy_id"], "review_id": rid,
                     "link": next((s["link"] for s in mine if s["link"]), None),
-                    "tone": last["tone"], "minor": False, "outcome": outcome, "steps": mine})
+                    "tone": mine[-1]["tone"], "minor": False, "outcome": outcome, "steps": mine})
     return out

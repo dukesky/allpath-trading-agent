@@ -312,7 +312,6 @@ def _serve(settings: Settings, host: str | None, port: int | None) -> int:
     had_token = bool(settings.web_token)
     token = ensure_token(SettingsStore(), settings)
     app = create_app(settings, start_scheduler=True)
-    app.state.listening_on = (host, port)
 
     shown = "localhost" if host in {"127.0.0.1", "localhost"} else host
     # flush=True: under a pipe or log capture stdout is block-buffered, and
@@ -1241,7 +1240,7 @@ def main(argv: list[str] | None = None,
     p_demo = sub.add_parser(
         "demo", help="tour the web UI on sample data, no keys needed",
         description="Start the web UI on seeded sample data in its own "
-                    "working directory: a static demo portfolio, simulated "
+                    "working directory: a demo portfolio, simulated "
                     "fills, offline sample prices, no scheduler, no "
                     "Telegram, no email. Never reads or writes the .env, "
                     "database, strategies or memory of the current directory.")

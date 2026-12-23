@@ -216,8 +216,8 @@ def _continues_item(line: str) -> bool:
     text (the source was wrapped): it is indented, or it starts in lower
     case, and it starts no block of its own."""
     s = line.strip()
-    if not s or s.startswith("```") or _HR_RE.match(s) or _HEADING_RE.match(s) \
-            or _BULLET_RE.match(s) or _OL_RE.match(s) or s.startswith("|"):
+    if not s or s.startswith(("```", "|")) or _HR_RE.match(s) or _HEADING_RE.match(s) \
+            or _BULLET_RE.match(s) or _OL_RE.match(s):
         return False
     return line[:1] in (" ", "\t") or s[0].islower()
 

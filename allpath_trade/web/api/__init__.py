@@ -41,6 +41,7 @@ for module in (portfolio, benchmarks, strategies, reviews, activity, market, cha
 def index() -> dict:
     return {"version": 1, "endpoints": [
         "/api/v1/portfolio", "/api/v1/portfolio/benchmarks?range=&symbols=",
+        "/api/v1/portfolio/return",
         "/api/v1/positions", "/api/v1/strategies",
         "/api/v1/strategies/{id}", "POST /api/v1/strategies/{id}/authorization",
         "/api/v1/memory", "POST /api/v1/memory/edit", "POST /api/v1/memory/forget",

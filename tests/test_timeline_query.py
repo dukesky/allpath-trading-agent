@@ -160,6 +160,7 @@ def test_one_order_is_one_entry(client, conn):
     assert g["steps"][2]["id"] == f"order:{tid}"
     assert g["ts"] == g["last_ts"] == "2026-12-01T15:05:03+00:00"
     assert g["ticker"] == "AAPL" and g["review_id"] == rid and g["minor"] is False
+    assert g["tone"] == "up"
 
 
 def test_an_order_across_two_windows_is_whole_in_both_with_one_id(client, conn):
