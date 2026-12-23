@@ -45,7 +45,12 @@
     e.preventDefault(); e.stopImmediatePropagation();
     var by = e.submitter;
     ask({ title: f.getAttribute("data-ask"), text: f.getAttribute("data-ask-text"), yes: f.getAttribute("data-ask-yes") }).then(function (ok) {
-      if (ok) { f._said = true; f.requestSubmit(by || undefined); }
+      if (!ok) return;
+      /* The page may have redrawn the form while the dialog was open. A
+         decision that is gone from its card was answered elsewhere, and the
+         card says so; any other form still does what was confirmed. */
+      if (!f.isConnected) { if (f.closest(".acts")) return; f.hidden = true; document.body.appendChild(f); }
+      f._said = f._sure = true; f.requestSubmit(by && f.contains(by) ? by : undefined); f._sure = false;
     });
   }, true);
 
@@ -80,19 +85,28 @@
     if (f) { rejecting(f, false); f.querySelector("button[type=submit]").focus(); }
   });
 
+  /* A small editor in a <details>: Cancel and Escape close it and put the
+     saved text back. */
+  function closeEditor(from) {
+    var d = from.closest("details[data-editor]"); if (!d || !d.open) return false;
+    var f = d.querySelector("form"); if (f) f.reset();
+    d.open = false; d.querySelector("summary").focus(); return true;
+  }
+  document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-close]")) closeEditor(e.target); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !e.isComposing && e.target.closest && closeEditor(e.target)) e.preventDefault(); });
+
   /* hold(panel): for a second after its layout changed, a press on a
      decision (or on a folded card) in that panel does nothing. */
   var HOLD = 1000;
   function hold(panel) {
     panel._until = performance.now() + HOLD;
-    panel.classList.add("held");
-    clearTimeout(panel._held); panel._held = setTimeout(function () { panel.classList.remove("held"); }, HOLD);
     if (panel._holds) return;
     panel._holds = true;
     ["click", "submit"].forEach(function (type) {
       panel.addEventListener(type, function (e) {
         if (performance.now() >= panel._until) return;
         if (type === "click" && !e.target.closest(".acts, .card-row")) return;
+        if (e.target._sure) return;  // confirmed in the dialog: not a stray press
         e.preventDefault(); e.stopImmediatePropagation();
       }, true);
     });

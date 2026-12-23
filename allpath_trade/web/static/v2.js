@@ -126,13 +126,14 @@
 
   /* ---- who decides ------------------------------------------------------
      The owner's switch for one strategy. `d` is a strategy from the API;
-     `after(done)` runs once the server has answered. */
+     `after(error)` runs once the server has answered, `again()` when the
+     owner tries once more, so an old error goes away. */
   var DECIDES = { notify: "Alerts only", confirm: "Ask me each time", auto: "Runs by itself" };
   var DECIDES_MORE = { notify: "You hear about it when a rule fires. No order is made.",
                        confirm: "A rule that fires makes an order card. Nothing is placed until you approve it.",
                        auto: "Rules place orders without asking you. The safety limits still apply." };
   var STALE = "A change to this strategy is waiting for you. Changing who decides makes it out of date for good: it could not be approved any more, and the agent would have to propose it again.";
-  function whoDecides(d, after) {
+  function whoDecides(d, after, again) {
     var c = d.authorization_control, now = d.authorization;
     var root = h("div", { class: "who", role: "group", "aria-label": "When a rule fires" });
     root.appendChild(h("span", { class: "who-k", text: "When a rule fires" }));
@@ -141,12 +142,13 @@
       if (c && c.locked_reason) root.appendChild(h("p", { class: "s mute", text: c.locked_reason }));
       return root;
     }
-    var waits = (d.pending || []).some(function (x) { return x.kind === "strategy_revision"; });
+    var waits = (d.pending || []).some(function (x) { return x.kind === "strategy_revision" && !x.cannot_apply; });
     var said = h("p", { class: "s", role: "alert" }), seg = h("div", { class: "seg" });
     c.choices.forEach(function (x) {
       var blocked = x === "auto" && now !== "auto" && c.auto_blocked_reason;
       seg.appendChild(h("button", { type: "button", "aria-pressed": String(x === now), disabled: !!blocked, text: DECIDES[x] || x, onclick: function () {
         if (x === now) return;
+        said.remove(); d.who_error = null; if (again) again();
         var ask = [];
         if (x === "auto") ask.push(c.auto_warning.replace('With "auto", this', "This"));
         if (waits) ask.push(STALE);
@@ -205,12 +207,12 @@
   });
 
   /* nav pending badge follows the stream on every V2 page */
-  on("reviews", function (d) {
+  function badge(n) {
     document.querySelectorAll("[data-pending-count]").forEach(function (el) {
-      el.textContent = d.pending_count ? String(d.pending_count) : "";
-      el.hidden = !d.pending_count;
+      el.textContent = n ? String(n) : ""; el.hidden = !n; el.title = n ? n + " need your action" : "";
     });
-  });
+  }
+  on("reviews", function (d) { badge(d.pending_count); });
 
   /* ---- words and marks shared by the pages ------------------------------- */
   /* A gain or a loss: an arrow, the size, and the colour. Never colour alone. */
@@ -463,7 +465,7 @@
   }
 
   window.V2 = { h: h, clear: clear, money: money, signedMoney: signedMoney, pct: pct, price: price,
-    tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview, settled: settled, resultBox: resultBox, ELSEWHERE: ELSEWHERE, whoDecides: whoDecides, DECIDES: DECIDES, OUTCOME: OUTCOME,
+    tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview, settled: settled, resultBox: resultBox, badge: badge, ELSEWHERE: ELSEWHERE, whoDecides: whoDecides, DECIDES: DECIDES, OUTCOME: OUTCOME,
     on: on, connect: connect, chart: chart, legend: legend, account: account, plot: plot, delta: delta,
     sentence: sentence, levels: levels, nearest: nearest, cost: cost, ruleHow: ruleHow, ruleState: ruleState, lane: lane, words: words, cap: cap, eventTitle: eventTitle };
   document.addEventListener("DOMContentLoaded", function () {

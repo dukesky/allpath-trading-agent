@@ -37,7 +37,7 @@
     S.ticker = ticker; S.strategy = strategy || null;
     if (isPhone() && $("desk").getAttribute("data-tab") !== "chart") setTab("chart", true);
     if (!changed) return;
-    writeHash(true); fresh(); show();
+    writeHash(true); S.whoErr = {}; fresh(); show();
     if (isPhone()) window.scrollTo(0, 0); else $("sheet").scrollTop = 0;
   }
   /* "chart" is the page itself with the waiting cards beside it; "pending"
@@ -108,14 +108,26 @@
     $("s-note").textContent = notes.join(" "); $("s-note").title = x && x.available ? [x.note, x.sp500_note].join(" ").trim() : ""; $("s-note").hidden = !notes.length;
     if (p.cash !== null && p.cash !== undefined) fig("Cash", V.money(p.cash));
     if (p.buying_power !== null && p.buying_power !== undefined && p.cash !== null && Math.abs(p.buying_power - p.cash) >= 1) fig("Buying power", V.money(p.buying_power));
-    var err = $("s-broker"); err.hidden = !p.broker_error; V.clear(err);
-    if (p.broker_error) {
-      err.appendChild(document.createTextNode(p.broker_error + " "));
-      if (p.broker_unconfigured) err.appendChild(h("a", { href: "/setup?step=2", text: "Connect an account" }));
-    }
+    renderBroker();
     $("hold-note").textContent = p.day_pl_note ? "Today: " + p.day_pl_note.charAt(0).toLowerCase() + p.day_pl_note.slice(1) + "." : "";
     $("s-sentinel").className = p.sentinel && p.sentinel.warn ? "warn" : "s mute";
     $("s-sentinel").textContent = (p.sentinel ? p.sentinel.text.replace(/ · /g, ", ").replace(/[.\s]+$/, "") + ". " : "") + (p.market_open ? "Market open." : "Market closed.");
+  }
+  /* No account chosen yet is a step of the setup, not a fault: the setup
+     list says it, or one calm line when that list is put away. A broker
+     that is set up and does not answer stays an alarm. */
+  function renderBroker() {
+    var p = S.snap, box = V.clear($("s-broker")), o = S.onboarding;
+    if (!p) return;
+    box.className = p.broker_unconfigured ? "notice" : "flash-err";
+    box.hidden = !p.broker_error || !!(p.broker_unconfigured && (!o || (o.show && !o.required_all_done)));
+    if (p.broker_unconfigured) { box.appendChild(h("a", { href: "/setup?step=2", text: "Finish setup" })); box.appendChild(document.createTextNode(": choose an account to see your portfolio here.")); }
+    else if (p.broker_error) box.textContent = p.broker_error;
+  }
+  /* Suggested questions need a model to answer them. */
+  function modelReady() {
+    var m = S.onboarding && (S.onboarding.items || []).filter(function (i) { return i.id === "model"; })[0];
+    return S.model === true && !(m && !m.done);
   }
   function isoDate(d) { return new Date(d + "T16:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }); }
   function loadReturn() {
@@ -205,10 +217,11 @@
     var input = $("chat-input"); input.value = text; autosize(); input.focus();
   }
   function renderEmpty() {
-    var box = V.clear($("desk-empty")), none = S.loaded && !items().length && !(S.snap && S.snap.broker_error);
+    var box = V.clear($("desk-empty")), none = S.loaded && !items().length && !(S.snap && S.snap.broker_error && !S.snap.broker_unconfigured);
     var o = S.onboarding, open = !!(none && o && o.show && !o.required_all_done);
     /* while the setup list is up it is the only thing that says what to do */
     box.hidden = !none || open; $("perf").hidden = none || !!(S.snap && S.snap.broker_error && !items().length);
+    renderBroker();
     $("s-note").classList.toggle("first-run", none);
     if ($("desk-plan")) $("desk-plan").hidden = open;
     $("queue-panel").classList.toggle("first-run", open);
@@ -217,7 +230,7 @@
       h("p", { class: "prose", style: "margin-top:8px", text: "This account holds no stocks and has no strategies. Tell the agent which stock you are thinking about and why; it drafts a plan, and nothing happens until you approve it." }),
       h("div", { class: "examples" }, examples())));
   }
-  function examples() { return EXAMPLES.map(function (x) { return h("button", { type: "button", class: "example", text: x, onclick: function () { fillChat(x); } }); }); }
+  function examples() { return !modelReady() ? [] : EXAMPLES.map(function (x) { return h("button", { type: "button", class: "example", text: x, onclick: function () { fillChat(x); } }); }); }
 
   /* ---- one stock ------------------------------------------------------------------------ */
   function loadFocus() {
@@ -263,7 +276,7 @@
   function renderRules() {
     var root = V.clear($("rules")), d = S.detail, th = V.clear($("thesis"));
     th.hidden = !d || !d.thesis; V.clear($("who"));
-    if (d) $("who").appendChild(V.whoDecides(d, function (err) { S.whoErr = {}; if (err) S.whoErr[d.id] = err; loadStrategies(); loadFocus(); loadQueue(); }));
+    if (d) $("who").appendChild(V.whoDecides(d, function (err) { S.whoErr = {}; if (err && S.strategy === d.id) S.whoErr[d.id] = err; loadStrategies(); loadFocus(); loadQueue(); }, function () { S.whoErr = {}; }));
     if (S.detailError) {
       root.appendChild(h("p", { class: "flash-err", role: "alert" }, "Could not load the strategy for " + S.ticker + ": " + S.detailError + ". ", h("button", { type: "button", class: "link", text: "Try again", onclick: loadFocus })));
       return;
@@ -401,11 +414,12 @@
         window.Ask.ask({ title: "Approve and let it run by itself?", text: r.cautions[0], yes: "Approve" }).then(function (sure) { if (sure) act(r.actions.approve.url, undefined, ok); });
       });
       /* ask.js opens the reason field on the first press of Reject */
-      acts = h("div", { class: "acts" }, ok, h("form", { "data-reject": true, onsubmit: function (e) { e.preventDefault(); act(r.actions.reject.url, note.value, no); } },
+      acts = h("div", { class: "acts" }, r.cannot_apply ? null : ok, h("form", { "data-reject": true, onsubmit: function (e) { e.preventDefault(); act(r.actions.reject.url, note.value, no); } },
         no, h("details", { class: "fold reason-fold" }, h("summary", { text: "Add a reason" }), h("div", null, note))));
       c.appendChild(acts);
     }
-    var det = [];
+    var det = [], revision = r.kind === "strategy_revision";
+    if (revision && r.summary && r.summary.length) det.push(h("ul", { class: "changes" }, r.summary.map(function (x) { return h("li", { text: x }); })));
     if (r.strategy_id) det.push(h("p", null, "Strategy: ", h("a", { href: "/strategies/" + encodeURIComponent(r.strategy_id), text: r.ticker ? r.ticker + " strategy" : r.strategy_id }), r.rule_id && r.kind === "order" ? ". Rule: " + V.words(r.rule_id) : ""));
     if (r.condition && r.condition_words && r.source !== "chat") det.push(h("p", null, "Exact rule: ", h("code", { text: r.condition })));
     if (r.source === "chat" && r.kind === "order" && r.action && (r.decision_brief || r.compact)) det.push(h("p", { class: "pre", text: r.action }));
@@ -414,8 +428,8 @@
     if (a && a.reasoning && (r.analysis_unparseable || r.compact || r.decision_brief)) det.push(h("p", { class: "pre" }, h("b", { text: r.analysis_unparseable ? "Raw agent reply: " : "Full analysis: " }), a.reasoning));
     if (a && a.sources && a.sources.length) det.push(h("p", null, "Sources: ", a.sources.map(function (x, i) { return [i ? ", " : "", /^https?:\/\//.test(x) ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer", text: x }) : x]; })));
     if (r.hold_reason) det.push(h("p", { text: "Held for human: " + r.hold_reason }));
-    if (r.revision_diff && r.revision_diff.rows) det.push(h("p", null, h("b", { text: "The exact change" })), h("div", { class: "diff" }, diffLines(r.revision_diff.rows)));
-    det.push(h("p", { class: "mute", text: (KIND_WORD[r.kind] || "Item") + " " + r.id }));
+    if (r.revision_diff && r.revision_diff.rows) det.push(h("details", { class: "fold raw" }, h("summary", { text: "The change in the strategy file" }), h("div", { class: "diff" }, diffLines(r.revision_diff.rows))));
+    if (!revision) det.push(h("p", { class: "mute", text: (KIND_WORD[r.kind] || "Item") + " " + r.id }));
     c.appendChild(h("details", { class: "fold" }, h("summary", { text: "Details" }), h("div", null, det)));
     return c;
   }
@@ -470,8 +484,11 @@
     if (acts) { d.box.style.minHeight = acts.offsetHeight + "px"; acts.replaceWith(d.box); } else node.appendChild(d.box);
     node.classList.add("done"); node.classList.toggle("bad", !!d.bad);
     renderQueue();
+    countBadge();
     if (focus) d.box.focus({ preventScroll: true });
   }
+  /* The menu's number: what still waits, a moment before the stream says so. */
+  function countBadge() { V.badge(S.reviews.filter(function (r) { var d = S.done["r" + r.id]; return !d || d.again; }).length); }
   function resultOf(d) {
     var box = V.resultBox(d);
     if (d.again) box.appendChild(h("button", { type: "button", class: "link", text: "Show it again", onclick: function () { delete S.done[d.key]; delete S.nodes[d.key]; S.open = d.key; loadQueue(); } }));
@@ -574,7 +591,7 @@
     return V.api("/reviews").then(function (d) {
       var was = waitingItems().filter(function (x) { return x.key === S.open; })[0];
       S.reviews = d.reviews; S.paused = d.cooloffs || [];
-      S.pendingIds = d.reviews.map(function (r) { return r.id; }).join(",");
+      S.pendingIds = d.reviews.map(function (r) { return r.id; }).join(","); countBadge();
       if (S.queueError) { S.queueError = false; V.clear($("q-flash")); }
       if (was && S.nodes[was.key] && !waitingItems().some(function (x) { return x.key === was.key; })) decidedElsewhere(was, S.nodes[was.key].el);
       else renderQueue();
@@ -595,6 +612,7 @@
      sent as they are; the others fill the box so the owner can change them. */
   function renderPrompts() {
     var pr = V.clear($("chat-prompts")), list;
+    if (!modelReady()) return;
     if (S.prompts.length) {
       var known = items().map(function (i) { return i.ticker; });
       list = S.prompts.filter(function (p) {
@@ -624,10 +642,12 @@
     return V.api("/chat/history?limit=60").then(function (d) {
       var log = V.clear($("chat-log"));
       S.ctxShare = d.context_sharing === true; renderCtx();
-      if (d.llm_error) log.appendChild(h("div", { class: "flash-err", title: d.llm_error, text: "The agent has no AI model to think with yet. Connect one in Setup, step 1, or in Settings." }));
+      if (d.llm_error) log.appendChild(h("div", { class: "notice", title: d.llm_error }, "The agent has no AI model to think with yet. Connect one in ", h("a", { href: "/setup?step=1", text: "Setup, step 1" }), ", or in Settings."));
       if (!d.messages.length && !d.llm_error) log.appendChild(h("p", { class: "empty", text: "Ask about a stock you are thinking about, what you hold, or why something was proposed. The agent can propose orders and strategy changes; you approve them." }));
       d.messages.forEach(function (m) { log.appendChild(msgEl(m)); });
-      S.prompts = d.demo_prompts || []; renderPrompts();
+      S.prompts = d.demo_prompts || [];
+      var had = S.model; S.model = !d.llm_error; renderPrompts();
+      if (had !== S.model) { renderEmpty(); renderSetup(); }
       S.live = null;
       if (d.in_flight) startLive({ turn_id: d.in_flight.id, text: d.in_flight.text }, true);
       scrollChat();
@@ -728,30 +748,32 @@
     }).catch(function () {});
   }
   function loadOnboarding() {
-    V.api("/onboarding").then(function (o) {
-      S.onboarding = o; renderEmpty();
-      var box = $("setup-list"), wasOpen = box.querySelector("details[open]"); V.clear(box);
-      box.hidden = !o.show;
-      // The wizard's "Start the conversation" leaves the interview pending:
-      // the first Desk load opens it, once (the server refuses a second start).
-      if (o.interview === "pending" && !S.kicked) { S.kicked = true; startInterview(); }
-      if (!o.show) return;
-      function row(it) {
-        var action = null;
-        if (it.action === "interview") action = h("button", { type: "button", class: "btn small", text: "Start now", onclick: startInterview });
-        if (it.action === "skip") action = h("button", { type: "button", class: "btn small", text: "Stop the questions", onclick: function () { V.api("/onboarding/interview/skip", { body: {} }).then(loadOnboarding); } });
-        return h("li", { class: it.done ? "done" : "" }, h("span", { class: "mark", "aria-hidden": "true", text: it.done ? "✓" : "" }),
-          h("div", { class: "what" }, h("a", { href: it.href, text: it.label }), h("span", { class: "sr", text: it.done ? " (done)" : " (to do)" }), h("div", { class: "why", text: it.detail }),
-            it.id === "strategy" && !it.done && !items().length ? h("div", { class: "examples" }, examples()) : null), action);
-      }
-      var first = o.items.filter(function (i) { return !i.optional; }), later = o.items.filter(function (i) { return i.optional; });
-      box.appendChild(h("div", { class: "sech" }, h("h2", { text: o.required_all_done ? "You are set up" : "Finish setting up" }),
-        h("span", { class: "s mute", text: o.required_all_done ? "The rest is optional." : o.required_done + " of " + o.required_total + " done" }), h("span", { class: "grow" }),
-        h("button", { type: "button", class: "link", text: "Hide this list", onclick: function () { V.api("/onboarding/dismiss", { body: {} }).then(loadOnboarding); } })));
-      if (!o.required_all_done) box.appendChild(h("ul", null, first.map(row)));
-      box.appendChild(h("details", { class: "fold", open: !!wasOpen }, h("summary", { text: "Optional, whenever you like (" + later.filter(function (i) { return i.done; }).length + " of " + later.length + " done)" }),
-        h("ul", null, later.map(row)), h("p", null, h("a", { href: "/help/words", text: "What do these words mean?" }))));
-    }).catch(function () {});
+    return V.api("/onboarding").then(function (o) { S.onboarding = o; renderEmpty(); renderPrompts(); renderSetup(); })
+      .catch(function () { S.onboarding = S.onboarding || { items: [] }; renderEmpty(); });
+  }
+  function renderSetup() {
+    var o = S.onboarding; if (!o) return;
+    var box = $("setup-list"), wasOpen = box.querySelector("details[open]"); V.clear(box);
+    box.hidden = !o.show;
+    // The wizard's "Start the conversation" leaves the interview pending:
+    // the first Desk load opens it, once (the server refuses a second start).
+    if (o.interview === "pending" && !S.kicked) { S.kicked = true; startInterview(); }
+    if (!o.show) return;
+    function row(it) {
+      var action = null;
+      if (it.action === "interview") action = h("button", { type: "button", class: "btn small", text: "Start now", onclick: startInterview });
+      if (it.action === "skip") action = h("button", { type: "button", class: "btn small", text: "Stop the questions", onclick: function () { V.api("/onboarding/interview/skip", { body: {} }).then(loadOnboarding); } });
+      return h("li", { class: it.done ? "done" : "" }, h("span", { class: "mark", "aria-hidden": "true", text: it.done ? "✓" : "" }),
+        h("div", { class: "what" }, h("a", { href: it.href, text: it.label }), h("span", { class: "sr", text: it.done ? " (done)" : " (to do)" }), h("div", { class: "why", text: it.detail }),
+          it.id === "strategy" && !it.done && !items().length ? h("div", { class: "examples" }, examples()) : null), action);
+    }
+    var first = o.items.filter(function (i) { return !i.optional; }), later = o.items.filter(function (i) { return i.optional; });
+    box.appendChild(h("div", { class: "sech" }, h("h2", { text: o.required_all_done ? "You are set up" : "Finish setup" }),
+      h("span", { class: "s mute", text: o.required_all_done ? "The rest is optional." : o.required_done + " of " + o.required_total + " done" }), h("span", { class: "grow" }),
+      h("button", { type: "button", class: "link", text: "Hide this list", onclick: function () { V.api("/onboarding/dismiss", { body: {} }).then(loadOnboarding); } })));
+    if (!o.required_all_done) box.appendChild(h("ul", null, first.map(row)));
+    box.appendChild(h("details", { class: "fold", open: !!wasOpen }, h("summary", { text: "Optional, whenever you like (" + later.filter(function (i) { return i.done; }).length + " of " + later.length + " done)" }),
+      h("ul", null, later.map(row)), h("p", null, h("a", { href: "/help/words", text: "What do these words mean?" }))));
   }
 
   /* ---- since you last looked ------------------------------------------------------------------------ */
@@ -806,13 +828,13 @@
     var ids = d.pending_ids.slice().sort(function (a, b) { return b - a; }).join(",");
     if (ids !== S.pendingIds) { loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); }
   });
-  V.on("activity", function () { refreshDone(); loadStrategies(); loadFocus(); loadCatchup(); loadOnboarding(); });
+  V.on("activity", function () { refreshDone(); loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); loadOnboarding(); });
 
   document.addEventListener("DOMContentLoaded", function () {
     readHash(); place();
     document.addEventListener("visibilitychange", function () { if (!document.hidden) loadPlan(); });
     window.addEventListener("pageshow", function (e) { if (e.persisted) loadPlan(); });
-    function moved() { var t = S.ticker, st = S.strategy; readHash(); if (t !== S.ticker || st !== S.strategy) { fresh(); show(); } }
+    function moved() { var t = S.ticker, st = S.strategy; readHash(); if (t !== S.ticker || st !== S.strategy) { S.whoErr = {}; fresh(); show(); } }
     window.addEventListener("hashchange", moved); window.addEventListener("popstate", moved);
     phone.addEventListener("change", function () { S.order = []; renderQueue(); renderHead(); setTab($("desk").getAttribute("data-tab"), true); });
     document.querySelectorAll("[data-tabbtn]").forEach(function (b, i, all) {

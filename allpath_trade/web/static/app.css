@@ -167,7 +167,6 @@ td.num { white-space:nowrap; }
 /* with JavaScript: Reject opens its reason field where the buttons were (ask.js) */
 .acts:not(.rejecting) .cancel, .js .acts:not(.rejecting) .reason-fold, .js .reason-fold > summary, .acts.rejecting > .btn, .acts.rejecting > form:not([data-reject]) { display:none; }
 .acts.rejecting .reason-fold { order:-1; margin:0; } .acts.rejecting .reason-fold > div { margin-top:0; }
-.held .acts .btn { opacity:.55; }
 .result { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); } .card .result p { margin-top:2px; color:var(--ink); }
 .result.bad { border-top-color:var(--down); } .result:focus-visible { outline-offset:4px; border-radius:4px; }
 .card.done h3 { color:var(--ink-2); }
@@ -269,3 +268,6 @@ body.centered .solo.narrow { max-width:360px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition:none !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; } }
 .card .src .from::first-letter { text-transform:uppercase; }
 .card .src .from { display:inline-block; }
+
+html:not(.js) .js-only { display:none; }
+.fold .fold.raw { margin-top:8px; }

@@ -37,11 +37,11 @@
     <div class="md prose">{{ e.text | md }}</div>
     {% if e.editable %}
     <div class="mem-acts">
-      <details><summary>Edit</summary>
+      <details data-editor><summary>Edit</summary>
         <form method="post" action="/memory/edit">
           <input type="hidden" name="layer" value="{{ layer.layer }}"><input type="hidden" name="key" value="{{ layer.key or '' }}"><input type="hidden" name="entry_id" value="{{ e.id }}">
           <textarea name="text" rows="3" required aria-label="New text for this entry">{{ e.text }}</textarea>
-          <button class="btn small" type="submit">Save</button>
+          <button class="btn small" type="submit">Save</button> <button class="btn small js-only" type="button" data-close>Cancel</button>
         </form>
       </details>
       <form class="forget" method="post" action="/memory/forget" onsubmit="return confirm('Forget this entry? {{ forget_text }}')" data-ask="Forget this entry?" data-ask-text="{{ forget_text }}" data-ask-yes="Forget it">
