@@ -3,7 +3,7 @@
 {% block head %}<script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
 {% block content %}
 {% from "_term.html" import term %}
-{% set auth_words = {'confirm': 'You approve each order', 'auto': 'Orders run without asking', 'notify': 'Alerts only, no orders'} %}
+{% set auth_words = {'confirm': 'Ask me each time', 'auto': 'Runs by itself', 'notify': 'Alerts only'} %}
 <main class="page" id="strategies-page">
   <div class="page-head">
     <h1>Strategies</h1>{% include "_account_chip.html" %}
@@ -24,7 +24,7 @@
       <div><a class="tkr strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a><span class="nm">{{ d.name | replace(d.position.ticker ~ ' - ', '') }}</span></div>
       {% set day_change_rounded = card.day_change_pct | round(2) if card.day_change_pct is not none else none %}
       <div class="px"><b>{{ card.price | money }}</b>{% if day_change_rounded %} <span class="{{ card.price_class }}">{{ '▲' if card.day_change_pct > 0 else '▼' }} {{ "%.2f"|format(card.day_change_pct | abs) }}%</span>{% endif %}</div>
-      <div class="meta dotsep"><span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}<span>{{ auth_words.get(d.authorization.value, d.authorization.value) }}</span><span data-weight>{% if card.target_weight_pct is not none %}Target {{ "%.1f"|format(card.target_weight_pct) }}%{% else %}No target weight{% endif %}</span>{% if d.horizon %}<span class="chip">{{ d.horizon.value | horizon_label }}</span>{% endif %}{% if d.bias %}<span class="bias-chip {{ d.bias.value }}">{{ d.bias.value }}</span>{% endif %}{% if lf %}<span title="{{ lf.ts }}">{{ lf.rule_id | label }} fired {{ lf.ts | ago }}</span>{% endif %}{% for chip in chips[d.id] %}<span class="badge">{{ chip }}</span>{% endfor %}{% if waiting_n %}<a class="wait" href="/reviews" title="{{ waiting_n }} waiting under Action needed">{{ waiting_n }} waiting for you</a>{% endif %}</div>
+      <div class="meta dotsep"><span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}<span>{{ auth_words.get(d.authorization.value, d.authorization.value) }}</span><span data-weight>{% if card.target_weight_pct is not none %}Target {{ "%.1f"|format(card.target_weight_pct) }}%{% else %}No target weight{% endif %}</span>{% if d.horizon %}<span class="chip">{{ d.horizon.value | horizon_label }}</span>{% endif %}{% if d.bias %}<span class="bias-chip {{ d.bias.value }}">{{ d.bias.value }}</span>{% endif %}{% if lf %}<span title="{{ lf.ts }}">{{ lf.rule_id | label }} fired {{ lf.ts | ago }}</span>{% endif %}{% for chip in chips[d.id] if chip != 'pending' or not waiting_n %}<span class="badge">{{ chip }}</span>{% endfor %}{% if waiting_n %}<a class="wait" href="/reviews" title="{{ waiting_n }} waiting under Action needed">{{ waiting_n }} waiting for you</a>{% endif %}</div>
       <div class="lane-wrap" data-lane></div>
       {% if d.thesis %}<p class="th mute strategy-thesis">{{ d.thesis | thesis_excerpt }}</p>{% endif %}
       {% if d.status.value == 'draft' %}

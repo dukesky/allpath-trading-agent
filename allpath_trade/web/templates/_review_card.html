@@ -14,7 +14,7 @@
 {% set from_rule = item['source'] != 'chat' and is_order %}
 <{{ 'article' if pending else 'details' }} class="card{{ '' if pending else ' done' }}" id="review-{{ item['id'] }}">
   {% if not pending %}<summary><span class="t">{{ item['headline'] }}</span> <span class="w">{% include "_review_outcome.html" %}</span></summary>{% endif %}
-  <div class="src" title="{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}"><span>{{ source_words.get(item['source'], item['source']) or '?' }} · {{ item['ts'] | ago }}</span></div>
+  <div class="src" title="{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}"><span class="from">{{ (source_words.get(item['source'], item['source']) or '?') }} · {{ item['ts'] | ago }}</span></div>
   <h3>{{ item['headline'] }}</h3>
   {% if revision and item.get('changes') and (item['changes'] | length > 1 or item['is_new']) %}
   <ul class="changes">{% for c in item['changes'] %}<li>{{ c }}</li>{% endfor %}</ul>
@@ -32,13 +32,13 @@
   <p class="note">At trigger: {% if oi['op'] == 'buy' %}{% if pv %}{{ pv['qty'] }}x {{ pv['occ_symbol'] }} ≈ {{ pv['est_premium'] | money }} — re-priced at approval{% else %}budget {{ oi['budget'] | money }}{% endif %}{% else %}{% for p in oi['positions_at_trigger'] %}{{ p['occ_symbol'] }} x{{ p['qty'] }}{% if not loop.last %}, {% endif %}{% endfor %} — re-checked at approval{% endif %}</p>
   {% endif %}
   {# why #}
-  {% if item['decision_brief'] %}
-  <div class="decision-brief">{% for label, text in item['decision_brief'] %}<p><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}</div>
-  {% elif cc %}
+  {% if cc %}
   {% if cc.get('verdict') and analysis %}<p><strong>Agent: {{ cc['verdict'] }}</strong></p>{% endif %}
   {% if cc.get('effect') %}<p><strong>Effect now:</strong> {{ cc['effect'] }}</p>{% endif %}
   {% if cc.get('why') %}<p><strong>Why:</strong> {{ cc['why'] }}</p>{% endif %}
   {% if cc.get('risk') %}<p><strong>Risk:</strong> {{ cc['risk'] }}</p>{% endif %}
+  {% elif item['decision_brief'] %}
+  <div class="decision-brief">{% for label, text in item['decision_brief'] %}<p><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}</div>
   {% elif analysis %}
   <p><strong>Agent recommends:</strong> {{ analysis.get('recommendation', 'no recommendation') }}</p>
   <div class="why md">{{ analysis.get('reasoning', '') | md }}</div>
@@ -60,7 +60,7 @@
   {% set pc = item['price_context'] %}
   <dl class="facts">
     {% if pc.current_price is not none %}<div><dt>Price now</dt><dd>{{ pc.current_price | money }}{% if pc.day_change_pct is not none %} <span class="{{ pc.price_class }}">{{ '▲' if pc.day_change_pct > 0 else '▼' if pc.day_change_pct < 0 }} {{ "%.2f"|format(pc.day_change_pct | abs) }}%</span>{% endif %}</dd></div>{% endif %}
-    {% if pc.trigger_price is not none and pc.deviation_pct is not none and (pc.deviation_pct | abs) >= 0.05 %}<div><dt>When it fired</dt><dd>{{ pc.trigger_price | money }}</dd></div>{% endif %}
+    {% if pc.trigger_price is not none and (pc.deviation_pct is none or (pc.deviation_pct | abs) >= 0.05) %}<div><dt>When it fired</dt><dd>{{ pc.trigger_price | money }}</dd></div>{% endif %}
     {% if pc.est_shares is not none %}<div><dt>About</dt><dd>{{ "%.2f"|format(pc.est_shares) }} shares</dd></div>{% endif %}
     <div><dt>Fills</dt><dd class="review-market-note" title="{{ 'Practice account — fills at once at the latest price' if practice_mode and current_account == 'paper' else 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}">{{ 'At once' if practice_mode and current_account == 'paper' else 'Market open' if pc.market_open else 'Next open' }}</dd></div>
   </dl>

@@ -4,7 +4,10 @@
 <main class="page narrow memory-page">
 <a class="crumb" href="/chat">Agent</a>
 <div class="page-head"><h1>Memory</h1>{% include "_account_chip.html" %}</div>
-<p class="lead">What the agent remembers about you, your strategies and each stock. It writes these notes itself, and each one is checked for hidden instructions before it is saved. To change something, tell the agent in Chat.</p>
+<p class="lead">What the agent remembers about you, your strategies and each stock. It writes these notes itself, and each one is checked for hidden instructions before it is saved. {% if memory_control.editable %}Edit or forget any of them here, or tell the agent in chat.{% endif %}</p>
+{% if notice %}<p class="flash-ok" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
+{% if not memory_control.editable %}<p class="notice" id="memory-locked">{{ memory_control.locked_reason }}</p>{% endif %}
 <div class="filters"><div class="seg">
   <a href="/memory?tab=profile" class="{% if active_tab == 'profile' %}on{% endif %}">Profile</a>
   <a href="/memory?tab=strategy" class="{% if active_tab == 'strategy' %}on{% endif %}">Strategy</a>
@@ -22,12 +25,36 @@
 </ul>
 {% else %}<p class="empty">Nothing recorded yet.</p>{% endif %}
 {% else %}
-{% for layer in layers %}
+{% for layer in memory_control.layers %}
 <section class="sec mem-layer">
-<h2>{{ layer.title }}</h2>
-{% if layer.body.strip() %}<div class="md prose" style="margin-top:8px">{{ layer.body | md }}</div>
+<h2>{{ 'Profile' if not layer.key else layer.key | label if layer.layer == 'strategy' else layer.key }}</h2>
+{% if layer.entries %}
+<ul class="mem">
+  {% for e in layer.entries %}
+  <li>
+    <div class="md prose">{{ e.text | md }}</div>
+    {% if e.editable %}
+    <div class="mem-acts">
+      <details><summary>Edit</summary>
+        <form method="post" action="/memory/edit">
+          <input type="hidden" name="layer" value="{{ layer.layer }}"><input type="hidden" name="key" value="{{ layer.key or '' }}"><input type="hidden" name="entry_id" value="{{ e.id }}">
+          <textarea name="text" rows="3" required aria-label="New text for this entry">{{ e.text }}</textarea>
+          <button class="btn small" type="submit">Save</button>
+        </form>
+      </details>
+      <form method="post" action="/memory/forget" onsubmit="return confirm('Forget this entry? The agent will no longer know it. The old text stays only in the change log.')">
+        <input type="hidden" name="layer" value="{{ layer.layer }}"><input type="hidden" name="key" value="{{ layer.key or '' }}"><input type="hidden" name="entry_id" value="{{ e.id }}">
+        <button class="link" type="submit">Forget</button>
+      </form>
+    </div>
+    {% elif e.note %}<p class="s mute">{{ e.note }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
 {% else %}<p class="empty">Empty.</p>{% endif %}
 </section>
+{% else %}
+<p class="empty">Nothing here yet. The agent adds notes as it works with you.</p>
 {% endfor %}
 {% endif %}
 </main>

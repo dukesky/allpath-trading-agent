@@ -450,7 +450,7 @@ def test_approve_link_flag_on_stores_reason_and_note(tmp_path, monkeypatch):
     with _approve_client(tmp_path, monkeypatch, reject_reasons=True) as client:
         q, rid = _queue(client)
         page = client.get(f"/a/{rid}", params={"k": rid.token})
-        assert "Why reject? (optional)" in page.text and "Disagree with thesis" in page.text
+        assert "Add a reason for rejecting" in page.text and "Disagree with thesis" in page.text
         client.post(f"/a/{rid}/reject", data={"k": rid.token, "reason": "too_big",
                                               "note": "  half   would do  "})
         row = q.get(rid)

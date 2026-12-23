@@ -20,6 +20,7 @@ from allpath_trade.store.reviews import (
 )
 from allpath_trade.web import card_words
 from allpath_trade.web.account_ctx import bundle_for
+from allpath_trade.web.approval_result import order_result
 from allpath_trade.web.deps import components
 from allpath_trade.web.routes.dashboard import order_price_context
 
@@ -87,7 +88,8 @@ def _invalid_page(request: Request) -> HTMLResponse:
 
 
 def _result_page(request: Request, *, ok: bool, message: str,
-                 burned: bool = True, account: str | None = None) -> HTMLResponse:
+                 burned: bool = True, account: str | None = None,
+                 title: str = "") -> HTMLResponse:
     # `burned` controls the closing hint's claim about the link itself
     # (approve_result.html): true for every normal resolution (the token
     # was consumed on the way in), false only for the M6 case below, where
@@ -100,7 +102,8 @@ def _result_page(request: Request, *, ok: bool, message: str,
     # renders no chip at all.
     return templates.TemplateResponse(
         request, "approve_result.html",
-        {"ok": ok, "message": message, "burned": burned, "account": account},
+        {"ok": ok, "message": message, "burned": burned, "account": account,
+         "title": title or ("Done" if ok else "Not completed")},
         headers=_SECURITY_HEADERS)
 
 
@@ -458,11 +461,15 @@ def _resolve(request: Request, review_id: str, token: str, *, reject: bool,
             request, ok=True, account=b.account,
             message=("Order recorded in your shadow ledger — place it in "
                      "your brokerage now."))
-    # What the broker said, read back from the stored result.
-    done = card_words.result_line(dict(b.queue.get(review_id)),
-                                  market_open=market_hours.is_us_market_open())
-    return _result_page(request, ok=True, account=b.account,
-                        message=done or "Order submitted.")
+    # What the broker really did, read back from the stored result.
+    done = order_result(b, b.queue.get(review_id))
+    if done is None:
+        return _result_page(request, ok=True, account=b.account, message="Order submitted.")
+    titles = {"queued": "Sent, not filled yet", "partially_filled": "Partly filled",
+              "refused": "Not placed"}
+    return _result_page(request, ok=done["outcome"] not in ("refused", "failed"),
+                        account=b.account, message=done["message"],
+                        title=titles.get(done["outcome"], ""))
 
 
 @router.post(PREFIX + "/{review_id}/approve", response_class=HTMLResponse)

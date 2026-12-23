@@ -193,13 +193,13 @@ def test_range_filter_shows_only_reports_in_range(client):
     add_report(client, date="2026-08-10")
     add_report(client, date="2026-08-20")
     body = client.get("/reports?from=2026-08-05&to=2026-08-15").text
-    # `<strong>{date}</strong>` is specifically the report-card date, not a
+    # The link to a report is specifically its row, not a
     # chip href -- today's date (fixed by the harness at 2026-08-17) makes
     # the "This month" chip's own href legitimately contain "2026-08-01",
     # so a bare substring check on the full body would false-positive.
-    assert "<strong>2026-08-10</strong>" in body
-    assert "<strong>2026-08-01</strong>" not in body
-    assert "<strong>2026-08-20</strong>" not in body
+    assert 'href="/reports/2026-08-10"' in body
+    assert 'href="/reports/2026-08-01"' not in body
+    assert 'href="/reports/2026-08-20"' not in body
 
 
 def test_range_filter_invalid_bound_shows_notice_not_500(client):
@@ -212,8 +212,8 @@ def test_range_filter_open_ended_from_only(client):
     add_report(client, date="2026-08-01")
     add_report(client, date="2026-08-20")
     body = client.get("/reports?from=2026-08-10").text
-    assert "<strong>2026-08-20</strong>" in body
-    assert "<strong>2026-08-01</strong>" not in body
+    assert 'href="/reports/2026-08-20"' in body
+    assert 'href="/reports/2026-08-01"' not in body
 
 
 def test_all_chip_link_present_and_clears_filter(client):
@@ -245,7 +245,7 @@ def test_range_filter_from_after_to_is_swapped_not_rejected(client):
     add_report(client, date="2026-08-10")
     r = client.get("/reports?from=2026-08-15&to=2026-08-01")
     assert r.status_code == 200
-    assert "<strong>2026-08-10</strong>" in r.text
+    assert 'href="/reports/2026-08-10"' in r.text
     assert "Invalid date range" not in r.text
 
 

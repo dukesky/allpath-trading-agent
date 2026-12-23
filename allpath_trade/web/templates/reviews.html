@@ -8,11 +8,11 @@
 {% include "_regime_banner.html" %}
 {% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
 {% if notice %}<p class="flash-ok" role="status">{{ notice }}{% if next_href %} <a href="{{ next_href }}">Open its strategy page</a>{% endif %}</p>
-{% elif not error %}{% for item in recent if item.get('just_done') %}{% if loop.first %}<p class="flash-ok" role="status">{{ item['headline'] }}: {{ item['result'] }}</p>{% endif %}{% endfor %}{% endif %}
+{% elif not error %}{% for item in recent if item.get('outcome') and item['outcome']['just_done'] %}{% if loop.first %}{% set o = item['outcome'] %}<p class="{{ 'flash-ok' if o['outcome'] == 'filled' else 'flash-err' if o['outcome'] == 'refused' else 'notice' }}" role="status">{{ item['headline'] }}. {{ o['message'] }}</p>{% endif %}{% endfor %}{% endif %}
 <div class="stack-cards">
 {% for item in items %}{% include "_review_card.html" %}{% else %}
 <div class="card empty-state">
-  <h3>Nothing is waiting for you</h3>
+  <h3>Nothing is waiting for you.</h3>
   <p>When the agent proposes an order or a change to one of your strategies, it appears here with its
   reasons. Nothing shown here happens until you press Approve.</p>
 </div>

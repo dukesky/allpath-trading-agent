@@ -10,8 +10,16 @@
   </div>
   <div class="filters"><div class="seg" role="group" aria-label="Show">
     <button type="button" data-filter="" aria-pressed="true">Everything</button><button type="button" data-filter="rule_fire,review_created,review_resolved,order,fill,plan_edit" aria-pressed="false">Trading</button><button type="button" data-filter="report,memory,strategy_version,observation" aria-pressed="false">Agent</button>
-  </div></div>
+  </div>
+    <label class="check"><input type="checkbox" id="tl-minor"> Show small changes too <span class="mute">(memory notes, strategy saves)</span></label>
+  </div>
+  <form class="find" id="tl-find" role="search">
+    <input type="search" id="tl-q" maxlength="200" placeholder="Search the text" aria-label="Search the timeline">
+    <input type="search" id="tl-ticker" maxlength="21" placeholder="Ticker" aria-label="Only this ticker" autocapitalize="characters">
+    <input type="date" id="tl-date" aria-label="Show the days up to this date">
+    <button type="submit" class="btn">Find</button>
+  </form>
   <div id="tl-body"><p class="empty">Loading…</p></div>
-  <p style="margin-top:28px"><button type="button" class="btn" id="tl-more">Show the two weeks before</button></p>
+  <p style="margin-top:28px"><button type="button" class="btn" id="tl-more" hidden>Earlier</button></p>
 </main>
 {% endblock %}

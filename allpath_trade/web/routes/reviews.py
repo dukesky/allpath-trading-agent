@@ -375,7 +375,7 @@ def _attach_revision_diffs(c, items: list[dict]) -> None:
                 "stale": False,
                 "left_label": left_label, "right_label": "Proposed",
             }
-    card_words.attach(items)
+    card_words.attach(c, items)
 
 
 def _attach_compact(b, settings: object, items: list[dict]) -> None:

@@ -121,49 +121,34 @@ def _age(ts: object) -> timedelta | None:
     return datetime.now(UTC) - (then if then.tzinfo else then.replace(tzinfo=UTC))
 
 
-def result_line(item: dict, *, market_open: bool | None = None) -> str:
-    """What came of an approved order, from the stored result: `Filled.
-    Bought 9.42 shares at $212.40.` The row is not updated when a broker
-    fills the order later, so what is said about an order that was only
-    placed holds for a few minutes and is then left out. Empty when there
-    is nothing certain to say."""
-    if item.get("kind") != "order" or item.get("status") != "approved":
-        return ""
-    result = _load(item.get("execution_result"))
-    if not result or result.get("error") or not result.get("submitted"):
-        return ""
-    order = _load(result.get("order"))
+def outcome(b, item: dict) -> dict | None:
+    """What came of an approved order (web/approval_result.py), for a page
+    that lists resolved cards. None when there is nothing certain to say: an
+    order that was only sent is described for a few minutes, because its row
+    may never hear about a later fill."""
+    from allpath_trade.web.approval_result import order_result
+
+    if item.get("status") != "approved" or item.get("kind") != "order":
+        return None
+    result = order_result(b, b.queue.get(item["id"]))
+    if result is None or result["outcome"] == "failed" \
+            or (result["outcome"] == "refused" and result["refused_by"] != "broker"):
+        return None  # the card's own wording already explains these
     age = _age(item.get("resolved_ts"))
     fresh = age is not None and age < timedelta(minutes=10)
-    if item.get("account") == "shadow":
-        if not fresh:
-            return ""
-        return "Recorded in your shadow ledger. Place it at your brokerage now."
-    if str(order.get("status") or "").lower() == "filled" and order.get("filled_avg_price"):
-        try:
-            qty = Decimal(str(order.get("filled_qty"))).quantize(Decimal("0.0001")).normalize()
-        except InvalidOperation:
-            qty = None
-        verb = "Sold" if str(order.get("side") or "").lower() == "sell" else "Bought"
-        count = f" {qty:,f} {'share' if qty == 1 else 'shares'}" if qty else ""
-        return f"Filled. {verb}{count} at {money(order['filled_avg_price'])}."
-    if not fresh:
-        return ""
-    if market_open is False:
-        return "Order placed. The market is closed, so it fills at the next open."
-    return "Order placed. Waiting for the broker to fill it."
+    if result["ledger_only"] and result["outcome"] != "filled":
+        return None  # nothing is ever sent from the shadow ledger
+    if not fresh and (result["outcome"] == "queued" or result["ledger_only"]):
+        return None
+    return {**result, "just_done": fresh and age < timedelta(minutes=2)}
 
 
-def attach(items: list[dict]) -> None:
-    """Add `headline`, `changes` and `result` to decorated rows, in place."""
-    from allpath_trade.scheduler import is_market_hours
-
+def attach(b, items: list[dict]) -> None:
+    """Add `headline`, `changes` and `outcome` to decorated rows, in place."""
     for item in items:
         snap = item.get("snapshot")
         if item.get("kind") == "strategy_revision" and isinstance(snap, dict):
             item["changes"] = change_lines(snap.get("old_yaml", ""), snap.get("new_yaml", ""),
                                            is_new=bool(item.get("is_new")))
         item["headline"] = headline(item)
-        item["result"] = result_line(item, market_open=is_market_hours())
-        age = _age(item.get("resolved_ts")) if item["result"] else None
-        item["just_done"] = age is not None and age < timedelta(minutes=2)
+        item["outcome"] = outcome(b, item)

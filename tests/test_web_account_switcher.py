@@ -268,10 +268,10 @@ def test_other_account_pending_dot_shows_on_the_switcher(client):
     # the switcher's shadow button should carry the "other account has
     # pending" dot (and vice versa).
     body = _get(client, "/", "paper")
-    assert '<span class="dot"></span></button>' in body.split("acct-shadow")[1][:400]
+    assert '<span class="dot"></span>' in body.split("acct-shadow")[1].split("</button>")[0]
 
     body = _get(client, "/", "shadow")
-    assert '<span class="dot"></span></button>' in body.split("acct-paper")[1][:400]
+    assert '<span class="dot"></span>' in body.split("acct-paper")[1].split("</button>")[0]
 
 
 def test_pending_badge_counts_only_current_account(client):

@@ -108,7 +108,7 @@ def client(tmp_path, monkeypatch):
 
 def test_dashboard_shows_account_and_strategies(client):
     body = client.get("/dashboard").text
-    assert "Dashboard" in body
+    assert "Account details" in body
     assert "Semis core" in body
 
 

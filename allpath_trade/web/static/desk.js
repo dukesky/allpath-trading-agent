@@ -7,13 +7,12 @@
   "use strict";
   var V = window.V2, h = V.h;
   var S = { ticker: null, strategy: null, days: 180, snap: null, strategies: [], detail: null, open: null, done: [],
-            reviews: [], paused: [], pendingIds: "", live: null, busy: false, ctxOn: true, ctxShare: false, prompts: [], since: null, all: {} };
+            reviews: [], paused: [], pendingIds: "", live: null, busy: false, ctxOn: true, ctxShare: false, prompts: [], ret: null, all: {} };
   var $ = function (id) { return document.getElementById(id); };
   var phone = window.matchMedia("(max-width: 860px)");
   function isPhone() { return phone.matches; }
 
-  var AUTH_WORDS = { confirm: "You approve each order", auto: "Orders run without asking", notify: "Alerts only, no orders" };
-  var SOURCE = { sentinel: "Rule fired", reflection: "Nightly review", chat: "From chat" };
+  var SOURCE = { sentinel: "Rule fired", reflection: "Nightly review", chat: "Proposed by the agent in chat" };
   var KIND_WORD = { order: "Order card", option_order: "Option order card", strategy_revision: "Strategy draft", shadow_edit: "Ledger change" };
 
   /* ---- selection and tab, kept in the URL hash --------------------------- */
@@ -69,7 +68,7 @@
     var by = {}, order = [];
     function slot(t) { if (!by[t]) { by[t] = { ticker: t, pos: null, strats: [] }; order.push(t); } return by[t]; }
     positions().forEach(function (p) { slot(p.ticker).pos = p; });
-    S.strategies.forEach(function (s) { if (s.status !== "archived") slot(s.ticker).strats.push(s); });
+    S.strategies.concat(S.drafts || []).forEach(function (s) { if (s.status !== "archived") slot(s.ticker).strats.push(s); });
     return order.map(function (t) { return by[t]; });
   }
   function shortName(s) { return s ? s.name.replace(/^[A-Z.]+\s+[-–—]\s+/, "") : "No strategy"; }
@@ -77,7 +76,12 @@
     if (it.pos && it.pos.price) return { price: it.pos.price, pct: it.pos.day_change_pct };
     var s = it.strats[0]; return s ? { price: s.price, pct: s.day_change_pct } : { price: null, pct: null };
   }
+  /* a strategy the agent proposed and nobody has approved yet */
+  function statusWord(st) { return st === "proposed" ? "Draft to approve" : V.cap(st); }
   function waiting(t) { return S.reviews.concat(S.paused).some(function (r) { return r.ticker === t; }); }
+
+  /* a holding synced without its cost has no gain to show */
+  function totalGain(p) { return p.cost_known === false ? h("span", { class: "mute", title: "What you paid for these shares is not recorded", text: "Cost not known" }) : V.delta(p.total_pl, p.total_pl_pct); }
 
   /* ---- portfolio: figures ----------------------------------------------------- */
   function renderHero(p) {
@@ -86,13 +90,17 @@
     $("s-equity").textContent = V.money(p.equity);
     var d = V.clear($("s-day"));
     if (p.day_pl !== null && p.day_pl !== undefined) { d.appendChild(V.delta(p.day_pl, p.day_pl_pct)); d.appendChild(document.createTextNode(" today")); }
-    var dl = V.clear($("s-more")), x = S.since;
+    var dl = V.clear($("s-more")), x = S.ret, notes = [];
     function fig(name, value) { dl.appendChild(h("div", null, h("dt", null, name), h("dd", null, value))); }
-    if (x) {
-      var gain = x.end - x.value, pc = gain / x.value * 100, plain = x.flows === "none";
-      fig([h("span", { class: "wide", text: plain ? "Total return since " : "Change since " }), h("span", { class: "phone", text: "Since " }), x.start + (plain ? "" : ", deposits included")], V.delta(gain, pc));
-      if (plain && x.bench !== null) { var pts = pc - x.bench; fig([h("span", { class: "wide", text: "Against the " }), h("span", { class: "phone", text: "vs " }), "S&P 500"], h("span", { class: pts > 0 ? "up" : pts < 0 ? "down" : "", text: (pts > 0 ? "▲ " : pts < 0 ? "▼ " : "") + Math.abs(pts).toFixed(1) + " points" })); }
-    }
+    if (x && x.available) {
+      var vs = x.sp500;
+      fig([h("span", { class: "wide", text: x.cash_flows === "unknown" ? "Change since " : "Total return since " }), h("span", { class: "phone", text: "Since " }), isoDate(x.start)], V.delta(x.return_amount, x.return_pct));
+      if (vs) fig([h("span", { class: "wide", text: "Against the " }), h("span", { class: "phone", text: "vs " }), "S&P 500"],
+        h("span", { class: vs.diff_pts > 0 ? "up" : vs.diff_pts < 0 ? "down" : "", title: "You " + V.pct(vs.account_change_pct, true) + ", S&P 500 " + V.pct(vs.change_pct, true) + ", " + isoDate(vs.start) + " to " + isoDate(vs.end), text: (vs.diff_pts > 0 ? "▲ " : vs.diff_pts < 0 ? "▼ " : "") + Math.abs(vs.diff_pts).toFixed(1) + " points" }));
+      if (x.note) notes.push(x.note);
+      if (!vs && x.sp500_note) notes.push(x.sp500_note);
+    } else if (x && x.reason && !p.broker_error) notes.push("No total return yet: " + x.reason.charAt(0).toLowerCase() + x.reason.slice(1));
+    $("s-note").textContent = notes.join(" "); $("s-note").hidden = !notes.length;
     if (p.cash !== null && p.cash !== undefined) fig("Cash", V.money(p.cash));
     if (p.buying_power !== null && p.buying_power !== undefined && p.cash !== null && Math.abs(p.buying_power - p.cash) >= 1) fig("Buying power", V.money(p.buying_power));
     var err = $("s-broker"); err.hidden = !p.broker_error; V.clear(err);
@@ -100,9 +108,13 @@
       err.appendChild(document.createTextNode(p.broker_error + " "));
       if (p.broker_unconfigured) err.appendChild(h("a", { href: "/setup?step=2", text: "Connect an account" }));
     }
+    $("s-sentinel").className = p.sentinel && p.sentinel.warn ? "warn" : "s mute";
     $("s-sentinel").textContent = (p.sentinel ? p.sentinel.text.replace(/[.\s]+$/, "") + ". " : "") + (p.market_open ? "Market open." : "Market closed.");
   }
-  document.addEventListener("desk:since", function (e) { S.since = e.detail; if (S.snap) renderHero(S.snap); });
+  function isoDate(d) { return new Date(d + "T16:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }); }
+  function loadReturn() {
+    return V.api("/portfolio/return").then(function (d) { S.ret = d; if (S.snap) renderHero(S.snap); }).catch(function () {});
+  }
 
   /* ---- sidebar list --------------------------------------------------------------- */
   function renderBook() {
@@ -116,7 +128,7 @@
           onclick: function () { if (sel) select(null, null); else select(it.ticker, s ? s.id : null); } },
           h("span", { class: "t" }, it.ticker, waiting(it.ticker) ? h("i", { title: "Something is waiting for you" }) : null, waiting(it.ticker) ? h("span", { class: "sr", text: " (waiting for you)" }) : null),
           h("span", { class: "rr", text: V.price(q.price) }),
-          h("span", { class: "n", text: s && s.status !== "active" ? V.cap(s.status) + ": " + shortName(s) : shortName(s) }),
+          h("span", { class: "n", text: s && s.status !== "active" ? statusWord(s.status) + ": " + shortName(s) : shortName(s) }),
           h("span", { class: "rr d" }, V.delta(null, q.pct))));
       });
     });
@@ -144,7 +156,7 @@
         h("td", { class: "num opt", text: V.price(p.price) }),
         h("td", { class: "num c-val", text: V.money(p.market_value) }),
         h("td", { class: "num c-day" }, V.delta(p.day_change, p.day_change_pct)),
-        h("td", { class: "num c-tot" }, h("span", { class: "phone mute", hidden: true, text: V.qty(p.qty) + " shares at " + V.price(p.price) + ". Total gain " }), V.delta(p.unrealized_pl, p.unrealized_pl_pct)),
+        h("td", { class: "num c-tot" }, h("span", { class: "phone mute", hidden: true, text: V.qty(p.qty) + " shares at " + V.price(p.price) + ". Total gain " }), totalGain(p)),
         h("td", { class: "num opt" }, V.pct(p.weight_pct), target ? h("small", { class: "mute", text: "target " + V.pct(target) }) : null)));
     });
     var t = V.clear($("hold-table"));
@@ -158,6 +170,7 @@
     var LIMIT = 8, rows = [];
     items().forEach(function (it) {
       it.strats.forEach(function (s) {
+        if (s.status === "proposed") return;
         var price = quoteFor(it).price, lv = V.levels((s.rules || []).filter(function (r) { return r.state !== "disabled"; }), it.pos && it.pos.avg_entry_price);
         var d = price && lv.length ? Math.min.apply(null, lv.map(function (l) { return Math.abs(l.price / price - 1); })) : 9;
         rows.push({ it: it, s: s, price: price, lv: lv, d: d });
@@ -204,15 +217,15 @@
   function loadFocus() {
     if (!S.ticker) return;
     var t = S.ticker, st = S.strategy;
-    if (!st) { var own = S.strategies.filter(function (x) { return x.ticker === t && x.status !== "archived"; })[0]; if (own) st = S.strategy = own.id; }
-    if (S.shown !== t + "/" + st) { S.shown = t + "/" + st; S.detail = S.chartData = null; $("chart")._plot = null; V.clear($("chart")); V.clear($("rules")); V.clear($("legend")); $("thesis").hidden = $("recent").hidden = true; }
+    if (!st) { var own = S.strategies.concat(S.drafts || []).filter(function (x) { return x.ticker === t && x.status !== "archived"; })[0]; if (own) st = S.strategy = own.id; }
+    if (S.shown !== t + "/" + st) { S.shown = t + "/" + st; S.detail = S.chartData = null; $("chart")._plot = null; V.clear($("chart")); V.clear($("rules")); V.clear($("who")); V.clear($("legend")); $("thesis").hidden = $("recent").hidden = true; }
     renderHead();
     var chart = V.api("/chart/" + encodeURIComponent(t) + "?days=" + S.days + (st ? "&strategy_id=" + encodeURIComponent(st) : ""))
       .catch(function (e) { if (t === S.ticker) { $("chart")._plot = null; V.clear($("chart")).appendChild(h("p", { class: "empty", text: "Chart unavailable: " + e.message })); } return null; });
     var detail = st ? V.api("/strategies/" + encodeURIComponent(st)).catch(function () { return null; }) : Promise.resolve(null);
     Promise.all([chart, detail]).then(function (x) {
       if (t !== S.ticker || st !== S.strategy) return;
-      S.chartData = x[0]; S.detail = x[1];
+      S.chartData = x[0]; S.detail = x[1]; if (S.detail) S.detail.who_error = S.whoError; S.whoError = null;
       renderHead(); renderRules(); loadRecent();
       if (x[0]) {
         var avg = x[0].position && x[0].position.avg_entry_price;
@@ -225,21 +238,23 @@
     var q = quoteFor(it), c = S.chartData, price = (c && c.price) || q.price, pc = c && c.previous_close, pos = position(S.ticker);
     var pct = price && pc ? (price - pc) / pc * 100 : q.pct;
     root.appendChild(h("div", { class: "asset-head" }, h("h1", { text: S.ticker }), h("span", { class: "px", text: V.price(price) }), h("span", null, V.delta(null, pct), " today")));
-    root.appendChild(h("p", { class: "asset-name", text: d ? V.cap(shortName(d)) + ". " + V.cap(d.status) + ". " + (AUTH_WORDS[d.authorization] || d.authorization) + "." : S.strategy ? "" : "You have no strategy for " + S.ticker + "." }));
+    root.appendChild(h("p", { class: "asset-name", text: d ? V.cap(shortName(d)) + ". " + (d.waiting_review_id ? "A draft waiting for your answer" : V.cap(d.status)) + "." : S.strategy ? "" : "You have no strategy for " + S.ticker + "." }));
     var facts = [];
     if (pos) {
-      facts.push(["Shares", V.qty(pos.qty)], ["Average cost", V.price(pos.avg_entry_price)], ["Value", V.money(pos.market_value)], ["Total gain", V.delta(pos.unrealized_pl, pos.unrealized_pl_pct)]);
+      facts.push(["Shares", V.qty(pos.qty)], ["Average cost", pos.cost_known === false ? "Not known" : V.price(pos.avg_entry_price)], ["Value", V.money(pos.market_value)], ["Total gain", totalGain(pos)]);
       var tw = d && d.position_plan.target_weight; facts.push(["Weight", V.pct(pos.weight_pct) + (tw ? " of " + V.pct(tw * 100) + " target" : "")]);
     }
     if (d) facts.push(["Nearest rule", V.nearest(V.levels(d.rules, pos && pos.avg_entry_price), price) || "None on price"]);
     root.appendChild(h("dl", { class: "facts" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
     if (isPhone()) root.appendChild(h("button", { type: "button", class: "btn small phone", text: "Ask about " + S.ticker, onclick: function () { setTab("chat"); $("chat-input").focus(); } }));
-    $("ws-link").href = d ? "/strategies/" + encodeURIComponent(d.id) : "/strategies";
-    $("ws-link").textContent = d ? "Open the strategy" : "All strategies";
+    var draft = d && d.waiting_review_id;
+    $("ws-link").href = draft ? "/reviews#review-" + draft : d ? "/strategies/" + encodeURIComponent(d.id) : "/strategies";
+    $("ws-link").textContent = draft ? "Read and answer the draft" : d ? "Open the strategy" : "All strategies";
   }
   function renderRules() {
     var root = V.clear($("rules")), d = S.detail, th = V.clear($("thesis"));
-    th.hidden = !d || !d.thesis;
+    th.hidden = !d || !d.thesis; V.clear($("who"));
+    if (d) $("who").appendChild(V.whoDecides(d, function (err) { S.whoError = err; loadStrategies(); loadFocus(); loadQueue(); }));
     if (!d) {
       root.appendChild(h("p", { class: "empty" }, "No strategy for " + S.ticker + " yet. ",
         h("button", { type: "button", class: "link", text: "Ask the agent to draft one", onclick: function () { fillChat("Draft a strategy for " + S.ticker + "."); } })));
@@ -250,7 +265,7 @@
       return h("li", null,
         h("div", null, V.sentence(r), r.sentence ? h("details", null, h("summary", { text: r.type === "hard" ? "Acts directly" : "The agent reviews it first" }),
           h("p", null, "Exact rule, " + r.id + ": ", h("code", { text: r.condition }), " → " + r.action)) : h("p", { class: "s mute", text: r.type === "hard" ? "Acts directly" : "The agent reviews it first" })),
-        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.cap(r.state) }), r.last_fire ? h("div", { class: "s mute", text: "Last triggered " + V.when(r.last_fire) }) : null));
+        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.cap(r.state) }), r.last_fire ? h("div", { class: "s mute", text: "Last triggered" + " " + V.when(r.last_fire) }) : null));
     })));
     if (d.thesis) {
       var inv = d.review && d.review.invalidation;
@@ -260,15 +275,17 @@
     }
   }
   function loadRecent() {
-    var t = S.ticker, st = S.strategy;
-    V.api("/events?limit=300&kinds=rule_fire,review_created,review_resolved,order,fill,strategy_version").then(function (d) {
+    var t = S.ticker;
+    V.api("/events?ticker=" + encodeURIComponent(t) + "&limit=10&grouped=1").then(function (d) {
       if (t !== S.ticker) return;
-      var mine = d.events.filter(function (e) { return e.ticker === t || (st && e.strategy_id === st); }).slice(0, 8), box = V.clear($("recent"));
+      var mine = d.groups, box = V.clear($("recent"));
       box.hidden = !mine.length;
       if (!mine.length) return;
-      box.appendChild(h("div", { class: "sech" }, h("h2", { text: "Recent events" }), h("span", { class: "grow" }), h("a", { href: "/timeline", text: "Timeline" })));
+      box.appendChild(h("div", { class: "sech" }, h("h2", { text: "Recent events" }), h("span", { class: "grow" }), h("a", { class: "s", href: "/timeline?ticker=" + encodeURIComponent(t), text: "All " + t + " events" })));
       box.appendChild(h("ul", { class: "rows" }, mine.map(function (e) {
-        return h("li", null, h("div", null, h("div", { text: V.eventTitle(e) }), e.detail ? h("div", { class: "s mute", text: e.detail }) : null),
+        var last = e.steps[e.steps.length - 1];
+        return h("li", null, h("div", null, h("div", null, V.eventTitle(e), e.outcome ? h("span", { class: "s mute", text: " · " + (V.OUTCOME[e.outcome] || e.outcome) }) : null),
+          e.outcome === "filled" && last.title !== e.title ? h("div", { class: "s mute", text: last.title }) : e.detail ? h("div", { class: "s mute", text: e.detail }) : null),
           h("a", { class: "s r", href: "/day/" + e.et_date, title: "What happened that day", text: V.when(e.ts) }));
       })));
     }).catch(function () {});
@@ -291,7 +308,7 @@
       h("div", { class: "src", title: "Paused order " + k.id, text: "Paused order · " + V.when(k.ts) }),
       h("h3", { text: what }),
       h("p", { text: "Paused for a second look, so no order card was made yet. Why it paused:" }),
-      h("ul", { class: "changes" }, (k.shown || []).map(function (x) { return h("li", { text: x }); })),
+      h("ul", { class: "changes cooloff-why" }, (k.shown || []).map(function (x) { return h("li", { text: x }); })),
       /* The reasons first, then the safety limits, with the link said once. */
       k.safety_head ? h("div", { class: "caution safety-block" }, k.safety_head + " Make it smaller, or ",
         h("a", { href: "/settings#brokerage", text: "see your safety limits in Settings" }), ".")
@@ -316,8 +333,8 @@
   function whyOf(r) {
     var out = [], brief = r.decision_brief || [], a = r.agent_analysis && !r.analysis_unparseable ? r.agent_analysis : null, cc = r.compact;
     function line(label, text) { out.push(h("p", null, label ? h("strong", { text: label + ": " }) : null, text)); }
-    if (brief.length) brief.forEach(function (b) { line(b[0], b[1]); });
-    else if (cc && (cc.why || cc.risk)) { if (cc.verdict) line(null, "Agent: " + cc.verdict); if (cc.why) line("Why", cc.why); if (cc.risk) line("Risk", cc.risk); }
+    if (cc && (cc.effect || cc.why || cc.risk)) { if (cc.verdict) line(null, "Agent: " + cc.verdict); if (cc.effect) line("Effect now", cc.effect); if (cc.why) line("Why", cc.why); if (cc.risk) line("Risk", cc.risk); }
+    else if (brief.length) brief.forEach(function (b) { line(b[0], b[1]); });
     else if (a) { line("Agent recommends", a.recommendation || "no recommendation"); if (a.reasoning) out.push(h("p", { class: "pre", text: a.reasoning })); }
     else if (r.kind === "strategy_revision" && r.snapshot && r.snapshot.rationale) out.push(h("p", { class: "pre", text: r.snapshot.rationale }));
     else if (r.source === "chat" && r.kind !== "shadow_edit" && r.action) out.push(h("p", { class: "pre", text: r.action }));
@@ -340,7 +357,7 @@
     if (pc) {
       var f = [];
       if (pc.current_price) f.push(["Price now", h("span", null, V.price(pc.current_price) + " ", V.delta(null, pc.day_change_pct))]);
-      if (pc.trigger_price && Math.abs(pc.deviation_pct || 0) >= .05) f.push(["When it fired", V.price(pc.trigger_price)]);
+      if (pc.trigger_price && (!pc.current_price || Math.abs(pc.deviation_pct || 0) >= .05)) f.push(["When it fired", V.price(pc.trigger_price)]);
       if (pc.est_shares) f.push(["About", V.qty(Math.round(pc.est_shares * 100) / 100) + " shares"]);
       f.push(["Fills", fill(pc)]);
       c.appendChild(h("dl", { class: "facts" }, f.map(function (x) { return h("div", null, h("dt", { text: x[0] }), h("dd", null, x[1])); })));
@@ -396,22 +413,32 @@
     });
     return lines;
   }
-  /* After a decision: read the row back and leave what really happened on
-     the desk (filled at a price, or when it will be) until it is dismissed. */
+  /* After a decision: leave what really happened on the desk (filled at a
+     price, sent and not filled yet, or not placed and why) until dismissed. */
+  var SETTLED = { filled: "Done", applied: "Done", partially_filled: "Partly filled", queued: "Sent, not filled yet", refused: "Not placed",
+                  failed: "Something went wrong", left_pending: "Not done, still waiting", not_processed: "Not done", not_found: "Not done" };
   function settled(r, res, rejected) {
-    return V.api("/reviews/" + r.id).then(function (d) { return d.review; }).catch(function () { return null; }).then(function (now) {
-      var text = res.error || (rejected ? "Rejected. Nothing was placed or changed." : (now && now.result) || res.notice || "Done.");
-      S.done = S.done.filter(function (d) { return d.id !== r.id; });
-      S.done.unshift({ id: r.id, title: r.headline, text: text, bad: !!res.error,
-        /* A strategy draft just approved: the next step is its page (Activate). */
-        next: !res.error && res.next && /^\/strategies\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(res.next) ? res.next : null });
-      S.done = S.done.slice(0, 3); S.open = null;
-      loadQueue(); loadStrategies(); loadPortfolio(); if (S.ticker) loadFocus(); loadChat(); loadCatchup();
+    var text = res.error || (rejected ? "Rejected. Nothing was placed or changed." : res.message || "Done.");
+    S.done = S.done.filter(function (d) { return d.id !== r.id; });
+    S.done.unshift({ id: r.id, title: r.headline, text: text, bad: !res.ok, outcome: res.outcome, label: SETTLED[res.outcome] || (res.ok ? "Done" : "Not done"),
+      /* A strategy draft just approved: the next step is its page (Activate). */
+      next: res.ok && res.next && /^\/strategies\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(res.next) ? res.next : null });
+    S.done = S.done.slice(0, 3); S.open = null;
+    loadQueue(); loadStrategies(); loadPortfolio(); loadReturn(); if (S.ticker) loadFocus(); loadChat(); loadCatchup();
+  }
+  /* an order that was sent may have filled since */
+  function refreshDone() {
+    S.done.filter(function (d) { return d.outcome === "queued" || d.outcome === "partially_filled"; }).forEach(function (d) {
+      V.api("/reviews/" + d.id).then(function (x) {
+        var o = x.result; if (!o || (o.outcome === d.outcome && o.message === d.text)) return;
+        d.outcome = o.outcome; d.text = o.message; d.label = SETTLED[o.outcome] || d.label; d.bad = o.outcome === "refused" || o.outcome === "failed";
+        renderQueue();
+      }).catch(function () {});
     });
   }
   function doneCard(d) {
-    return h("article", { class: "card done", role: "status" },
-      h("div", { class: "src", text: d.bad ? "Not done" : "Done" }), h("h3", { text: d.title }), h("p", { class: d.bad ? "error" : "", text: d.text }),
+    return h("article", { class: "card done" + (d.bad ? " bad" : ""), role: d.bad ? "alert" : "status" },
+      h("div", { class: "src", text: d.label }), h("h3", { text: d.title }), h("p", { class: d.bad ? "error" : "", text: d.text }),
       h("div", { class: "row", style: "margin-top:10px" }, d.next ? h("a", { href: d.next, text: "Open its strategy page to activate it" }) : null,
         h("button", { type: "button", class: "link", text: "Dismiss", onclick: function () { S.done = S.done.filter(function (x) { return x !== d; }); renderQueue(); } })));
   }
@@ -648,7 +675,7 @@
 
   /* ---- loading and live updates ------------------------------------------------------------------------ */
   function renderLists() { renderBook(); if (!S.ticker) { renderHoldings(); renderTracks(); } renderEmpty(); }
-  function loadStrategies() { return V.api("/strategies").then(function (d) { S.strategies = d.strategies; if (S.loaded) renderLists(); }); }
+  function loadStrategies() { return V.api("/strategies").then(function (d) { S.strategies = d.strategies; S.drafts = (d.waiting_drafts || []).map(function (x) { return { id: x.id, ticker: x.ticker, name: x.name, status: "proposed", rules: [], review_id: x.review_id }; }); if (S.loaded) renderLists(); }); }
   function loadPortfolio() {
     return Promise.all([V.api("/positions"), V.api("/portfolio")]).then(function (x) { x[1].positions = x[0].positions; renderHero(x[1]); if (S.loaded) renderLists(); });
   }
@@ -676,7 +703,7 @@
     var ids = d.pending_ids.slice().sort(function (a, b) { return b - a; }).join(",");
     if (ids !== S.pendingIds) { loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); }
   });
-  V.on("activity", function () { loadStrategies(); loadFocus(); loadCatchup(); loadOnboarding(); });
+  V.on("activity", function () { refreshDone(); loadStrategies(); loadFocus(); loadCatchup(); loadOnboarding(); });
 
   document.addEventListener("DOMContentLoaded", function () {
     readHash(); place();
@@ -704,6 +731,7 @@
     $("chat-input").addEventListener("input", autosize);
     Promise.all([loadPortfolio(), loadStrategies(), loadQueue()]).then(function () { S.loaded = true; show(); })
       .catch(function (e) { $("s-broker").hidden = false; $("s-broker").textContent = "Could not load the desk: " + e.message; });
-    loadChat(); loadCatchup(); loadOnboarding();
+    loadChat(); loadCatchup(); loadOnboarding(); loadReturn();
+    setInterval(function () { if (!document.hidden) loadReturn(); }, 5 * 60 * 1000);
   });
 })();

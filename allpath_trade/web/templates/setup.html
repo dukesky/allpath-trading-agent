@@ -206,10 +206,12 @@
 </div>
 {% endif %}
 
-{# "Skip for now" leaves the wizard from any step; it sets the same flag as
+{# "Skip for now": from step 1 it moves on to the account step and the wizard
+   stays open; from step 2 it leaves the wizard, with the same flag as
    finishing (routes/setup.py), so leaving early is never a dead end. #}
 {% if step != 3 %}
 <form method="post" action="/setup/skip" class="setup-skip">
+  <input type="hidden" name="step" value="{{ step }}">
   <button type="submit">Skip for now</button>
   <span class="hint">You can come back from Settings at any time. <a href="/help/words">What do these words mean?</a></span>
 </form>

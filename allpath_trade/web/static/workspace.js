@@ -5,20 +5,20 @@
   "use strict";
   var V = window.V2, h = V.h, $ = function (id) { return document.getElementById(id); };
   var S = { id: null, d: null, days: 180, live: null };
-  var AUTH = { confirm: "You approve each order", auto: "Orders run without asking", notify: "Alerts only, no orders" };
 
   function load() {
     return V.api("/strategies/" + encodeURIComponent(S.id)).then(function (d) {
-      S.d = d; head(); rules(); fires(); thesis(); pending(); versions(); chart();
+      S.d = d; d.who_error = S.whoError; S.whoError = null; who(); head(); rules(); fires(); thesis(); pending(); versions(); chart();
     }).catch(function (e) { V.clear($("ws-rules")).appendChild(h("p", { class: "flash-err", text: "Could not load this strategy: " + e.message })); });
   }
+  function who() { V.clear($("who")).appendChild(V.whoDecides(S.d, function (err) { S.whoError = err; load(); })); }
   function chart() {
     V.api("/chart/" + encodeURIComponent(S.d.ticker) + "?days=" + S.days + "&strategy_id=" + encodeURIComponent(S.id))
       .then(function (c) { S.avg = c.position && c.position.avg_entry_price; V.chart($("chart"), c, V.levels(S.d.rules, S.avg)); V.legend($("legend"), c); head(); });
   }
   function head() {
     var d = S.d, pct = d.price && d.previous_close ? (d.price - d.previous_close) / d.previous_close * 100 : null;
-    var facts = [["Price", h("span", null, V.price(d.price) + " ", V.delta(null, pct))], ["Status", V.cap(d.status)], ["Who decides", AUTH[d.authorization] || d.authorization],
+    var facts = [["Price", h("span", null, V.price(d.price) + " ", V.delta(null, pct))], ["Status", V.cap(d.status)], 
       ["Nearest rule", V.nearest(V.levels(d.rules, S.avg), d.price) || "None on price"], ["Version", String(d.version)]];
     V.clear($("ws-head")).appendChild(h("dl", { class: "facts", style: "margin-top:0" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
   }

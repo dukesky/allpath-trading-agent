@@ -436,8 +436,8 @@ def test_review_sources_and_timeline_titles_are_plain(make_client):
 def test_phone_settings_tabs_wrap_and_word_anchors_clear_the_top_bar():
     # Checked in a 375px browser: no sideways scroll on the Settings
     # sections, and /help/words#<word> starts below the sticky top bar.
-    css = (STATIC / "app.css").read_text()
+    css = (STATIC / "v2.css").read_text()
     phone = css.split("#settings-tabs { flex-wrap:wrap;")[0].rsplit("@media", 1)[1]
-    assert "max-width: 860px" in phone
+    assert "max-width:860px" in phone.replace(": ", ":")
     assert "overflow-x:visible" in css.split("#settings-tabs { flex-wrap:wrap;")[1][:60]
     assert ".glossary tr[id] { scroll-margin-top:72px; }" in css

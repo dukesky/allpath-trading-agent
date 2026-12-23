@@ -219,7 +219,7 @@ def test_draft_strategy_becomes_a_pending_revision_visible_on_reviews(
 
     page = client.get("/reviews")
     assert page.status_code == 200
-    assert f" {row['id']}</span>" in page.text
+    assert f'id="review-{row["id"]}"' in page.text
 
 
 AUTO_DRAFT_STRATEGY_YAML = """\
@@ -259,8 +259,8 @@ def test_chat_page_pending_strategy_revision_has_no_inline_approve_form(
     body = page.text
     assert f"/reviews/{row['id']}/approve" not in body
     assert 'href="/reviews"' in body
-    assert f" {row['id']}</span>" in body
-    assert "new strategy" in body
+    assert f"strategy draft {row['id']}</div>" in body
+    assert "New strategy" in body
     assert "MSFT" in body
     assert "authorization: auto" in body  # the warning line, not a code echo
     assert "Risk pre-check" not in body
@@ -289,7 +289,7 @@ def test_chat_page_pending_shadow_edit_has_no_inline_approve_form(tmp_path, monk
     # strategy_revision already does above.
     assert f"/reviews/{row}/approve" not in body
     assert 'href="/reviews"' in body
-    assert f" {row}</span>" in body
+    assert f" {row}</div>" in body
     assert "Set cash" in body
     # And it must NOT have fallen into the bare order-approval card, whose
     # tell is the "Risk pre-check" line (shadow_edit rows never carry one).
@@ -322,7 +322,7 @@ def test_chat_page_unrecognized_pending_kind_renders_a_neutral_link_card(
     assert f"/reviews/{row}/approve" not in body
     assert "Risk pre-check" not in body
     assert 'href="/reviews"' in body
-    assert f" {row}</span>" in body
+    assert f" {row}</div>" in body
 
 
 def test_empty_message_is_ignored(tmp_path, monkeypatch):
@@ -1187,7 +1187,7 @@ def test_the_chat_form_carries_the_attach_control(tmp_path, monkeypatch):
     assert 'hx-encoding="multipart/form-data"' in body
     assert 'accept="image/png,image/jpeg,image/webp"' in body
     assert 'id="chat-images"' in body
-    assert "📎" in body
+    assert 'aria-label="Attach an image"' in body
     assert_english_only(body)
 
 

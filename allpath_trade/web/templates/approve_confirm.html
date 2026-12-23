@@ -17,7 +17,7 @@
   <main class="solo">
     <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-logo"/></svg>allpath trade</div>
     <article class="card">
-      <div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> <span>· Review #{{ review_id }}{% if kind == 'strategy_revision' %} · {{ proposer or '?' }}{% if is_new %} · New strategy{% endif %}{% endif %}</span></div>
+      <div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> <span>· Review #{{ review_id }}{% if kind == 'strategy_revision' %} · {{ source_words.get(proposer, proposer) or '?' }}{% if is_new %} · New strategy{% endif %}{% endif %}</span></div>
       <h1>{{ headline }}</h1>
       {% if kind == 'strategy_revision' and changes and (changes | length > 1 or is_new) %}<ul class="changes">{% for c in changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
       {% if kind == 'option_order' and amount_label %}<p class="note">{{ side }} {{ ticker }} · {{ amount_label }}</p>{% endif %}
@@ -31,7 +31,7 @@
       {% if kind == 'order' %}
       <dl class="facts">
         {% if current_price is not none %}<div><dt>Price now</dt><dd>{{ current_price | money }}{% if day_change_pct is not none %} <span class="{{ price_class }}">{{ '▲' if day_change_pct > 0 else '▼' if day_change_pct < 0 }} {{ "%.2f"|format(day_change_pct | abs) }}%</span>{% endif %}</dd></div>{% endif %}
-        {% if trigger_price is not none and deviation_pct is not none and (deviation_pct | abs) >= 0.05 %}<div><dt>When it fired</dt><dd>{{ trigger_price | money }}</dd></div>{% endif %}
+        {% if trigger_price is not none and (deviation_pct is none or (deviation_pct | abs) >= 0.05) %}<div><dt>When it fired</dt><dd>{{ trigger_price | money }}</dd></div>{% endif %}
         {% if est_shares is not none %}<div><dt>About</dt><dd>{{ "%.2f"|format(est_shares) }} shares</dd></div>{% endif %}
         <div><dt>Fills</dt><dd class="review-market-note" title="{{ 'Market open — fills near current price' if market_open else 'Market closed — fills at next open' }}">{{ 'Market open' if market_open else 'Next open' }}</dd></div>
       </dl>

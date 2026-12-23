@@ -54,10 +54,9 @@ def test_portfolio_carries_a_friendly_demo_sentinel_line(demo_client):
 
 
 def test_queue_panel_css_keeps_its_strip_and_grows_past_half(demo_client):
-    """V2 track C: the "Action needed" panel may take the column's height
-    down to the chat's minimum (it was capped at 52%), and its header and
-    "Done: ..." strip never shrink into the next card."""
+    """The waiting cards have no box of their own to scroll in: the column
+    does, and the outcome of a decision is a card in the same list."""
     css = demo_client.get("/static/v2.css").text
-    assert ".queue { max-height:calc(100% - 300px);" in css
-    assert ".queue > .v-h, .queue > #q-flash { flex:0 0 auto; }" in css
+    assert ".pane { flex:1; overflow:auto;" in css
+    assert 'id="queue" style="overflow:visible"' in demo_client.get("/").text
     assert "max-height:52%" not in css

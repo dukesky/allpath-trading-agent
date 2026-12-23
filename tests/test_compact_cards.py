@@ -896,8 +896,7 @@ def test_pending_page_compact_order_card(tmp_path, monkeypatch):
     queue.attach_brief(int(handle), BRIEF)
     html = client.get("/reviews").text
     card = _card(html, int(handle))
-    assert "compact-card" in html
-    assert "<strong>CRDO · Buy $1,500 (~11 sh @ $135.35)</strong>" in card
+    assert "<h3>Buy $1,500 of CRDO</h3>" in card
     assert "<strong>Agent: SKIP</strong>" in card
     assert f"<strong>Why:</strong> {BRIEF['why']}" in card
     assert f"<strong>Risk:</strong> {BRIEF['risk']}" in card
@@ -905,7 +904,7 @@ def test_pending_page_compact_order_card(tmp_path, monkeypatch):
     # full analysis are inside it.
     details = card.index("<details")
     assert card.index("Agent: SKIP") < card.index("Why:") < details
-    for inside in ("crdo-ladder/add-1", "price &lt;= 185", f"<strong>Plan:</strong> {BRIEF['plan']}",
+    for inside in ("crdo-ladder</a>, rule add-1", "price &lt;= 185", f"<strong>Plan:</strong> {BRIEF['plan']}",
                    "Long analysis text."):
         assert card.index(inside) > details
     assert 'action="/reviews/1/approve"' in card
@@ -937,18 +936,15 @@ def test_pending_page_compact_revision_card(tmp_path, monkeypatch):
         source="reflection")
     html = client.get("/reviews").text
     card = _card(html, int(rid))
-    assert "<strong>TSLA · tsla-swing · strategy change</strong>" in card
-    assert "<strong>Agent proposes 2 changes:</strong>" in card
-    assert ("<li>dip-buy-1: turned off</li><li>trim-strength: trigger weight &gt; 14% → 12%</li>"
-            in card)
+    assert "<h3>2 changes to your TSLA strategy</h3>" in card
+    assert "<li>Dip buy 1: turned off</li><li>Trim strength: 14% to 12%</li>" in card
     assert "<strong>Effect now:</strong>" in card
     assert "<strong>Why:</strong> The realised range narrowed." in card
     details = card.index("<details")
-    assert card.index("Agent proposes") < card.index("Effect now") < details
+    assert card.index("2 changes to") < card.index("Effect now") < details
     # The YAML diff and the full rationale are still there, collapsed.
     assert card.index("split-diff") > details
     assert card.index("Long rationale tail.") > details
-    assert "<details class=\"compact-details\" style=\"margin-top:10px\">" in card
     assert " open" not in card[details:details + 80]
     assert_english_only(card)
     client.__exit__(None, None, None)
@@ -1243,7 +1239,7 @@ def test_pending_page_cuts_an_already_stored_long_reflection_brief(tmp_path, mon
                              "origin": "reflection"})
     assert queue.get(rid)["card_format"] is None
     card = _card(client.get("/reviews").text, rid)
-    assert "compact-card" in card or "Agent proposes 2 changes" in card
+    assert "2 changes to your" in card
     cut = compact_cards.one_sentence(LONG_WHY)
     assert cut == ("Replace CRDO's obsolete entry assumptions with one $500 proposal at or "
                    "below $110, guarded by 2.8% pre-trade weight, because the owner's new "
@@ -1255,7 +1251,7 @@ def test_pending_page_cuts_an_already_stored_long_reflection_brief(tmp_path, mon
     assert f"<strong>Why:</strong> {cut}</p>" in text
     assert "<strong>Risk:</strong> First risk sentence.</p>" in text
     assert "Second risk sentence" not in text and "existing 3% target" not in text
-    assert text.index("Agent proposes 2 changes") < text.index("Why:") < text.index("<details")
+    assert text.index("2 changes to your") < text.index("Why:") < text.index("<details")
     # The stored brief is not modified by rendering.
     assert json.loads(queue.get(rid)["decision_brief"])["why"] == LONG_WHY
     assert queue.get(rid)["card_format"] is None  # a page view writes nothing

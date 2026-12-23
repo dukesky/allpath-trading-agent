@@ -636,7 +636,7 @@ def _queue_order(client):
 
 def _card(html: str, rid: int) -> str:
     start = html.index(f'id="review-{rid}"')
-    return html[start:html.index("</form>\n  </div>", start)]
+    return html[start:html.index("</article>", start)]
 
 
 def test_pending_page_is_unchanged_with_the_flag_off_even_if_a_brief_is_stored(
@@ -663,7 +663,7 @@ def test_pending_page_shows_the_brief_above_the_collapsed_analysis(tmp_path, mon
     for label, text in (("Why", BRIEF["why"]), ("Risk", BRIEF["risk"]),
                         ("Plan", BRIEF["plan"])):
         assert f"<strong>{label}:</strong> {text}" in card
-    assert card.index("decision-brief") < card.index("<details class=\"agent-analysis")
+    assert card.index("decision-brief") < card.index("<details class=\"fold agent-analysis")
     assert "Long analysis text." in card  # the full analysis is still there
     assert 'action="/reviews/1/approve"' in card
     assert_english_only(card)

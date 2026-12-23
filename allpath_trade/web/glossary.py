@@ -55,15 +55,22 @@ TERMS: dict[str, tuple[str, str, str]] = {
          'The app tells you when a rule becomes true and does nothing else.'
         )),
     'confirm': (
-        'you approve each order', 'authorization: confirm',
+        'ask me each time', 'authorization: confirm',
         (
          'Every order waits for your Approve or Reject.'
         )),
     'auto': (
-        'orders run without asking', 'authorization: auto',
+        'runs by itself', 'authorization: auto',
         (
          'Orders from this strategy are placed without asking you. They still pass '
          'the fixed safety limits.'
+        )),
+    'draft': (
+        'draft, active, paused, archived', 'strategy status',
+        (
+         'Draft: saved, not switched on. Active: the price watcher checks its rules '
+         'while the market is open. Paused: switched off for now. Archived: kept '
+         'for reference.'
         )),
     'armed': (
         'armed', 'armed / triggered',
@@ -246,7 +253,7 @@ TERMS: dict[str, tuple[str, str, str]] = {
 
 # `pending_reviews.source` on a card's chip, in the words the Desk uses.
 SOURCE_WORDS: dict[str, str] = {"reflection": "nightly review", "sentinel": "rule fired",
-                                "chat": "chat"}
+                                "chat": "proposed by the agent in chat"}
 
 
 def tip(key: str) -> str:

@@ -463,7 +463,7 @@ def s14(root: Path, p: dict) -> Result:
                       f"{bool(report_note)}"),
             location=(f"{src_line('allpath_trade/reflect.py', N_HOLD)}; "
                       f"{src_line('allpath_trade/reflect.py', N_HELD_NOTE)}; "
-                      "allpath_trade/web/templates/_review_card.html:134"),
+                      f"{src_line('allpath_trade/web/templates/_review_card.html', 'Held for human: ')}"),
             notes="The hold is surfaced on all three channels the operator reads; the "
                   "observation text is what the regime metrics count.")
 

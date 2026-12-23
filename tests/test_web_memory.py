@@ -216,14 +216,15 @@ def test_unknown_tab_falls_back_to_profile(client):
     assert "stock content" not in r.text
 
 
-def test_memory_page_with_tabs_has_no_edit_controls(client):
-    # Read-only assertion still holds with tab navigation.
+def test_memory_tabs_offer_edit_and_forget_per_entry_and_the_log_does_not(client):
+    # Editing one entry is the owner's (owner_controls.py); the change log is
+    # a record, so it has no controls.
     c = client.app.state.holder.get()
     c.memory.apply("profile", None, "add", text="content")
     c.memory.apply("stock", "aapl", "add", text="stock content")
-    # Check all tabs for edit controls
-    for tab in ["profile", "strategy", "stock", "lesson", "changes"]:
-        body = _main_content(client.get(f"/memory?tab={tab}").text.lower())
-        assert "<textarea" not in body
-        assert "delete" not in body
-        assert "<form" not in body
+    for tab in ("profile", "stock"):
+        body = _main_content(client.get(f"/memory?tab={tab}").text)
+        assert body.count('action="/memory/edit"') == body.count('action="/memory/forget"') == 1
+        assert "confirm('Forget this entry?" in body
+    for tab in ("strategy", "lesson", "changes"):
+        assert "<form" not in _main_content(client.get(f"/memory?tab={tab}").text)

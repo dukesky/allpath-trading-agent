@@ -240,10 +240,10 @@ def test_plan_nav_and_desk_fragment_only_with_the_flag(make_client):
         assert 'id="tl-weekly"' not in client.get("/timeline").text
     with make_client(plan_profile=True, weekly_review=True) as client:
         desk = client.get("/").text
-        assert '<a href="/plan" class="">Plan</a>' in desk
+        assert 'href="/plan"' in desk
         assert 'id="desk-plan"' in desk and 'id="your-plan"' in desk
         assert "Your first weekly review comes after Friday" in client.get("/timeline").text
-        assert 'class="on">Plan</a>' in client.get("/plan").text
+        assert 'href="/plan" class="on"' in client.get("/plan").text
 
 
 def test_the_timeline_links_the_latest_weekly_review(make_client):

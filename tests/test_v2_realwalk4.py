@@ -181,7 +181,7 @@ def test_paused_card_payload_and_desk_order():
 
     js = Path("allpath_trade/web/static/desk.js").read_text()
     card = js[js.index("function cooloffCard"):js.index("function card(r)")]
-    assert card.index('"cooloff-why"') < card.index("k.safety_head")
+    assert card.index('cooloff-why"') < card.index("k.safety_head")
     assert card.count("see your safety limits in Settings") == 1
     assert '"Safety limits"' not in card
 

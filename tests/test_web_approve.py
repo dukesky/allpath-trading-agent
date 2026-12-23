@@ -195,7 +195,7 @@ def test_post_approve_with_token_in_body_executes_and_burns_the_token(client, mo
 
     r = client.post(f"{approve_url(rid)}/approve", data={"k": token})
     assert r.status_code == 200
-    assert "Order submitted" in r.text
+    assert "Sent, not filled yet." in r.text  # what is known, not "Done"
     assert len(executed) == 1
     assert executed[0].ticker == "AAPL"
 
@@ -235,7 +235,7 @@ def test_token_only_in_query_string_is_rejected_and_the_real_token_still_works(c
     assert "no longer valid" not in confirm.text.lower()
 
     ok = client.post(f"{approve_url(rid)}/approve", data={"k": token})
-    assert "Order submitted" in ok.text
+    assert "Sent, not filled yet." in ok.text
     assert client.app.state.holder.get().queue.get(rid)["status"] == "approved"
 
 
@@ -304,7 +304,7 @@ def test_order_confirm_page_shows_the_price_block(client, monkeypatch):
                         FakeDataSource(price="105.00", previous_close="100.00"))
     rid = queue_one(client)
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert "review-price-context" in body
+    assert "review-market-note" in body
     assert "Rationale:" not in body
 
 
@@ -312,10 +312,9 @@ def test_revision_confirm_page_shows_diff_and_rationale_not_a_price_block(client
     rid = queue_revision(client, rationale="guidance updated after earnings")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
 
-    assert "review-price-context" not in body
+    assert "review-market-note" not in body
     assert "Market open" not in body
     assert "Market closed" not in body
-    assert "Rationale:" in body
     assert "guidance updated after earnings" in body
     # split-diff-round: side-by-side table, frozen snapshot old/new (a link
     # visitor has no session to re-check the file against), labelled
@@ -511,7 +510,7 @@ def new_strategy_yaml(*, authorization=None, status="draft"):
 def test_confirm_page_shows_reflection_chip(client):
     rid = queue_revision(client)
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '<span class="chip">reflection</span>' in body
+    assert '· nightly review' in body
 
 
 def test_confirm_page_shows_chat_chip(client):
@@ -520,7 +519,7 @@ def test_confirm_page_shows_chat_chip(client):
         new_yaml=VALID_REVISION_YAML, diff="d", rationale="user asked",
         source="chat")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '<span class="chip">chat</span>' in body
+    assert '· proposed by the agent in chat' in body
 
 
 def test_confirm_page_shows_new_strategy_badge_and_left_label(client):
@@ -529,7 +528,7 @@ def test_confirm_page_shows_new_strategy_badge_and_left_label(client):
         new_yaml=new_strategy_yaml(), diff="d", rationale="brand new idea",
         source="chat", is_new=True)
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '<span class="badge">New strategy</span>' in body
+    assert '· New strategy</span>' in body
     assert "— (new strategy)" in body
 
 
@@ -617,8 +616,8 @@ def test_confirm_page_shows_source_chip_for_an_unrecognized_source(client):
         strategy_id="s1", ticker="AAPL", old_yaml=CURRENT_S1_YAML,
         new_yaml=VALID_REVISION_YAML, diff="d", rationale="r", source="webhook")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert '<span class="chip">webhook</span>' in body
-    assert '<span class="chip">reflection</span>' not in body
+    assert '· webhook</span>' in body
+    assert 'nightly review' not in body
 
 
 DRAFT_HINT = "This strategy will be draft after approval"

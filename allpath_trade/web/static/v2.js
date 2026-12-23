@@ -83,19 +83,69 @@
       return r.json().then(function (j) { if (!r.ok && !opts.allowError) { var e = new Error(j.detail || j.error || ("HTTP " + r.status)); e.status = r.status; e.body = j; throw e; } j._status = r.status; return j; });
     });
   }
-  /* Approve/reject go through the EXISTING form endpoints, unchanged. They
-     answer with a 303 to /reviews?notice=... or ?error=...; fetch follows
-     it and we read the outcome off the final URL. */
+  /* Approve and reject go through the form endpoints. Approve answers with
+     what really happened when JSON is asked for (web/approval_result.py; a
+     409 is an answer too). The others answer with a redirect to
+     /reviews?notice=... or ?error=..., read off the final URL. */
   function resolveReview(url, note) {
     var body = new URLSearchParams();
     if (note !== undefined) body.set("note", note);
     return fetch(url, { method: "POST", credentials: "same-origin", body: body,
-      headers: { "Content-Type": "application/x-www-form-urlencoded" } }).then(function (r) {
-      var u = new URL(r.url, location.href);
-      return { ok: r.ok && !u.searchParams.get("error"), error: u.searchParams.get("error"),
-               notice: u.searchParams.get("notice"), next: u.searchParams.get("next") };
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" } }).then(function (r) {
+      if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); throw new Error("signed out"); }
+      if ((r.headers.get("Content-Type") || "").indexOf("application/json") >= 0) return r.json().then(function (j) {
+        var said = j.message || j.detail || "";
+        return { ok: j.ok === true, outcome: j.outcome || null, message: said, error: j.ok === true ? null : said || "Not processed.", next: j.next || null };
+      });
+      var u = new URL(r.url, location.href), q = u.searchParams;
+      return { ok: r.ok && !q.get("error"), outcome: null, message: q.get("notice") || "", error: q.get("error") || (r.ok ? null : "The server answered with an error (" + r.status + ")."),
+               notice: q.get("notice"), next: q.get("next") };
     });
   }
+
+  /* ---- who decides ------------------------------------------------------
+     The owner's switch for one strategy. `d` is a strategy from the API;
+     `after(done)` runs once the server has answered. */
+  var DECIDES = { notify: "Alerts only", confirm: "Ask me each time", auto: "Runs by itself" };
+  var DECIDES_MORE = { notify: "You hear about it when a rule fires. No order is made.",
+                       confirm: "A rule that fires makes an order card. Nothing is placed until you approve it.",
+                       auto: "Rules place orders without asking you. The safety limits still apply." };
+  var STALE = "A change to this strategy is waiting for you. Changing who decides makes it out of date for good: it could not be approved any more, and the agent would have to propose it again.";
+  function whoDecides(d, after) {
+    var c = d.authorization_control, now = d.authorization;
+    var root = h("div", { class: "who", role: "group", "aria-label": "When a rule fires" });
+    root.appendChild(h("span", { class: "who-k", text: "When a rule fires" }));
+    if (!c || !c.editable) {
+      root.appendChild(h("b", { text: DECIDES[now] || now }));
+      if (c && c.locked_reason) root.appendChild(h("p", { class: "s mute", text: c.locked_reason }));
+      return root;
+    }
+    var waits = (d.pending || []).some(function (x) { return x.kind === "strategy_revision"; });
+    var said = h("p", { class: "s", role: "alert" }), seg = h("div", { class: "seg" });
+    c.choices.forEach(function (x) {
+      var blocked = x === "auto" && now !== "auto" && c.auto_blocked_reason;
+      seg.appendChild(h("button", { type: "button", "aria-pressed": String(x === now), disabled: !!blocked, text: DECIDES[x] || x, onclick: function () {
+        if (x === now) return;
+        var ask = [];
+        if (x === "auto") ask.push(c.auto_warning.replace('With "auto", this', "This"));
+        if (waits) ask.push(STALE);
+        if (ask.length && !confirm("Change to \"" + DECIDES[x] + "\"?\n\n" + ask.join("\n\n"))) return;
+        seg.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+        api("/strategies/" + encodeURIComponent(d.id) + "/authorization", { body: { authorization: x, confirm: x === "auto" ? "auto" : "", expected: now } })
+          .then(function () { after(null); }).catch(function (e) { after(e.message); });
+      } }));
+    });
+    root.appendChild(seg);
+    root.appendChild(h("p", { class: "s mute", text: DECIDES_MORE[now] || "" }));
+    if (c.auto_blocked_reason && now !== "auto") root.appendChild(h("p", { class: "s mute", text: "\"Runs by itself\" is not available: " + c.auto_blocked_reason }));
+    if (waits) root.appendChild(h("p", { class: "s", text: STALE }));
+    if (d.who_error) { said.className = "flash-err"; said.textContent = "Not changed. " + d.who_error; root.appendChild(said); }
+    return root;
+  }
+
+  /* one order in the grouped timeline */
+  var OUTCOME = { filled: "Filled", partially_filled: "Partly filled", placed: "Sent, no fill recorded", not_placed: "Not placed",
+                  waiting: "Waiting for you", rejected: "Rejected", expired: "Expired unanswered", superseded: "Replaced by a newer one" };
 
   /* ---- live stream ---------------------------------------------------- */
   var handlers = {}, source = null, liveEl = null, retry = 0;
@@ -204,6 +254,9 @@
 
   /* An event's title without the raw ids some of them carry. */
   function eventTitle(e) {
+    if (e.type === "event") return eventTitle(e.steps[0]);  // a grouped entry with one step
+    if (e.type === "order") return cap(String(e.title)).replace(/\$(\d{4,})/g, function (_, n) { return "$" + Number(n).toLocaleString("en-US"); }).replace(/^(Buy|Sell) (\$[\d,.]+) ([A-Z.]+)$/, "$1 $2 of $3");
+    if (e.kind === "report") return String(e.title).replace(/(\d{4}-\d\d-\d\d)$/, function (_, d) { return day(d + "T12:00:00"); });
     if (e.kind === "rule_fire") return "Rule fired: " + words(e.rule_id) + (e.ticker ? ", " + e.ticker : e.strategy_id ? ", " + words(e.strategy_id) : "");
     if (e.kind === "strategy_version") return words(e.strategy_id) + String(e.title).replace(e.strategy_id, "").replace(/ saved as v(\d+)$/, ": saved as version $1");
     if (e.kind === "memory") return String(e.title).replace(/^Memory (\w+): (.*)$/, function (_, a, w) { return "Memory: " + w.replace(/[\/_-]+/g, " ") + (a === "write" || a === "update" ? " updated" : " " + a); });
@@ -373,7 +426,7 @@
   }
 
   window.V2 = { h: h, clear: clear, money: money, signedMoney: signedMoney, pct: pct, price: price,
-    tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview,
+    tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview, whoDecides: whoDecides, DECIDES: DECIDES, OUTCOME: OUTCOME,
     on: on, connect: connect, chart: chart, legend: legend, account: account, plot: plot, delta: delta,
     sentence: sentence, levels: levels, nearest: nearest, lane: lane, words: words, cap: cap, eventTitle: eventTitle };
   document.addEventListener("DOMContentLoaded", function () {

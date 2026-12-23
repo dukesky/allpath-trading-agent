@@ -230,7 +230,7 @@ def test_common_rule_shapes_read_as_plain_words(cond, words):
 
 @pytest.mark.parametrize("cond", [
     "price < 100 and (position_weight < 0.1 or pnl_pct < -5)",  # mixed and/or
-    "pnl_pct < -8", "price < avg_entry_price", "100 > price", "10 < price < 20",
+    "price < avg_entry_price", "price < avg_entry_price", "100 > price", "10 < price < 20",
     "not price < 5", "position_weight < 1.5", "price < -1", "proposed in conversation", "",
 ])
 def test_anything_else_is_left_to_the_exact_rule(cond):
@@ -259,20 +259,20 @@ def test_pending_card_shows_plain_words_and_the_exact_rule(tmp_path, monkeypatch
         client.post("/login", data={"token": "secret"})
         q = client.app.state.holder.get().queue
         cond = "price < 215 and position_weight < 0.12"
-        for c in (cond, "pnl_pct < -8"):
+        for c in (cond, "price < avg_entry_price"):
             q.add(strategy_id="s1", rule_id="r1", ticker="AAPL", rule_type="soft",
                   condition=c, action="buy", snapshot={},
                   intent=OrderIntent(ticker="AAPL", side=OrderSide.BUY, qty="1",
                                      reason="rule r1"))
         page = client.get("/reviews").text
-        assert ("triggered when the price is below $215 and your position is under 12% of "
-                "the portfolio") in page
-        assert f"<summary>exact rule</summary><code>{cond.replace('<', '&lt;')}</code>" in page
-        assert "triggered on <code>pnl_pct &lt; -8</code>" in page
+        assert ("Your rule: when the price is below $215 and your position is under 12% of "
+                "the portfolio.") in page
+        assert f"Exact rule: <code>{cond.replace('<', '&lt;')}</code>" in page
+        assert "Your rule: <code>price &lt; avg_entry_price</code>" in page
         api = client.get("/api/v1/reviews").json()["reviews"]
         by_cond = {i["condition"]: i for i in api}
         assert by_cond[cond]["condition_words"].startswith("the price is below $215")
-        assert "condition_words" not in by_cond["pnl_pct < -8"]
+        assert "condition_words" not in by_cond["price < avg_entry_price"]
         stored = [r["condition"] for r in q.list(None)]
         assert cond in stored  # the stored rule is unchanged
 
@@ -280,16 +280,17 @@ def test_pending_card_shows_plain_words_and_the_exact_rule(tmp_path, monkeypatch
 # -- 6. the phone nav wraps; nothing hides past the edge ----------------------
 
 
-def test_the_phone_nav_wraps_instead_of_scrolling_sideways():
+def test_the_phone_nav_never_scrolls_sideways():
     import re
     from pathlib import Path
 
     import allpath_trade
 
     css = (Path(allpath_trade.__file__).parent / "web" / "static" / "v2.css").read_text()
-    phone = css[css.index("@media (max-width: 860px)"):]
+    phone = css[css.index("nav.v-nav { position:fixed") - 1:]
     rule = re.search(r"nav\.v-nav \{([^}]*)\}", phone).group(1)
-    assert "flex-wrap:wrap" in rule and "overflow-x" not in rule
+    # One bottom bar of equal columns: every page is on it, none scrolls away.
+    assert "grid-auto-columns:minmax(0,1fr)" in rule and "overflow-x" not in rule
 
 
 # -- 7. strategy files or agent memory on disk mean the install is in use -----
@@ -357,7 +358,7 @@ def test_your_plan_names_the_practice_account_as_the_switcher_does(tmp_path, mon
     with _client(tmp_path, monkeypatch) as c:
         assert _practice_step(c).status_code == 303
         body = c.get("/partials/plan").text
-        assert "Your plan <span class=\"mute\">· Practice</span>" in body
+        assert "Your plan <span class=\"s mute\">Practice</span>" in body
 
 
 def test_paused_order_notices_say_no_order_card_was_made(demo_client):

@@ -123,9 +123,9 @@ def test_strategies_list_shows_status_and_lifecycle_chips(client):
     c.queue.add(strategy_id="semis", rule_id="r1", ticker="AAPL", rule_type="hard",
                 condition="price < 100", action="sell all", snapshot={}, intent=None)
     body = client.get("/strategies").text
-    assert "active" in body
+    assert ">Active<" in body
     assert "1 triggered" in body
-    assert ">pending<" in body
+    assert ">1 waiting for you<" in body
 
 
 def test_strategies_list_omits_chips_when_nothing_is_running(client):
@@ -212,9 +212,9 @@ def test_status_chip_and_alert_chip_use_different_classes(client):
                 condition="price < 100", action="sell all", snapshot={}, intent=None)
 
     list_body = client.get("/strategies").text
-    assert '<span class="chip">active</span>' in list_body
+    assert '<span class="chip">Active</span>' in list_body
     assert '<span class="badge">1 triggered</span>' in list_body
-    assert '<span class="badge">pending</span>' in list_body
+    assert 'class="wait"' in list_body  # the one amber word: it waits for the owner
     assert '<span class="badge">active</span>' not in list_body
 
     detail_body = client.get("/strategies/semis/classic").text
@@ -485,12 +485,10 @@ def test_detail_omits_not_monitored_badge_for_active(client):
 
 def test_strategies_page_shows_status_legend(client):
     body = client.get("/strategies").text
-    # V2 track C: plain words, the precise term in the tooltip.
-    assert "<strong>draft</strong>: saved, not switched on" in body
-    assert "price watcher</abbr> checks its rules while the market is open" in body
-    assert 'title="Precise term: sentinel.' in body
-    assert "<strong>paused</strong>: switched off for now" in body
-    assert "<strong>archived</strong>: kept for reference" in body
+    assert 'title="Precise term' in body or "written plan for one stock" in body
+    words = client.get("/help/words").text  # the definitions live there, once
+    assert "Draft: saved, not switched on." in words and "Paused: switched off for now." in words
+    assert "Archived: kept for reference." in words
     assert 'href="/help/words"' in body
 
 

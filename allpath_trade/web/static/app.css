@@ -99,7 +99,7 @@ label.check, .check { display:flex; align-items:flex-start; gap:10px; font-weigh
 .hint { font-size:12px; color:var(--ink-3); line-height:1.55; }
 .hint a, .error a { text-decoration:underline; text-underline-offset:3px; }
 .error { color:var(--down); }
-.warn { color:var(--ink); }
+.warn { color:var(--down); font-weight:500; }
 
 /* counts: the only pill with a fill, and the only amber on a page at rest */
 .count { display:inline-block; min-width:22px; padding:0 6px; border-radius:99px; background:var(--wait-soft); color:var(--wait);
@@ -250,3 +250,5 @@ body.centered .solo.narrow { max-width:360px; }
   .card-row { padding:14px 18px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition:none !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; } }
+.card .src .from::first-letter { text-transform:uppercase; }
+.card .src .from { display:inline-block; }

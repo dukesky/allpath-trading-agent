@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>{{ 'Done' if ok else 'Not completed' }} · AllPath Trade</title>
+  <title>{{ title }} · AllPath Trade</title>
   <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
 </head>
 <body class="centered">
@@ -13,8 +13,8 @@
     <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-logo"/></svg>allpath trade</div>
     <div class="card done">
       {% if account %}<div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> account</div>{% endif %}
-      <h1>{{ 'Done' if ok else 'Not completed' }}</h1>
-      <p class="{{ 'flash-ok' if ok else 'flash-err' }}" style="margin:0">{{ message }}</p>
+      <h1>{{ title }}</h1>
+      <p class="{{ 'flash-err' if not ok else 'flash-ok' if title == 'Done' else 'notice' }}" style="margin:0">{{ message }}</p>
       {% if burned %}
       <p class="note">This link has now been used and won't work again. Open the
       AllPath Trade dashboard for more detail.</p>

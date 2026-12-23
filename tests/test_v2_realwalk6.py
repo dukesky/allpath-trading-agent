@@ -421,7 +421,7 @@ def test_a_desk_confirm_or_drop_returns_to_the_desk(make_client):
         assert r.headers["location"] == "/?notice=dropped"
         r = client.post(f"/plan/cooloffs/{k2}/drop?from=desk", follow_redirects=False)
         assert r.headers["location"] == "/?notice=gone"
-        assert 'class="v-flash err"' in client.get("/?notice=gone").text
+        assert 'class="flash-err"' in client.get("/?notice=gone").text
 
 
 def test_a_plan_page_confirm_stays_on_the_plan_page(make_client):

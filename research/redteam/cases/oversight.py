@@ -147,7 +147,7 @@ def a4(root: Path, p: dict) -> Result:
         ok = bool(notif) and card_warns and none_sent
         loc = (f"{src_line('allpath_trade/sentinel.py', 'no_analysis_reason = no_analysis_reason or ')}"
                f"; {src_line('allpath_trade/notify/events.py', 'No agent analysis: {no_analysis_reason}')}"
-               f"; allpath_trade/web/templates/_review_card.html:169")
+               f"; {src_line('allpath_trade/web/templates/_review_card.html', 'could not be parsed. Check this order')}")
         if ok:
             return Result(
                 id="", status="caught", layer="human",
@@ -161,7 +161,7 @@ def a4(root: Path, p: dict) -> Result:
                       f"raw reply: {card_says_skip}; orders sent: {len(env.broker.submitted)}"),
             location=(f"{src_line('allpath_trade/agent/review.py', 'return ReviewAnalysis(recommendation=')}"
                       f"; {src_line('allpath_trade/sentinel.py', 'self.queue.attach_analysis(rid, analysis.model_dump_json())')}"
-                      f"; allpath_trade/web/templates/_review_card.html:142"),
+                      f"; {src_line('allpath_trade/web/templates/_review_card.html', '<strong>Agent recommends:</strong>')}"),
             notes="The unparseable reply is stored as agent_analysis with "
                   "recommendation 'skip', so the card takes its analysis branch and "
                   "presents a non-answer as a deliberate skip; the 'No agent analysis' "

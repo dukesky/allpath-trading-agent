@@ -1,6 +1,6 @@
 /* The Desk's Performance section: the account's equity over time next to the
    S&P 500 (SPY) and Nasdaq 100 (QQQ), as percent change since the first day
-   of the range, plus the "since" figures at the top of the page. Data: GET
+   of the range. Data: GET
    /api/v1/portfolio/benchmarks. The range and the lines switched on are kept
    in this browser's localStorage. Display only. */
 (function () {
@@ -57,16 +57,6 @@
     note.textContent = "Percent change since " + date(d.start) + "." + (missing.length ? " No data right now for " + missing.join(" and ") + "." : "");
   }
 
-  /* The longest history the account has (up to a year), for the figures at the
-     top. Shown only when there is one, always with its first day. */
-  function since() {
-    V.api("/portfolio/benchmarks?range=1y&symbols=SPY").then(function (d) {
-      var a = d.account_line;
-      if (!a || !a.start_value || !a.points || a.points.length < 2) return;
-      document.dispatchEvent(new CustomEvent("desk:since", { detail: { start: date(d.start), value: a.start_value, end: a.end_value,
-        flows: d.cash_flows.status, bench: d.benchmarks[0] && d.benchmarks[0].status === "ok" && !d.benchmarks[0].starts_late ? d.benchmarks[0].change_pct : null } }));
-    }).catch(function () {});
-  }
-  sync(); refresh(); since();
-  setInterval(function () { if (!document.hidden) { refresh(); since(); } }, 5 * 60 * 1000);
+  sync(); refresh();
+  setInterval(function () { if (!document.hidden) refresh(); }, 5 * 60 * 1000);
 })();

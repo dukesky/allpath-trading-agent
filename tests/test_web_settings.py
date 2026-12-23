@@ -1046,7 +1046,7 @@ def test_settings_is_still_a_single_form_with_one_save_button(client):
     body = client.get("/settings").text
     assert body.count('<form method="post" action="/settings">') == 1
     assert body.count('type="submit"') >= 1
-    assert body.count('<button class="primary" type="submit">Save settings</button>') == 1
+    assert body.count('<button class="btn pri" type="submit">Save settings</button>') == 1
 
 
 def test_settings_all_seven_sections_present_in_the_one_form(client):

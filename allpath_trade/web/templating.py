@@ -28,11 +28,13 @@ def _long_date(day: str | None) -> str:
     """`2026-12-22` as `Tuesday, December 22`; anything else unchanged."""
     from datetime import date
 
+    from allpath_trade.scheduler import today_et_date
+
     try:
         d = date.fromisoformat(str(day or ""))
     except ValueError:
         return str(day or "")
-    year = "" if d.year == date.today().year else f", {d.year}"
+    year = "" if d.year == int(today_et_date()[:4]) else f", {d.year}"
     return f"{d:%A}, {d:%B} {d.day}{year}"
 
 

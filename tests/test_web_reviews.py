@@ -254,7 +254,7 @@ def test_chat_sourced_review_does_not_render_a_bare_strategy_slash_rule(client):
     assert "/ — triggered" not in body
     # The order is proposed by the agent's propose_order tool, not typed by
     # the owner: the card says so, and does not claim the owner asked.
-    assert "Proposed by the agent in your conversation" in body
+    assert "proposed by the agent in chat" in body
     assert "you asked for it" not in body.lower()
 
 
@@ -270,16 +270,16 @@ def test_chat_sourced_card_reason_is_not_the_bold_header(client):
              condition="proposed in conversation", action=long_reason)
     body = client.get("/reviews").text
     assert long_reason in body
-    assert f"<strong>{long_reason}" not in body
-    assert 'class="review-reason"' in body
-    assert "Proposed trade · AAPL" in body
+    assert f"<h3>{long_reason}" not in body
+    assert 'class="review-reason pre"' in body
+    assert "<h3>Sell 1 share of AAPL</h3>" in body
 
 
 def test_non_chat_card_header_is_unaffected(client):
     queue_one(client)  # default source="sentinel", action="sell all"
     body = client.get("/reviews").text
-    assert "<strong>sell all · AAPL</strong>" in body
-    assert 'class="review-reason"' not in body
+    assert "<h3>Sell 1 share of AAPL</h3>" in body
+    assert 'class="review-reason' not in body
 
 
 def test_agent_analysis_full_text_is_not_truncated(client):
@@ -313,9 +313,9 @@ def test_pending_order_card_shows_trigger_and_current_price(client, monkeypatch)
                         FakeDataSource(price="210.00", previous_close="200.00"))
     queue_one(client)  # snapshot price "99"
     body = client.get("/reviews").text
-    assert "Triggered at $99.00" in body
-    assert "Now $210.00" in body
-    assert "+5.0% today" in body
+    assert "<dt>When it fired</dt><dd>$99.00</dd>" in body
+    assert "<dt>Price now</dt><dd>$210.00" in body
+    assert "▲ 5.00%" in body
 
 
 def test_pending_order_card_shows_deviation_since_trigger(client, monkeypatch):
@@ -325,7 +325,7 @@ def test_pending_order_card_shows_deviation_since_trigger(client, monkeypatch):
                         FakeDataSource(price="110.00"))
     queue_one(client)  # snapshot price "99" -> +11.1% deviation
     body = client.get("/reviews").text
-    assert "since trigger" in body
+    assert "<dt>When it fired</dt><dd>$99.00</dd>" in body and "$110.00" in body
 
 
 def test_pending_order_card_shows_est_shares_for_notional_intent(client, monkeypatch):
@@ -336,7 +336,7 @@ def test_pending_order_card_shows_est_shares_for_notional_intent(client, monkeyp
     queue_one(client, intent=OrderIntent(ticker="AAPL", side=OrderSide.BUY,
                                          notional="500", reason="r"))
     body = client.get("/reviews").text
-    assert "2.50 shares at current price" in body
+    assert "<dt>About</dt><dd>2.50 shares</dd>" in body
 
 
 def test_pending_order_card_qty_intent_shows_no_est_shares_line(client, monkeypatch):
@@ -346,7 +346,7 @@ def test_pending_order_card_qty_intent_shows_no_est_shares_line(client, monkeypa
                         FakeDataSource(price="200.00"))
     queue_one(client)  # default intent is qty-based
     body = client.get("/reviews").text
-    assert "shares at current price" not in body
+    assert "<dt>About</dt>" not in body
 
 
 def test_pending_order_card_market_note_reflects_is_market_hours(client, monkeypatch):
@@ -376,9 +376,9 @@ def test_pending_order_card_quote_failure_omits_price_context_gracefully(client,
     r = client.get("/reviews")
     assert r.status_code == 200
     body = r.text
-    assert "Triggered at $99.00" in body  # trigger price still shown
-    assert "Now $" not in body  # current price gracefully omitted
-    assert "shares at current price" not in body
+    assert "<dt>When it fired</dt><dd>$99.00</dd>" in body  # trigger price still shown
+    assert "Price now" not in body  # current price gracefully omitted
+    assert "<dt>About</dt>" not in body
 
 
 def test_chat_sourced_review_card_has_no_trigger_price_but_has_current_price(client, monkeypatch):
@@ -390,8 +390,8 @@ def test_chat_sourced_review_card_has_no_trigger_price_but_has_current_price(cli
              condition="proposed in conversation",
              snapshot={"proposed_ts": "2024-01-01T00:00:00+00:00"})
     body = client.get("/reviews").text
-    assert "Triggered at" not in body
-    assert "Now $210.00" in body
+    assert "When it fired" not in body
+    assert "<dt>Price now</dt><dd>$210.00" in body
 
 
 def test_resolved_order_card_has_no_price_context(client, monkeypatch):
@@ -503,8 +503,8 @@ def test_approve_stale_revision_leaves_it_pending_with_a_message(client):
 def test_pending_revision_card_does_not_say_triggered_on(client):
     rid = queue_revision(client)
     body = client.get("/reviews").text
-    assert f" {rid}</span>" in body
-    assert "strategy change proposed by the nightly review" in body.lower()
+    assert f'id="review-{rid}"' in body
+    assert "nightly review ·" in body.lower()
     assert "triggered on" not in body.lower()
 
 
@@ -514,7 +514,7 @@ def test_revision_card_is_english_only(client):
     # card specifically -- only against order-review cards.
     rid = queue_revision(client)
     body = client.get("/reviews").text
-    assert f" {rid}</span>" in body
+    assert f'id="review-{rid}"' in body
     assert_english_only(body)
 
 
@@ -617,7 +617,7 @@ def test_revision_card_escapes_script_tags_in_yaml_lines(client):
         new_yaml=CURRENT_S1_YAML.replace(
             'target_weight: 15%', 'target_weight: "<script>alert(1)</script>"'))
     body = client.get("/reviews").text
-    assert f" {rid}</span>" in body
+    assert f'id="review-{rid}"' in body
     assert "<script>alert(1)</script>" not in body
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
 
@@ -772,7 +772,7 @@ def new_strategy_yaml(*, authorization=None, status="draft"):
 def test_reflection_card_shows_reflection_chip(client):
     queue_revision(client)
     body = client.get("/reviews").text
-    assert '<span class="chip">nightly review</span>' in body  # polish: plain words
+    assert '<span class="from">nightly review ·' in body  # polish: plain words
 
 
 def test_chat_card_shows_chat_chip(client):
@@ -782,8 +782,7 @@ def test_chat_card_shows_chat_chip(client):
         source="chat")
     (client.app.state.holder.get().strategies.directory / "s1.yaml").write_text(CURRENT_S1_YAML)
     body = client.get("/reviews").text
-    assert '<span class="chip">chat</span>' in body
-    assert "Strategy draft from your chat for s1" in body
+    assert '<span class="from">proposed by the agent in chat ·' in body
 
 
 def test_new_strategy_card_shows_new_badge_and_empty_left_column(client):
@@ -792,7 +791,7 @@ def test_new_strategy_card_shows_new_badge_and_empty_left_column(client):
         new_yaml=new_strategy_yaml(), diff="d", rationale="brand new idea",
         source="chat", is_new=True)
     body = client.get("/reviews").text
-    assert '<span class="badge">New strategy</span>' in body
+    assert '<h3>New strategy for AAPL</h3>' in body
     assert "— (new strategy)" in body
 
 
@@ -884,8 +883,8 @@ def test_source_chip_renders_actual_value_for_an_unrecognized_source(client):
         new_yaml=VALID_REVISION_YAML, diff="d", rationale="r", source="webhook")
     (client.app.state.holder.get().strategies.directory / "s1.yaml").write_text(CURRENT_S1_YAML)
     body = client.get("/reviews").text
-    assert '<span class="chip">webhook</span>' in body
-    assert '<span class="chip">reflection</span>' not in body
+    assert '<span class="from">webhook ·' in body
+    assert '<span class="from">nightly review ·' not in body
 
 
 DRAFT_HINT = "This strategy will be draft after approval"
@@ -947,7 +946,7 @@ def test_status_warning_absent_when_base_was_not_active(client):
 def test_revision_card_headline_says_revise_strategy_for_an_existing_strategy(client):
     rid = queue_revision(client)
     body = client.get("/reviews").text
-    assert "<strong>revise strategy · AAPL</strong>" in body
+    assert "revise strategy" not in body  # the row's fixed `action`, not a headline
     assert f'id="review-{rid}"' in body
 
 
@@ -961,8 +960,8 @@ def test_revision_card_headline_says_new_strategy_not_revise(client):
         new_yaml=new_strategy_yaml(), diff="d", rationale="brand new idea",
         source="chat", is_new=True)
     body = client.get("/reviews").text
-    assert "<strong>new strategy · AAPL</strong>" in body
-    assert "<strong>revise strategy · AAPL</strong>" not in body
+    assert "<h3>New strategy for AAPL</h3>" in body
+    assert "revise strategy" not in body
 
 
 def test_revision_card_does_not_render_a_stray_review_reason_paragraph(client):
@@ -985,7 +984,7 @@ def test_superseded_revision_renders_in_resolved_history_with_note(client):
         source="chat")
     queue.supersede_pending_chat_revision("s1", note="replaced by a newer chat draft")
     body = client.get("/reviews").text
-    assert f" {old_rid}</span>" in body
+    assert f'id="review-{old_rid}"' in body
     assert "Superseded" in body
     assert "replaced by a newer chat draft" in body
 
@@ -1022,7 +1021,7 @@ def test_shadow_edit_card_renders_title_and_before_after(client):
     # The card only shows on the CURRENT account's view -- switch first.
     client.post("/account/switch", data={"account": "shadow"})
     body = client.get("/reviews").text
-    assert f" {rid}</span>" in body
+    assert f'id="review-{rid}"' in body
     assert "Set cash" in body
     assert "777" in body
 
@@ -1156,7 +1155,7 @@ def test_reset_card_does_not_list_tickers(client):
     client.post("/account/switch", data={"account": "shadow"})
     body = client.get("/reviews").text
 
-    assert f" {rid}</span>" in body
+    assert f'id="review-{rid}"' in body
     assert "Tickers" not in body
 
 
@@ -1253,7 +1252,7 @@ def test_resolved_paper_order_card_still_says_submitted(client, monkeypatch):
 
     body = client.get("/reviews").text
 
-    assert "Order submitted" in body
+    assert "Sent, not filled yet." in body  # just now; a later visit says "Order submitted"
     assert "Order recorded (shadow)" not in body
 
 
