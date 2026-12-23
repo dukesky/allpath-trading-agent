@@ -23,7 +23,7 @@ Two rules run through everything below:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -478,7 +478,13 @@ def show_checklist(request: Request) -> Response:
 
 
 @router.post("/setup/skip")
-def skip(request: Request) -> Response:
+def skip(request: Request, step: str = Form("")) -> Response:
+    """"Skip for now". On step 1 (the form sends `step=1`) it moves on to
+    the account step, and the wizard stays open. From anywhere else, or
+    without a step, it leaves the wizard."""
+    if step.strip() == "1":
+        _note_first_run(request, request.app.state.holder.get().settings)
+        return RedirectResponse("/setup?step=2", status_code=303)
     return _dismiss(request)
 
 

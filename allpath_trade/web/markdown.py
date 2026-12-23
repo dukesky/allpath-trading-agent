@@ -41,7 +41,8 @@ chat and report replies, nothing more:
   * `-`/`*` bullet lists and `1.` ordered lists. Single level only --
     leading indentation is stripped before matching, so a nested/indented
     list simply flattens into the single enclosing <ul>/<ol> rather than
-    nesting or crashing.
+    nesting or crashing. An indented (or lower-case) line right after an
+    item is the rest of that item, wrapped in the source.
   * Pipe tables with a `|---|` separator row. The separator row's cell
     count is the source of truth for the table's width; every other row is
     padded with empty cells or truncated to match, so a row with the wrong
@@ -210,6 +211,32 @@ def _render_table(header: list[str], rows: list[list[str]], ncols: int) -> str:
     return f"<table><thead><tr>{head_html}</tr></thead><tbody>{body_html}</tbody></table>"
 
 
+def _continues_item(line: str) -> bool:
+    """Whether `line`, right after a list item, is the rest of that item's
+    text (the source was wrapped): it is indented, or it starts in lower
+    case, and it starts no block of its own."""
+    s = line.strip()
+    if not s or s.startswith("```") or _HR_RE.match(s) or _HEADING_RE.match(s) \
+            or _BULLET_RE.match(s) or _OL_RE.match(s) or s.startswith("|"):
+        return False
+    return line[:1] in (" ", "\t") or s[0].islower()
+
+
+def _list_items(lines: list[str], i: int, marker: re.Pattern[str]) -> tuple[list[str], int]:
+    """The items of the list starting at `lines[i]`, each with its wrapped
+    lines joined back, and the index of the first line after the list."""
+    items: list[str] = []
+    while i < len(lines):
+        if m := marker.match(lines[i].lstrip()):
+            items.append(m.group(1).strip())
+        elif items and _continues_item(lines[i]):
+            items[-1] = f"{items[-1]} {lines[i].strip()}"
+        else:
+            break
+        i += 1
+    return items, i
+
+
 def render_markdown(text: str) -> str:
     """Render a narrow Markdown subset to HTML. Returns a plain `str` -- the
     caller (the `md` Jinja filter in templating.py) is the ONLY place that
@@ -290,20 +317,14 @@ def render_markdown(text: str) -> str:
         bullet_match = _BULLET_RE.match(line.lstrip())
         if bullet_match:
             flush_paragraph()
-            items = []
-            while i < n and (m := _BULLET_RE.match(lines[i].lstrip())):
-                items.append(m.group(1).strip())
-                i += 1
+            items, i = _list_items(lines, i, _BULLET_RE)
             out.append("<ul>" + "".join(f"<li>{_inline(it)}</li>" for it in items) + "</ul>")
             continue
 
         ol_match = _OL_RE.match(line.lstrip())
         if ol_match:
             flush_paragraph()
-            items = []
-            while i < n and (m := _OL_RE.match(lines[i].lstrip())):
-                items.append(m.group(1).strip())
-                i += 1
+            items, i = _list_items(lines, i, _OL_RE)
             out.append("<ol>" + "".join(f"<li>{_inline(it)}</li>" for it in items) + "</ol>")
             continue
 

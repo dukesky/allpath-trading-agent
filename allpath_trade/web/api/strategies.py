@@ -18,9 +18,13 @@ from fastapi import APIRouter, HTTPException, Request
 
 from allpath_trade.scheduler import ET
 from allpath_trade.strategy.conditions import ConditionError, parse_condition
-from allpath_trade.strategy.loader import is_valid_strategy_id
+from allpath_trade.strategy.loader import (
+    StrategyValidationError,
+    is_valid_strategy_id,
+    parse_strategy_text,
+)
 from allpath_trade.strategy.model import RuleType, StrategyDoc
-from allpath_trade.web.api.common import api_bundle, jsonable, num
+from allpath_trade.web.api.common import api_bundle, jsonable, loads_or_none, num
 from allpath_trade.web.api.portfolio import portfolio_snapshot
 from allpath_trade.web.routes import dashboard as dashboard_route
 from allpath_trade.web.routes.dashboard import summarize_strategy
@@ -144,6 +148,31 @@ def _find(b, strategy_id: str) -> StrategyDoc:
     raise HTTPException(status_code=404, detail="strategy not found")
 
 
+def waiting_drafts(b) -> list[tuple[int, StrategyDoc, str]]:
+    """New strategies the owner has not approved yet: `(review id, the
+    proposed strategy, its YAML)`. They have no file, so nothing monitors
+    them; a proposal that does not parse is left out."""
+    out = []
+    for row in b.queue.list("pending"):
+        if row["kind"] != "strategy_revision":
+            continue
+        snap = loads_or_none(row["snapshot"]) or {}
+        sid = row["strategy_id"]
+        if (not snap.get("is_new") or not is_valid_strategy_id(sid)
+                or (b.strategies.directory / f"{sid}.yaml").exists()):
+            continue
+        try:
+            text = snap.get("new_yaml") or ""
+            out.append((row["id"], parse_strategy_text(sid, text), text))
+        except StrategyValidationError:
+            continue
+    return out
+
+
+def find_waiting_draft(b, strategy_id: str) -> tuple[int, StrategyDoc, str] | None:
+    return next((d for d in waiting_drafts(b) if d[1].id == strategy_id), None)
+
+
 def strategy_list(c, b) -> list[dict]:
     snap = portfolio_snapshot(c, b)
     by_ticker = {p["ticker"]: p for p in snap["positions"]}
@@ -211,12 +240,21 @@ def list_strategies(request: Request) -> dict:
     account, c, b = api_bundle(request)
     errors: list[str] = []
     b.strategies.load_all(status=None, errors=errors)
-    return {"account": account, "strategies": strategy_list(c, b), "errors": errors}
+    return {"account": account, "strategies": strategy_list(c, b), "errors": errors,
+            "waiting_drafts": [{"id": doc.id, "ticker": doc.position.ticker, "name": doc.name,
+                                "review_id": rid} for rid, doc, _text in waiting_drafts(b)]}
 
 
 @router.get("/strategies/{strategy_id}")
 def get_strategy(request: Request, strategy_id: str) -> dict:
     account, c, b = api_bundle(request)
+    draft = find_waiting_draft(b, strategy_id)
+    if draft is not None:
+        # Proposed, not approved: no file yet, but there is a strategy to
+        # show and a card to answer. "proposed" is not a stored status.
+        rid, doc, text = draft
+        return {"account": account, **strategy_detail(c, b, doc), "status": "proposed",
+                "yaml": text, "waiting_review_id": rid}
     doc = _find(b, strategy_id)
     return {"account": account, **strategy_detail(c, b, doc)}
 

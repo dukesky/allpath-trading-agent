@@ -459,6 +459,12 @@ def summarize(evts: list[dict]) -> dict:
         parts.append(f"{counts['report']} daily reflection{'s' * (counts['report'] != 1)}")
     if counts["memory"]:
         parts.append(f"{counts['memory']} memory change{'s' * (counts['memory'] != 1)}")
+    if not parts:
+        # Only quieter kinds: still not "nothing".
+        for kind, word in (("review_resolved", "decision"), ("strategy_version", "strategy save"),
+                           ("plan_edit", "plan decision"), ("observation", "note")):
+            if counts[kind]:
+                parts.append(f"{counts[kind]} {word}{'s' * (counts[kind] != 1)}")
     sentence = ", ".join(parts) if parts else "Nothing happened"
     return {"counts": dict(counts), "sentence": sentence,
             "pending_created": [e["review_id"] for e in pending_now],
@@ -569,6 +575,12 @@ def day_view(b, day: date) -> dict:
     evts.reverse()  # the day reads top to bottom, oldest first
     report = b.reports.get(day.isoformat())
     memory = [e for e in evts if e["kind"] == "memory"]
+    summary = summarize(evts)
+    if report and not summary["counts"].get("report"):
+        # Written after midnight, so its own event belongs to the next day.
+        said = summary["sentence"]
+        summary["sentence"] = ("1 daily reflection" if said == "Nothing happened"
+                               else f"{said}, 1 daily reflection")
     return {
         "date": day.isoformat(), "account": account,
         "since": since.isoformat(), "until": until.isoformat(),
@@ -580,7 +592,7 @@ def day_view(b, day: date) -> dict:
         "events": evts,
         "diffs": _version_diffs(conn, account, since, until),
         "memory": memory,
-        "summary": summarize(evts),
+        "summary": summary,
         "prev": (day - timedelta(days=1)).isoformat(),
         "next": (day + timedelta(days=1)).isoformat(),
     }

@@ -33,6 +33,7 @@ import os
 import random
 import secrets
 import sqlite3
+import threading
 from collections.abc import MutableMapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -203,23 +204,28 @@ DEMO_BENCHMARKS: dict[str, dict[int, float]] = {
 
 
 class DemoBroker(Broker):
-    """Static sample portfolio. Orders fill instantly at the sample price and
-    are kept in memory only; positions do not move, so the screens stay the
-    same from one visit to the next."""
+    """A sample portfolio at fixed sample prices. Orders fill instantly and
+    move this object's own shares and cash, in memory only: every demo starts
+    from the same holdings. `replay` puts back the fills of a demo folder
+    that is opened again."""
 
     name = "demo"
     is_paper = True
 
     def __init__(self) -> None:
         self._orders: dict[str, Order] = {}
+        self._cash = DEMO_CASH
+        self._holdings = dict(_HOLDINGS)
+        self._next_id = 1
+        self._lock = threading.Lock()
 
     def get_account(self) -> Account:
-        equity = DEMO_CASH + sum(p.market_value for p in self.get_positions())
-        return Account(equity=equity, cash=DEMO_CASH, buying_power=DEMO_CASH)
+        equity = self._cash + sum(p.market_value for p in self.get_positions())
+        return Account(equity=equity, cash=self._cash, buying_power=self._cash)
 
     def get_positions(self) -> list[Position]:
         out = []
-        for ticker, (qty, avg) in _HOLDINGS.items():
+        for ticker, (qty, avg) in list(self._holdings.items()):
             value = qty * DEMO_PRICES[ticker]
             out.append(Position(ticker=ticker, qty=qty, avg_entry_price=avg,
                                 market_value=value, unrealized_pl=value - qty * avg))
@@ -242,12 +248,53 @@ class DemoBroker(Broker):
         qty = intent.qty if intent.qty is not None else (
             intent.notional / price).quantize(Decimal("0.0001"))
         now = datetime.now(UTC)
-        order = Order(id=f"demo-{len(self._orders) + 1}", ticker=intent.ticker,
-                      side=intent.side, qty=intent.qty, notional=intent.notional,
-                      status=OrderStatus.FILLED, filled_qty=qty,
-                      filled_avg_price=price, submitted_at=now, filled_at=now)
-        self._orders[order.id] = order
+        with self._lock:
+            self._move(intent.ticker, intent.side, qty, price)
+            order = Order(id=f"demo-{self._next_id}", ticker=intent.ticker,
+                          side=intent.side, qty=intent.qty, notional=intent.notional,
+                          status=OrderStatus.FILLED, filled_qty=qty,
+                          filled_avg_price=price, submitted_at=now, filled_at=now)
+            self._next_id += 1
+            self._orders[order.id] = order
         return order
+
+    def _move(self, ticker: str, side: OrderSide, qty: Decimal, price: Decimal) -> None:
+        """Apply one fill to the sample shares and cash, or raise and change
+        nothing."""
+        held, avg = self._holdings.get(ticker, (Decimal(0), Decimal(0)))
+        value = qty * price
+        if side == OrderSide.BUY:
+            if value > self._cash:
+                raise BrokerError(f"not enough cash: this costs ${value:,.2f} and the demo "
+                                  f"account has ${self._cash:,.2f}")
+            self._cash -= value
+            self._holdings[ticker] = (held + qty, (held * avg + value) / (held + qty))
+            return
+        if qty > held:
+            raise BrokerError(f"the demo account holds only {held.normalize():f} shares of {ticker}")
+        self._cash += value
+        if qty == held:
+            del self._holdings[ticker]
+        else:
+            self._holdings[ticker] = (held - qty, avg)
+
+    def replay(self, conn: sqlite3.Connection) -> None:
+        """Re-apply the simulated fills an earlier run of this demo folder
+        recorded (the seeded sample trades are already in the holdings), and
+        carry on numbering orders after them."""
+        for r in conn.execute(
+                "SELECT ticker, side, filled_qty, filled_avg_price, broker_order_id FROM trades"
+                " WHERE account = 'paper' AND status = 'filled'"
+                " AND broker_order_id LIKE 'demo-%' ORDER BY id"):
+            number = r["broker_order_id"].removeprefix("demo-")
+            if not number.isdigit() or r["ticker"] not in DEMO_PRICES:
+                continue
+            self._next_id = max(self._next_id, int(number) + 1)
+            try:
+                self._move(r["ticker"], OrderSide(r["side"]), Decimal(r["filled_qty"]),
+                           Decimal(r["filled_avg_price"]))
+            except (ArithmeticError, TypeError, BrokerError):
+                continue  # a fill from before the demo moved its shares
 
     def cancel_order(self, order_id: str) -> None:
         self.get_order(order_id)  # filled already: nothing to cancel
