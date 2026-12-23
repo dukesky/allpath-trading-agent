@@ -30,7 +30,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from allpath_trade.scheduler import ET
 from allpath_trade.web import plain
-from allpath_trade.web.card_words import condition_words
+from allpath_trade.web.card_words import when_words
 
 KINDS = ("rule_fire", "review_created", "review_resolved", "order", "fill",
          "report", "memory", "strategy_version", "observation", "plan_edit")
@@ -299,7 +299,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                 snapshot = _loads(r["snapshot"]) or {}
                 detail = analysis_line(r["agent_analysis"])
                 if r["kind"] == "order" and snapshot.get("price"):
-                    detail = (f"When {condition_words(r['condition']) or r['condition']}. "
+                    detail = (f"{when_words(r['condition'])} "
                               f"The price then was {_money(snapshot['price'])}. "
                               + detail).strip()
                 elif r["kind"] == "strategy_revision":
@@ -423,13 +423,16 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
 
     if "strategy_version" in want:
         sql, params = _range_sql("ts", since, until)
-        for r in conn.execute("SELECT id, strategy_id, version, ts, reason FROM strategy_versions"
-                              " WHERE account = ?" + sql + " ORDER BY id DESC LIMIT ?",
+        for r in conn.execute("SELECT id, strategy_id, version, ts, reason, EXISTS (SELECT 1 FROM"
+                              " strategy_versions p WHERE p.account = v.account AND p.strategy_id"
+                              " = v.strategy_id AND p.version = v.version AND p.id < v.id) AS again"
+                              " FROM strategy_versions v WHERE account = ?" + sql + " ORDER BY id DESC LIMIT ?",
                               [account, *params, rows_max]):
             add({"id": f"version:{r['id']}", "ts": r["ts"], "kind": "strategy_version",
                  "title": f"{r['strategy_id']} saved as v{r['version']}",
                  "detail": plain.reason_words(r["reason"]), "strategy_id": r["strategy_id"],
-                 "version": r["version"], "version_row": r["id"], "link": f"/strategies/{r['strategy_id']}"})
+                 "version": r["version"], "version_row": r["id"],
+                 "same_version": bool(r["again"]), "link": f"/strategies/{r['strategy_id']}"})
 
     if "observation" in want:
         sql, params = _range_sql("ts", since, until)
@@ -541,11 +544,15 @@ def _version_diffs(conn: sqlite3.Connection, account: str, since: datetime,
         "SELECT id, strategy_id, version, ts, reason, content FROM strategy_versions"
         " WHERE account = ? ORDER BY id", (account,)))
     previous: dict[str, str] = {}
+    seen: set[tuple[str, int]] = set()
     diffs = []
     names = plain.Names(conn, account)
     for r in rows:
         prior = previous.get(r["strategy_id"])
         previous[r["strategy_id"]] = r["content"]
+        number = (r["strategy_id"], r["version"])
+        again = number in seen
+        seen.add(number)
         if not _in_range(parse_ts(r["ts"]), since, until):
             continue
         lines = []
@@ -555,7 +562,8 @@ def _version_diffs(conn: sqlite3.Connection, account: str, since: datetime,
                 n=1)][2:]
         diffs.append({"strategy_id": r["strategy_id"], "version": r["version"],
                       "ts": r["ts"], "reason": plain.reason_words(r["reason"]),
-                      "say": f"{names.strategy(r['strategy_id'])}, version {r['version']}",
+                      "say": names.strategy(r["strategy_id"])
+                             + ("" if again else f", version {r['version']}"),
                       "first": prior is None,
                       "lines": [{"text": line, "op": line[:1] if line[:1] in "+-@" else " "}
                                 for line in lines][:200]})
@@ -582,7 +590,7 @@ def _stories(conn: sqlite3.Connection, account: str, since: datetime,
             price = snapshot.get("price")
             steps.append({"step": "trigger", "ts": r["ts"],
                           "title": f"{plain.label(r['rule_id'])} rule fired",
-                          "detail": f"When {condition_words(r['condition']) or r['condition']}."
+                          "detail": when_words(r["condition"])
                                     + (f" The price then was {_money(price)}." if price else "")})
         elif r["kind"] == "strategy_revision":
             steps.append({"step": "trigger", "ts": r["ts"],
@@ -640,6 +648,7 @@ def _stories(conn: sqlite3.Connection, account: str, since: datetime,
                               "detail": safety_words.blocked_sentence(reasons)})
         stories.append({"review_id": r["id"], "kind": r["kind"], "status": r["status"],
                         "ticker": r["ticker"], "strategy_id": r["strategy_id"],
+                        "rule_id": r["rule_id"],
                         "title": review_title(r), "say": review_what(r, snapshot),
                         "steps": steps})
     return stories

@@ -76,8 +76,12 @@
   {% endif %}
   {% if pending %}
   <div class="acts" data-review="{{ item['id'] }}">
+    {# A change whose strategy has moved on can only be rejected (cautions
+       say so); the server refuses to apply it either way. #}
+    {% if not item['cannot_apply'] %}
     {# Turning a strategy to auto asks once more, like Activate does. #}
     <form method="post" action="/reviews/{{ item['id'] }}/approve"{% if item['auth_becomes_auto'] %} onsubmit="return confirm('{{ say_card.auto }} Approve it?')" data-ask="Approve and let it run by itself?" data-ask-text="{{ say_card.auto }}" data-ask-yes="Approve"{% endif %}>{% if item['auth_becomes_auto'] %}{{ asks_plain(say_card.auto) }}{% endif %}<button class="btn{{ '' if item['safety_block'] else ' pri' }}" type="submit">{{ 'Approve anyway' if item['safety_block'] else 'Approve' }}</button></form>
+    {% endif %}
     <form method="post" action="/reviews/{{ item['id'] }}/reject" data-reject>
       <button class="btn" type="submit">Reject</button>
       <details class="fold reason-fold"><summary>Add a reason for rejecting</summary><div><input type="text" name="note" maxlength="300" placeholder="Reason (optional)" aria-label="Reason for rejecting (optional)" autocomplete="off"></div></details>
@@ -85,6 +89,7 @@
   </div>
   {% endif %}
   <details class="fold agent-analysis"><summary>Details</summary><div>
+    {% if revision and item.get('summary') %}<ul class="changes">{% for line in item['summary'] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
     {% if item['strategy_id'] %}<p>Strategy: <a href="/strategies/{{ item['strategy_id'] }}">{{ item['strategy_id'] }}</a>{% if item['rule_id'] and is_order %}, rule {{ item['rule_id'] }}{% endif %}</p>{% endif %}
     {% if from_rule and item['condition'] %}<p>Exact rule: <code>{{ item['condition'] }}</code></p>{% endif %}
     {% if item['source'] == 'chat' and is_order and item['action'] and (item['decision_brief'] or cc) %}<p class="review-reason pre">{{ item['action'] }}</p>{% endif %}
@@ -100,8 +105,8 @@
     {% endfor %}
     {% endif %}
     {% if item['hold_reason'] %}<p>Held for human: {{ item['hold_reason'] }}</p>{% endif %}
-    {% if revision %}<p><strong>The exact change</strong></p>
-    {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}{% endif %}
-    <p class="mute">{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}</p>
+    {% if revision %}<details class="fold raw"><summary>The change in the strategy file</summary>
+    {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}</details>
+    {% else %}<p class="mute">{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}</p>{% endif %}
   </div></details>
 </{{ 'article' if pending else 'details' }}>

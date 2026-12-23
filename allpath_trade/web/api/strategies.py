@@ -14,6 +14,7 @@ history, and the version list.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from datetime import UTC, datetime
 
@@ -35,6 +36,7 @@ from allpath_trade.web.card_words import rule_sentence
 from allpath_trade.web.plain import reason_words
 from allpath_trade.web.routes import dashboard as dashboard_route
 from allpath_trade.web.routes.dashboard import summarize_strategy
+from allpath_trade.web.routes.reviews import current_strategy_yaml
 
 router = APIRouter()
 
@@ -243,11 +245,27 @@ def strategy_list(c, b) -> list[dict]:
     return out
 
 
+def _cannot_apply(b, row) -> bool:
+    """A waiting change whose strategy has moved since: approving it is
+    refused (agent/reflection_tools.py), so no page offers it."""
+    if row["kind"] != "strategy_revision":
+        return False
+    try:
+        base = json.loads(row["snapshot"])["old_yaml"]
+    except (TypeError, ValueError, KeyError):
+        return False
+    return current_strategy_yaml(b, row["strategy_id"]) != base
+
+
 def strategy_detail(c, b, doc: StrategyDoc) -> dict:
     fires = _fires(b, doc.id)
     path = b.strategies.directory / f"{doc.id}.yaml"
     pending = [row for row in b.queue.list("pending") if row["strategy_id"] == doc.id]
     quote = dashboard_route.cached_quote(c.data, doc.position.ticker)
+    versions = b.strategies.versions(doc.id)
+    # The row that brought a version number in; later ones (who decides, a
+    # pause) keep the number, so a list says what changed instead.
+    first = {r["version"]: r["id"] for r in versions}
     return {
         "id": doc.id, "name": doc.name, "status": doc.status.value,
         "version": doc.version, "authorization": doc.authorization.value,
@@ -264,10 +282,11 @@ def strategy_detail(c, b, doc: StrategyDoc) -> dict:
         "levels": price_levels(doc),
         "fires": fires,
         "pending": [{"id": r["id"], "kind": r["kind"], "source": r["source"],
-                     "rule_id": r["rule_id"], "action": r["action"]} for r in pending],
-        "versions": [{"id": r["id"], "version": r["version"], "ts": r["ts"],
+                     "rule_id": r["rule_id"], "action": r["action"],
+                     "cannot_apply": _cannot_apply(b, r)} for r in pending],
+        "versions": [{"id": r["id"], "same_version": r["id"] != first[r["version"]], "version": r["version"], "ts": r["ts"],
                       "reason": r["reason"], "say": reason_words(r["reason"])}
-                     for r in b.strategies.versions(doc.id)[:_VERSIONS_SHOWN]],
+                     for r in versions[:_VERSIONS_SHOWN]],
         "yaml": path.read_text() if path.exists() else "",
     }
 

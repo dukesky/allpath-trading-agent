@@ -452,3 +452,4 @@ body.plain .v-banner { padding-inline:max(20px, calc((100% - 620px) / 2)); paddi
 #hold-note:empty, #s-note.first-run, .first-run .empty > b ~ * { display:none; }
 @media (max-width:860px) { .sl .vals > div { min-width:0; } .slot:has(.nothing) { display:none; } #slot-port:has(.nothing) { display:block; }
   #focus-facts .facts { margin-top:18px; } #v-asset .slot { margin-top:18px; scroll-margin-top:12px; } }
+.story h3 .wait { margin-left:6px; white-space:nowrap; }

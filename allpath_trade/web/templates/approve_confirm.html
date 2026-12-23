@@ -45,10 +45,12 @@
       <div class="acts">
         {# This page is one click away from an email: the confirm() is the
            only friction before hard rules could trade unattended. #}
+        {% if not (stale and kind == 'strategy_revision') %}
         <form method="post" action="/a/{{ review_id }}/approve"{% if auth_becomes_auto %} onsubmit="return confirm('{{ say_card.auto }} Approve it?')" data-ask="Approve and let it run by itself?" data-ask-text="{{ say_card.auto }}" data-ask-yes="Approve"{% endif %}>{% if auth_becomes_auto %}{{ asks_plain(say_card.auto) }}{% endif %}
           <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
           <button class="btn pri" type="submit">Approve</button>
         </form>
+        {% endif %}
         <form method="post" action="/a/{{ review_id }}/reject"{% if reject_reasons %} data-reject{% endif %}>
           <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
           <button class="btn" type="submit">Reject</button>{% if reject_reasons %}
@@ -60,7 +62,7 @@
           </div></details>{% endif %}
         </form>
       </div>
-      {% if kind == 'strategy_revision' %}<details class="fold"><summary>Details</summary>{{ split_diff(diff_rows, diff_left_label, "Proposed") }}</details>{% endif %}
+      {% if kind == 'strategy_revision' %}<details class="fold"><summary>Details</summary><div>{% if summary %}<ul class="changes">{% for line in summary %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}<details class="fold raw"><summary>The change in the strategy file</summary>{{ split_diff(diff_rows, diff_left_label, "Proposed") }}</details></div></details>{% endif %}
     </article>
   </main>
 </body>

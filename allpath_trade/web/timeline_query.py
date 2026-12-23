@@ -167,6 +167,39 @@ def _link(conn: sqlite3.Connection, account: str, since: datetime | None,
     return owner, reviews
 
 
+_FIRE_TO_CARD = timedelta(hours=1)
+
+
+def day_rest(b, view: dict) -> list[dict]:
+    """The events of a day page that nothing else on it tells: not a step of
+    one of its decisions, a saved strategy version, a memory note or the
+    review shown in full. An order that was proposed on another day is one
+    entry, at its last step of this day."""
+    told = {s["review_id"] for s in view["stories"]}
+    evts = view["events"]  # oldest first
+    here = {e["id"] for e in evts}
+    fired = {}  # a decision's rule fire: the last one before its card
+    for s in view["stories"]:
+        at = timeline.parse_ts(s["steps"][0]["ts"])
+        for e in reversed(evts):
+            when = timeline.parse_ts(e["ts"])
+            if (e["kind"] == "rule_fire" and e["id"] not in fired and s["rule_id"]
+                    and (e["strategy_id"], e["rule_id"]) == (s["strategy_id"], s["rule_id"])
+                    and at - _FIRE_TO_CARD <= when <= at + timedelta(seconds=5)):
+                fired[e["id"]] = s["review_id"]
+                break
+    shown = view["report"]["date"] if view["report"] else None
+    out = []
+    for g in group(b, evts[::-1]):
+        if (g["review_id"] in told or g["id"] in fired
+                or g["kind"] in ("memory", "strategy_version")
+                or (g["kind"] == "report" and g["steps"][0]["report_date"] == shown)):
+            continue
+        last = [s for s in g["steps"] if s["id"] in here][-1]
+        out.append(last)
+    return out[::-1]
+
+
 _STEP = {"review_created": "proposed", "review_resolved": "decided", "order": "placed",
          "fill": "filled"}
 _NOT_PLACED = ("rejected", "error", "canceled", "expired")

@@ -203,6 +203,9 @@ def _confirm_context(c, row) -> dict:
         # to show them: a visitor here may never have seen the in-app card
         # at all.
         ctx.update(revision_view(row["source"], snapshot))
+        ctx["summary"] = card_words.summary_lines(
+            snapshot.get("old_yaml", ""), snapshot.get("new_yaml", ""),
+            is_new=ctx["is_new"], ticker=row["ticker"])
         ctx["diff_left_label"] = ("— (new strategy)" if ctx["is_new"]
                                   else "Base (at proposal)")
         return ctx

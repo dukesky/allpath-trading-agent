@@ -98,21 +98,21 @@
     var root = V.clear($("ws-pending")), p = S.d.pending;
     p.forEach(function (x) {
       root.appendChild(h("a", { class: "card-row", href: "/reviews#review-" + x.id },
-        h("span", { class: "t", text: x.kind === "strategy_revision" ? "A change to this strategy waits for you" : "An order waits for you: " + String(x.action).replace(/\$(\d{4,})/g, function (_, n) { return "$" + Number(n).toLocaleString("en-US"); }) }), h("span", { class: "w", text: "Decide" })));
+        h("span", { class: "t", text: x.cannot_apply ? "A proposed change can no longer be applied. It has to be proposed again." : x.kind === "strategy_revision" ? "A change to this strategy waits for you" : "An order waits for you: " + String(x.action).replace(/\$(\d{4,})/g, function (_, n) { return "$" + Number(n).toLocaleString("en-US"); }) }), h("span", { class: "w", text: x.cannot_apply ? "Read or reject it" : "Decide" })));
     });
   }
   function versions() {
     var root = V.clear($("ws-versions")), v = S.d.versions;
     if (!v.length) { root.appendChild(h("p", { class: "empty", text: "No saved versions yet." })); return; }
     root.appendChild(h("ul", { class: "rows" }, v.map(function (x) {
-      return h("li", null, h("div", null, h("button", { type: "button", class: "link", style: "text-align:left;justify-content:flex-start;padding:0", text: x.say || "Saved", onclick: function () { showVersion(x.id); } })),
-        h("div", { class: "r s mute", title: V.clock(x.ts), text: "Version " + x.version + ", " + V.day(x.ts) }));
+      return h("li", null, h("div", null, h("button", { type: "button", class: "link", style: "text-align:left;justify-content:flex-start;padding:0", text: x.say || "Saved", onclick: function () { showVersion(x); } })),
+        h("div", { class: "r s mute", title: V.clock(x.ts), text: x.same_version ? V.day(x.ts) + ", " + V.clock(x.ts) : "Version " + x.version + ", " + V.day(x.ts) }));
     })));
   }
-  function showVersion(row) {
-    V.api("/strategies/" + encodeURIComponent(S.id) + "/versions/" + row).then(function (v) {
+  function showVersion(x) {
+    V.api("/strategies/" + encodeURIComponent(S.id) + "/versions/" + x.id).then(function (v) {
       var root = V.clear($("ws-version-diff"));
-      root.appendChild(h("h3", { style: "margin:10px 0 6px", text: "Version " + v.version + (v.first ? " (first saved version)" : ": what changed") }));
+      root.appendChild(h("h3", { style: "margin:10px 0 6px", text: (x.same_version ? (x.say || "Saved") + ", " + V.day(x.ts) : "Version " + v.version) + (v.first ? " (first saved version)" : ": what changed") }));
       var lines = v.first ? v.content.split("\n").map(function (l) { return { text: l, op: " " }; }) : v.diff;
       root.appendChild(h("div", { class: "diff" }, lines.length ? lines.map(function (l) {
         return h("div", { class: l.op === "+" ? "add" : l.op === "-" ? "del" : l.op === "@" ? "op-at" : "", text: l.text });

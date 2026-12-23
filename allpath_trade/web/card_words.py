@@ -48,20 +48,32 @@ _AGAINST_COST = re.compile(r"\s*price\s*(<=|>=|<|>)\s*avg_entry_price\s*")
 _COST_WORDS = {"<": "below", "<=": "at or below", ">": "above", ">=": "at or above"}
 
 
-def _part_words(node: ast.AST) -> str | None:
-    """One comparison, alone or under a `not`, in words."""
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        inner = None if isinstance(node.operand, ast.BoolOp) else _part_words(node.operand)
-        return None if inner is None else f"it is not true that {inner}"
+def _term_words(node: ast.AST) -> str | None:
     text = ast.unparse(node)
     if (m := _AGAINST_COST.fullmatch(text)) is not None:
         return f"the price is {_COST_WORDS[m[1]]} your average cost"
-    return None if isinstance(node, ast.BoolOp) else rule_words(text)
+    return rule_words(text) if isinstance(node, ast.Compare) else None
+
+
+# Where the "not" goes in a term's own words, so it can cover nothing else.
+_NEGATED = (("the price is ", "the price is not "), ("your position is ", "your position is not "),
+            ("you are ", "you are not "), ("you hold shares", "you do not hold shares"))
+
+
+def _part_words(node: ast.AST) -> str | None:
+    """One comparison in words, or one with a single `not` on it. None for
+    anything else: a double `not`, a negated group, a group in a group."""
+    if not (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)):
+        return _term_words(node)
+    said = _term_words(node.operand) or ""
+    return next((no + said[len(yes):] for yes, no in _NEGATED if said.startswith(yes)), None)
 
 
 def condition_words(condition: object) -> str | None:
     """A rule's condition in words, in short form (`price < $215 and weight
-    < 12%`) when there is no sentence for it; None when it cannot be read."""
+    < 12%`) when there is no sentence for it. None when it cannot be said
+    without doubt about what a `not` or a bracket covers, or cannot be read:
+    the page then shows the exact rule."""
     text = str(condition or "").strip()
     if (words := rule_words(text)) is not None:
         return words
@@ -69,12 +81,25 @@ def condition_words(condition: object) -> str | None:
         body = ast.parse(text, mode="eval").body
     except (SyntaxError, ValueError, RecursionError):
         return None
-    parts = [_part_words(n) for n in (body.values if isinstance(body, ast.BoolOp) else [body])]
+    group = body.values if isinstance(body, ast.BoolOp) else [body]
+    negated = any(isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not) for n in group)
+    parts = [_part_words(n) for n in group]
     if all(parts):
-        return (" and " if isinstance(getattr(body, "op", None), ast.And) else " or ").join(
-            p for p in parts if p)
+        word = "and" if isinstance(getattr(body, "op", None), ast.And) else "or"
+        # The comma ends what the "not" is about.
+        return f"{',' if negated else ''} {word} ".join(p for p in parts if p)
+    inside = [n for top in group for n in ast.walk(top)]
+    if any(isinstance(n, ast.BoolOp) or (isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not))
+           for n in inside):
+        return None
     short = plain_condition(text)
     return short if short != text else None
+
+
+def when_words(condition: object) -> str:
+    """`When the price is below $215.`, or the exact rule."""
+    words = condition_words(condition)
+    return f"When {words}." if words else f"Exact rule: {condition}."
 
 
 def rule_sentence(action: object, condition: object) -> str | None:
@@ -109,10 +134,19 @@ def _rules_of(text: str) -> dict[str, dict]:
         if isinstance(rules, list) else {}
 
 
+def _exact(rule: dict) -> str:
+    """A rule no sentence is certain about, as it is written."""
+    if not rule.get("condition"):
+        return ""
+    what = action_words(rule.get("action"))
+    return f"{what[:1].upper()}{what[1:]}, exact rule: {rule['condition']}"
+
+
 def _rule_line(rule_id: str, rest: str, old: dict[str, dict], new: dict[str, dict]) -> str:
     """One changed rule: `Stop loss: $225 to $245`."""
     name, now = label(rule_id), new.get(rule_id) or {}
     whole = rule_sentence(now.get("action"), now.get("condition"))
+    whole = whole or _exact(now)
     if rule_id not in old and whole:
         return f"New rule, {name.lower()}: {whole[:1].lower()}{whole[1:]}"
     if (one := _ONE_NUMBER.match(rest)) is not None:
@@ -122,6 +156,9 @@ def _rule_line(rule_id: str, rest: str, old: dict[str, dict], new: dict[str, dic
         before = condition_words((old.get(rule_id) or {}).get("condition"))
         if after and before:
             return f"{name}: fires when {after} (was: when {before})"
+        if now.get("condition"):
+            was = (old.get(rule_id) or {}).get("condition")
+            return f"{name}: the exact rule is now {now['condition']} (was: {was})"
     if (pair := _PAIR.match(rest)) is not None:
         what, was, to = pair["what"], pair["old"], pair["new"]
         if what == "type":
@@ -160,7 +197,7 @@ def change_lines(old_yaml: str, new_yaml: str, *, is_new: bool = False) -> list[
             text = text[5:]
             m = _ID_LINE.match(text)
             rule = new.get(m["id"], {}) if m else {}
-            whole = rule_sentence(rule.get("action"), rule.get("condition"))
+            whole = rule_sentence(rule.get("action"), rule.get("condition")) or _exact(rule)
             if m and whole:
                 out.append(f"{label(m['id'])}: {whole[:1].lower()}{whole[1:]}")
                 continue
@@ -168,6 +205,47 @@ def change_lines(old_yaml: str, new_yaml: str, *, is_new: bool = False) -> list[
         if m is not None and (m["id"] in old or m["id"] in new):
             text = _rule_line(m["id"], m["rest"], old, new)
         out.append(text[:1].upper() + text[1:].replace(" → ", " to "))
+    return out
+
+
+def _size(text: str) -> Decimal | None:
+    try:
+        return Decimal(text.replace("$", "").replace(",", "").rstrip("%"))
+    except InvalidOperation:
+        return None
+
+
+def _number_line(rule_id: str, rule: dict, was: str, to: str) -> str:
+    """`Raise the stop from $225 to $245`."""
+    sells = str(rule.get("action") or "").lower().startswith("sell")
+    below = re.fullmatch(r"\s*price\s*<=?\s*[\d.]+\s*", str(rule.get("condition") or ""))
+    name = "the stop" if sells and below else f"the \"{label(rule_id)}\" level"
+    a, b = _size(was), _size(to)
+    verb = "Change" if a is None or b is None or min(a, b) < 0 else "Raise" if b > a else "Lower"
+    return f"{verb} {name} from {was} to {to}"
+
+
+def summary_lines(old_yaml: str, new_yaml: str, *, is_new: bool = False,
+                  ticker: str = "") -> list[str]:
+    """What approving a strategy change does, said first under Details."""
+    if is_new:
+        return [f"Create a new strategy for {ticker}" if ticker else "Create a new strategy"]
+    try:
+        raw = [str(x) for x in revision_changes(old_yaml or "", new_yaml or "") or []]
+    except Exception:  # noqa: BLE001 -- the file itself is still under Details
+        return []
+    rules = _rules_of(new_yaml)
+    stops = sum(1 for r in rules.values() if str(r.get("action") or "").lower().startswith("sell")
+                and re.match(r"\s*price\s*<", str(r.get("condition") or "")))
+    out = []
+    for text, said in zip(raw, change_lines(old_yaml, new_yaml), strict=False):
+        m = _ID_LINE.match(text)
+        one = _ONE_NUMBER.match(m["rest"]) if m and m["id"] in rules else None
+        if m and one:
+            said = _number_line(m["id"], rules[m["id"]], one["old"], one["new"])
+            if stops > 1:
+                said = said.replace("the stop from", f"the \"{label(m['id'])}\" level from")
+        out.append(said)
     return out
 
 
@@ -186,8 +264,8 @@ def in_words(text: str, rule_ids: list[str]) -> str:
 AUTO = ("Once approved, this strategy runs by itself: rules that act directly place orders "
         "without asking you.")
 UNWATCHED = "Once approved, this strategy is no longer watched: its stop and other rules will not act."
-STALE = ("Your strategy has changed since this proposal, so approving it will not work. "
-         "Reject it, or ask the agent to propose it again.")
+STALE = ("Your strategy has changed since this proposal, so it can no longer be applied. It has to "
+         "be proposed again: reject this one, and ask the agent if you still want the change.")
 STALE_LEDGER = ("Your ledger has changed since this proposal, so approving it will not work. "
                 "Reject it, or ask the agent to propose it again.")
 DRAFT_NOTE = ("Once approved, this strategy is saved as a draft. Activate it on its page to have "
@@ -374,8 +452,13 @@ def attach(b, items: list[dict]) -> None:
     for item in items:
         snap = item.get("snapshot")
         if item.get("kind") == "strategy_revision" and isinstance(snap, dict):
-            item["changes"] = change_lines(snap.get("old_yaml", ""), snap.get("new_yaml", ""),
-                                           is_new=bool(item.get("is_new")))
+            old, new = snap.get("old_yaml", ""), snap.get("new_yaml", "")
+            item["changes"] = change_lines(old, new, is_new=bool(item.get("is_new")))
+            item["summary"] = summary_lines(old, new, is_new=bool(item.get("is_new")),
+                                            ticker=str(item.get("ticker") or ""))
+            # Display only: the server refuses it whatever the card shows.
+            item["cannot_apply"] = bool(item.get("status") == "pending"
+                                        and (item.get("revision_diff") or {}).get("stale"))
         if item.get("kind") == "shadow_edit" and isinstance(snap, dict):
             item["ledger_rows"] = ledger_rows(snap.get("before"), snap.get("after"),
                                               snap.get("op", ""))

@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from allpath_trade.web import last_seen, timeline, timeline_query
+from allpath_trade.web import last_seen, plain, timeline, timeline_query
 from allpath_trade.web.api.common import api_bundle
 
 router = APIRouter()
@@ -93,12 +93,24 @@ def parse_day(raw: str) -> date:
 
 @router.get("/day/{day}")
 def get_day(request: Request, day: str) -> dict:
-    _account, _c, b = api_bundle(request)
+    account, _c, b = api_bundle(request)
     view = timeline.day_view(b, parse_day(day))
+    # The page tells each thing once, with strategies and rules by name.
+    # `events` stays the full list as the timeline has it.
+    names = plain.Names(b.conn, account)
+    view["rest"] = [{**e, "detail": names.plain(e["detail"])}
+                    for e in timeline_query.day_rest(b, view)]
+    for story in view["stories"]:
+        for step in story["steps"]:
+            step["detail"] = names.plain(step["detail"])
+    view["memory"] = [{**e, "detail": names.plain(e["detail"])} for e in view["memory"]]
+    for change in view["diffs"]:
+        change["reason"] = names.plain(change["reason"])
     if view["report"] is not None:
         from allpath_trade.web.markdown import render_markdown
 
-        view["report"]["body_html"] = render_markdown(view["report"]["body"])
+        view["report"]["body_html"] = render_markdown(names.prose(view["report"]["body"]))
+        view["report"]["summary"] = names.plain(view["report"]["summary"])
     return view
 
 

@@ -278,7 +278,98 @@ def test_a_ledger_change_shows_both_values():
     ("price < avg_entry_price and pnl_pct < -8",
      "the price is below your average cost and you are down more than 8% on it"),
     ("price < 90 and not (price < 80)",
-     "the price is below $90 and it is not true that the price is below $80"),
+     "the price is below $90, and the price is not below $80"),
+    ("not price < 100 and position_weight < 0.1",
+     "the price is not below $100, and your position is under 10% of the portfolio"),
+    ("position_weight < 0.1 or not price < 100",
+     "your position is under 10% of the portfolio, or the price is not below $100"),
+    ("not (price > avg_entry_price)", "the price is not above your average cost"),
 ])
 def test_joined_conditions_read_as_sentences(condition, words):
     assert card_words.condition_words(condition) == words
+
+
+@pytest.mark.parametrize("condition", [
+    "not (price < 100 and position_weight < 0.1)", "not not price < 100",
+    "price < 100 or not not price < 90", "(price < 100 or price > 200) and position_weight < 0.1",
+    "price > 200 and not (price < 100 or position_weight < 0.1)", "not position_weight == 0",
+])
+def test_a_condition_that_could_be_misread_shows_the_exact_rule(condition):
+    assert card_words.condition_words(condition) is None
+    assert card_words.rule_sentence("sell all", condition) is None
+    assert card_words.when_words(condition) == f"Exact rule: {condition}."
+    old = YAML
+    new = YAML.replace("price < 100", condition)
+    assert condition in card_words.change_lines(old, new)[0]
+    assert any(condition in x for x in card_words.change_lines("", new, is_new=True))
+
+
+# -- a waiting change that can no longer apply ---------------------------------------
+
+
+def _propose(client, old=YAML):  # noqa: F811
+    return comps(client).queue.add_strategy_revision(
+        strategy_id="s1", ticker="AAPL", old_yaml=old, diff="", rationale="r", source="reflection",
+        new_yaml=YAML.replace("price < 100", "price < 120"))
+
+
+def test_after_a_pause_a_waiting_change_can_only_be_rejected(client):  # noqa: F811
+    b = comps(client)
+    rid = _propose(client, (b.strategies.directory / "s1.yaml").read_text())
+    approve, link = f'action="/reviews/{rid}/approve"', f"/a/{int(rid)}?k={rid.token}"
+    assert approve in client.get("/reviews").text and "/approve" in client.get(link).text
+    assert client.get("/api/v1/reviews").json()["reviews"][0]["cannot_apply"] is False
+    client.post("/strategies/s1/status", data={"to": "paused"})
+    page = client.get("/reviews").text
+    assert approve not in page and f'action="/reviews/{rid}/reject"' in page
+    assert "has to be proposed again" in page
+    confirm = client.get(link).text
+    assert "/approve" not in confirm and f'action="/a/{int(rid)}/reject"' in confirm
+    assert client.get("/api/v1/reviews").json()["reviews"][0]["cannot_apply"] is True
+    assert client.get("/api/v1/strategies/s1").json()["pending"][0]["cannot_apply"] is True
+    assert b.queue.get(rid)["status"] == "pending"  # shown differently, not changed
+
+
+def test_details_say_the_change_before_the_file(client):  # noqa: F811
+    _propose(client)
+    said = "Raise the stop from $100 to $120"
+    assert client.get("/api/v1/reviews").json()["reviews"][0]["summary"] == [said]
+    page = client.get("/reviews").text
+    assert page.index(said) < page.index("The change in the strategy file")
+    assert "Strategy draft" not in page.split("Details</summary>")[1].split("</article>")[0]
+
+
+# -- the day page and the version list -------------------------------------------------
+
+
+def test_the_day_page_says_each_thing_once_and_by_name(demo_client):
+    from allpath_trade.scheduler import today_et_date
+
+    b = demo_client.app.state.holder.get()
+    b.observations.add("consolidator", "nvda-ai-infra/add-on-pullback fired; see aapl-services")
+    day = demo_client.get(f"/api/v1/day/{today_et_date()}").json()
+    told = {s["review_id"] for s in day["stories"]}
+    assert told and not [e for e in day["rest"] if e["review_id"] in told]
+    assert {e["kind"] for e in day["rest"]} == {"report", "observation"}  # its rule fire is told
+    assert day["rest"][-1]["detail"] == "Add on pullback on NVDA fired; see the AAPL strategy"
+    assert any(e["kind"] == "rule_fire" for e in day["events"])
+
+
+def test_a_nightly_review_reads_by_name(demo_client):
+    b = demo_client.app.state.holder.get()
+    names = plain.Names(b.conn, "paper")
+    assert names.prose("Fired: **nvda-ai-infra/add-on-pullback**, `aapl-services / stop-loss`."
+                       ) == "Fired: **Add on pullback on NVDA**, Stop loss on AAPL."
+    assert names.prose("The strategy nvda-ai-infra, or [x](/strategies/nvda-ai-infra)"
+                       ) == "the NVDA strategy, or [x](/strategies/nvda-ai-infra)"
+
+
+def test_a_version_number_is_shown_once(client):  # noqa: F811
+    for to in ("notify", "confirm"):
+        client.post("/api/v1/strategies/s1/authorization", json={"authorization": to})
+    rows = client.get("/api/v1/strategies/s1").json()["versions"]
+    assert [r["same_version"] for r in rows] == [True, False]
+    assert rows[0]["version"] == rows[1]["version"]  # what is stored does not change
+    assert rows[0]["say"] == 'You changed who decides from "Alerts only" to "Ask me each time"'
+    said = [e["say"] for e in client.get("/api/v1/events").json()["events"]]
+    assert said[0] == "AAPL strategy changed" and said[1].endswith("saved, version 1")

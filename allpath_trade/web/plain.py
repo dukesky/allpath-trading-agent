@@ -16,7 +16,7 @@ from datetime import date
 
 import yaml
 
-from allpath_trade.web.card_words import DECIDES, action_words, label
+from allpath_trade.web.card_words import DECIDES, action_words, label, rule_ids
 
 _MEMORY_ACTIONS = {"add": "The agent noted", "replace": "The agent updated a note",
                    "remove": "The agent removed a note", "owner_edit": "You edited a memory",
@@ -85,6 +85,7 @@ class Names:
     def __init__(self, conn: sqlite3.Connection, account: str) -> None:
         self._conn, self._account = conn, account
         self._tickers: dict[str, str] | None = None
+        self._rules: dict[str, set[str]] | None = None
 
     def tickers(self) -> dict[str, str]:
         if self._tickers is None:
@@ -112,17 +113,45 @@ class Names:
         ticker = self.ticker(strategy_id)
         return f"{ticker} strategy" if ticker else f"strategy {strategy_id}"
 
+    def rules(self) -> dict[str, set[str]]:
+        """The rule ids each strategy has ever had."""
+        if self._rules is None:
+            self._rules = {}
+            for r in self._conn.execute(
+                    "SELECT strategy_id, rule_id FROM rule_fires WHERE account = ?"
+                    " UNION SELECT strategy_id, rule_id FROM pending_reviews WHERE account = ?"
+                    " AND kind IN ('order', 'option_order')", (self._account, self._account)):
+                self._rules.setdefault(r["strategy_id"], set()).add(r["rule_id"])
+            for r in self._conn.execute(
+                    "SELECT strategy_id, content FROM strategy_versions WHERE account = ?",
+                    (self._account,)):
+                self._rules.setdefault(r["strategy_id"], set()).update(rule_ids(r["content"]))
+        return self._rules
+
     def plain(self, text: object) -> str:
         """A log line with `strategy-id/rule-id` and strategy ids replaced."""
+        out = self.prose(text)
+        return out[:1].upper() + out[1:]
+
+    def prose(self, text: object) -> str:
+        """The same for longer text, such as a nightly review."""
         out = str(text or "")
         for sid in sorted(self.tickers(), key=len, reverse=True):
             if sid not in out:
                 continue
+            # `nvda-ai-infra / stop-loss`: spaced only when it is a rule of it
+            known = "|".join(re.escape(x) for x in sorted(
+                self.rules().get(sid, ()), key=len, reverse=True) if x)
+            out = re.sub(rf"`({re.escape(sid)}(?:\s*/\s*[\w-]+)?)`", r"\1", out)
+            if known:
+                out = re.sub(rf"(?<![\w/-]){re.escape(sid)}\s+/\s+({known})(?![\w-])",
+                             rf"{sid}/\1", out)
             edge = rf"(?<![\w/-]){re.escape(sid)}"
             out = re.sub(rf"{edge}/([A-Za-z0-9][\w-]*)",
                          lambda m, s=sid: f"{label(m[1])} on {self.ticker(s)}", out)
-            out = re.sub(rf"{edge}(?![\w-])", f"the {self.strategy(sid)}", out)
-        return out[:1].upper() + out[1:]
+            out = re.sub(rf"(?:\b[Tt]he )?(?:\b[Ss]trategy )?{edge}(?![\w-])(?: strategy\b)?",
+                         f"the {self.strategy(sid)}", out)
+        return out
 
 
 def memory_place(names: Names, layer: str, key: object) -> str:
@@ -170,7 +199,9 @@ def event_title(names: Names, ev: dict) -> str:
         return f"{label(ev.get('rule_id'))} rule fired, {where}"
     if kind == "strategy_version":
         said = names.strategy(ev.get("strategy_id"))
-        return f"{said[:1].upper()}{said[1:]} saved, version {ev['version']}"
+        said = said[:1].upper() + said[1:]
+        # Who decides, pausing and the like save a row and keep the number.
+        return f"{said} changed" if ev.get("same_version") else f"{said} saved, version {ev['version']}"
     if kind == "report":
         day = date.fromisoformat(ev["report_date"])
         failed = "" if ev["title"].endswith(ev["report_date"]) else ", not finished"
