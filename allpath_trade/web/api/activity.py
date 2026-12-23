@@ -108,7 +108,7 @@ def list_reports(request: Request, limit: int = Query(60)) -> dict:
     rows = b.reports.list(limit=max(1, min(limit, 365)))
     return {"account": account, "reports": [
         {"date": r["date"], "summary": r["summary"], "status": r["status"],
-         "created_at": r["created_at"], "link": f"/day/{r['date']}"} for r in rows]}
+         "created_at": r["created_at"], "link": f"/reports/{r['date']}"} for r in rows]}
 
 
 def catchup_payload(c, b, account: str) -> dict | None:

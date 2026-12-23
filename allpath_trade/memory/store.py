@@ -16,7 +16,9 @@ LAYER_BUDGETS: dict[str, int] = {
 # Accounts whose profile WRITES go to their own file (`<root>/<account>/
 # user_profile.md`) instead of the shared one at the root. See `path_for`.
 PRIVATE_PROFILE_ACCOUNTS = ("shadow",)
-_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+# One file name, never a path: dots only between other characters, so BRK.B is
+# a key and "..", ".x", "a..b" and "a/b" are not. Use with `fullmatch`.
+_KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*")
 TRUNCATION_MARKER = "\n…(truncated — use session_search)"
 
 
@@ -52,6 +54,13 @@ def entry_ids(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def loose_text(text: str) -> list[str]:
+    """What a memory file holds besides its entries (a heading, a paragraph
+    typed into the file by hand). The agent reads it with the rest; no edit
+    names it, since it is not an entry."""
+    return [b for b in _blocks(text) if b and not b.startswith("- ")]
+
+
 class MemoryStore:
     """Curated memory: human-readable markdown files, entry-level edits only.
     Every mutation is diff-logged to SQLite. The files are the user's to read
@@ -82,7 +91,7 @@ class MemoryStore:
                   "lesson": "lessons"}.get(layer)
         if subdir is None:
             raise MemoryStoreError(f"unknown memory layer: {layer!r}")
-        if not key or not _KEY_RE.match(key):
+        if not key or not _KEY_RE.fullmatch(key):
             raise MemoryStoreError(f"invalid memory key: {key!r}")
         if layer == "stock":
             key = key.upper()

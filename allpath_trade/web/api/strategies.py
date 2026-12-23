@@ -32,6 +32,7 @@ from allpath_trade.strategy.model import RuleType, StrategyDoc
 from allpath_trade.web.api.common import api_bundle, jsonable, loads_or_none, num
 from allpath_trade.web.api.portfolio import portfolio_snapshot
 from allpath_trade.web.card_words import rule_sentence
+from allpath_trade.web.plain import reason_words
 from allpath_trade.web.routes import dashboard as dashboard_route
 from allpath_trade.web.routes.dashboard import summarize_strategy
 
@@ -80,6 +81,24 @@ def thresholds(condition: str) -> list[dict]:
     return found
 
 
+def has_not(condition: str) -> bool:
+    """A condition containing `not` turns its comparisons round, so none of them
+    is a level the price stops or buys at."""
+    try:
+        return any(isinstance(n, ast.Not) for n in ast.walk(parse_condition(condition)))
+    except ConditionError:
+        return False
+
+
+def uses_price(condition: str) -> bool:
+    """Whether the rule looks at the price, or at the gain it makes."""
+    try:
+        names = {n.id for n in ast.walk(parse_condition(condition)) if isinstance(n, ast.Name)}
+    except ConditionError:
+        return False
+    return bool(names & {"price", "pnl_pct"})
+
+
 def _level_kind(rule, op: str) -> str:
     action = rule.action.lower()
     below = op.startswith("<")
@@ -97,6 +116,8 @@ def _level_kind(rule, op: str) -> str:
 def price_levels(doc: StrategyDoc) -> list[dict]:
     levels = []
     for rule in doc.rules:
+        if has_not(rule.condition):
+            continue
         for t in thresholds(rule.condition):
             if t["var"] != "price":
                 continue
@@ -136,6 +157,7 @@ def _rule_rows(doc: StrategyDoc, fires: list[dict]) -> list[dict]:
             "id": rule.id, "type": rule.type.value, "condition": rule.condition,
             "action": rule.action, "state": rule.state.value,
             "sentence": rule_sentence(rule.action, rule.condition),
+            "uses_price": uses_price(rule.condition),
             "rearm_minutes": rule.rearm, "max_fires_per_day": rule.max_fires_per_day,
             "key_level": dashboard_route._key_level(rule),
             "thresholds": [{k: v for k, v in t.items() if k != "col"}
@@ -207,6 +229,7 @@ def strategy_list(c, b) -> list[dict]:
             "rules": [{"id": r.id, "type": r.type.value, "action": r.action,
                        "state": r.state.value, "condition": r.condition,
                        "sentence": rule_sentence(r.action, r.condition),
+                       "uses_price": uses_price(r.condition),
                        "thresholds": [{k: v for k, v in t.items() if k != "col"}
                                       for t in thresholds(r.condition)]}
                       for r in doc.rules],
@@ -243,10 +266,18 @@ def strategy_detail(c, b, doc: StrategyDoc) -> dict:
         "pending": [{"id": r["id"], "kind": r["kind"], "source": r["source"],
                      "rule_id": r["rule_id"], "action": r["action"]} for r in pending],
         "versions": [{"id": r["id"], "version": r["version"], "ts": r["ts"],
-                      "reason": r["reason"]}
+                      "reason": r["reason"], "say": reason_words(r["reason"])}
                      for r in b.strategies.versions(doc.id)[:_VERSIONS_SHOWN]],
         "yaml": path.read_text() if path.exists() else "",
     }
+
+
+def _draft_row(c, review_id: int, doc: StrategyDoc) -> dict:
+    quote = dashboard_route.cached_quote(c.data, doc.position.ticker)
+    card = summarize_strategy(doc, None, quote)
+    return {"id": doc.id, "ticker": doc.position.ticker, "name": doc.name,
+            "review_id": review_id, "price": num(card["price"]),
+            "day_change_pct": card["day_change_pct"]}
 
 
 @router.get("/strategies")
@@ -255,8 +286,7 @@ def list_strategies(request: Request) -> dict:
     errors: list[str] = []
     b.strategies.load_all(status=None, errors=errors)
     return {"account": account, "strategies": strategy_list(c, b), "errors": errors,
-            "waiting_drafts": [{"id": doc.id, "ticker": doc.position.ticker, "name": doc.name,
-                                "review_id": rid} for rid, doc, _text in waiting_drafts(b)],
+            "waiting_drafts": [_draft_row(c, rid, doc) for rid, doc, _text in waiting_drafts(b)],
             "authorization_control": owner_controls.authorization_control(b)}
 
 

@@ -23,6 +23,7 @@ from allpath_trade.memory.store import (
     MemoryStoreError,
     StaleEntryError,
     entry_ids,
+    loose_text,
 )
 from allpath_trade.regime import regime_recorded
 from allpath_trade.risk.breaker import DrawdownBreaker
@@ -44,11 +45,13 @@ STATUS_LOCKED, STATUS_STALE, STATUS_BAD, STATUS_MISSING = 403, 409, 400, 404
 
 
 class OwnerControlError(Exception):
-    """A refused change: a plain sentence and the HTTP status that fits it."""
+    """A refused change: a plain sentence, the HTTP status that fits it, and
+    a fixed word for the reason (`MEMORY_PROBLEMS`)."""
 
-    def __init__(self, message: str, status: int = STATUS_BAD) -> None:
+    def __init__(self, message: str, status: int = STATUS_BAD, code: str = "not_saved") -> None:
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 def locked_reason(b) -> str:
@@ -58,7 +61,7 @@ def locked_reason(b) -> str:
 
 def _refuse_if_locked(b) -> None:
     if reason := locked_reason(b):
-        raise OwnerControlError(reason, STATUS_LOCKED)
+        raise OwnerControlError(reason, STATUS_LOCKED, "locked")
 
 
 # -- who decides ------------------------------------------------------------
@@ -135,6 +138,18 @@ def set_authorization(b, strategy_id: str, wanted: str, *, confirm: str = "",
 
 _SUBDIRS = {"strategy": "strategies", "stock": "stocks", "lesson": "lessons"}
 SHARED_NOTE = "This is in the shared profile, which this account can read but not change."
+LOOSE_NOTE = ("Typed into the file by hand, not an entry. The agent reads it; change it in the "
+              "file itself.")
+# What the memory page says about a refused change, by `OwnerControlError.code`.
+MEMORY_PROBLEMS = {
+    "locked": LOCKED,
+    "shared": SHARED_NOTE,
+    "stale": "This entry changed or is gone since you opened the page. Look again below.",
+    "screened": "Not saved: the safety screening refused this text.",
+    "empty": "Not saved: an entry cannot be empty. Use Forget to remove it.",
+    "blank_line": "Not saved: an entry cannot contain an empty line.",
+    "not_saved": "Not saved.",
+}
 
 
 def _entry(entry_id: str, block: str, *, editable: bool, note: str = "") -> dict:
@@ -160,9 +175,16 @@ def memory_view(b) -> dict:
                 continue  # a stray file the store does not accept
             entries = []
             if layer == "profile":
-                entries = [_entry(f"shared-{i}", block, editable=False, note=SHARED_NOTE)
-                           for i, block in entry_ids(m.shared_profile())]
+                shared = m.shared_profile()
+                entries = [_entry(f"shared-text-{n}", block, editable=False, note=SHARED_NOTE)
+                           for n, block in enumerate(loose_text(shared))]
+                entries += [_entry(f"shared-{i}", block, editable=False, note=SHARED_NOTE)
+                            for i, block in entry_ids(shared)]
+            entries += [_entry(f"text-{n}", block, editable=False, note=LOOSE_NOTE)
+                        for n, block in enumerate(loose_text(own))]
             entries += [_entry(i, block, editable=not reason) for i, block in entry_ids(own)]
+            if not entries and key is not None:
+                continue  # everything in it was forgotten: nothing to show
             layers.append({"layer": layer, "key": key, "entries": entries})
     return {"editable": not reason, "locked_reason": reason, "layers": layers}
 
@@ -170,18 +192,20 @@ def memory_view(b) -> dict:
 def _change_entry(b, layer: str, key: str | None, entry_id: str, text: str | None) -> dict:
     _refuse_if_locked(b)
     if entry_id.startswith("shared-"):
-        raise OwnerControlError(SHARED_NOTE)
+        raise OwnerControlError(SHARED_NOTE, code="shared")
     try:
         new_id = b.memory.owner_change(layer, key or None, entry_id, text)
     except StaleEntryError as exc:
         raise OwnerControlError(
             "This entry changed or is gone since you opened the page. Reload and look again.",
-            STATUS_STALE) from exc
+            STATUS_STALE, "stale") from exc
     except MemoryGuardError as exc:
         raise OwnerControlError(f"Not saved: the safety screening refused this text "
-                                f"({exc.reason}).") from exc
+                                f"({exc.reason}).", code="screened") from exc
     except MemoryStoreError as exc:
-        raise OwnerControlError(f"Not saved: {exc}") from exc
+        code = ("not_saved" if text is None else "empty" if not text.strip().strip("-").strip()
+                else "blank_line" if "empty line" in str(exc) else "not_saved")
+        raise OwnerControlError(f"Not saved: {exc}", code=code) from exc
     if new_id is None:
         return {"forgotten": True}
     block = dict(entry_ids(b.memory.own_text(layer, key or None))).get(new_id, "")

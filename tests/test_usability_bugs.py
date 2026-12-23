@@ -194,7 +194,10 @@ def test_a_waiting_draft_is_described_not_missing(waiting):
     assert d["pending"][0]["id"] == rid and d["versions"] == []
     listing = client.get("/api/v1/strategies").json()
     assert listing["waiting_drafts"] == [{"id": "amzn-starter", "ticker": "AMZN",
-                                          "name": "AMZN starter", "review_id": rid}]
+                                          "name": "AMZN starter", "review_id": rid,
+                                          "price": d["price"],
+                                          "day_change_pct": pytest.approx(
+                                              (d["price"] / d["previous_close"] - 1) * 100)}]
     assert "amzn-starter" not in {s["id"] for s in listing["strategies"]}
 
 

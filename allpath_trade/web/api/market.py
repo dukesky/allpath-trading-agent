@@ -109,7 +109,7 @@ def chart_payload(c, b, ticker: str, days: int, strategy_id: str | None = None) 
     for p in portfolio_snapshot(c, b)["positions"]:
         if p["ticker"] == ticker:
             position = {"qty": p["qty"], "avg_entry_price": p["avg_entry_price"],
-                        "weight_pct": p["weight_pct"]}
+                        "weight_pct": p["weight_pct"], "cost_known": p["cost_known"]}
     quote = dashboard_route.cached_quote(c.data, ticker)
     return {"ticker": ticker, "days": days,
             "bars": _bars_json(cached_bars(c.data, ticker, days)),

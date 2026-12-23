@@ -69,7 +69,7 @@ def make_filter(b, *, q: str = "", ticker: str | None = None, minor: bool = True
             return False
         if words:
             text = " ".join(str(ev.get(k) or "") for k in (
-                "title", "detail", "ticker", "strategy_id", "rule_id")).lower()
+                "title", "say", "detail", "ticker", "strategy_id", "rule_id")).lower()
             return all(w in text for w in words)
         return True
 
@@ -169,15 +169,20 @@ def _link(conn: sqlite3.Connection, account: str, since: datetime | None,
 
 _STEP = {"review_created": "proposed", "review_resolved": "decided", "order": "placed",
          "fill": "filled"}
-_NOT_PLACED = ("rejected", "error", "canceled")
+_NOT_PLACED = ("rejected", "error", "canceled", "expired")
 
 
 def _outcome(steps: list[dict], status: str | None) -> str:
     orders = [s for s in steps if s["kind"] == "order"]
-    fills = sum(1 for s in steps if s["kind"] == "fill")
+    filled = {s["id"].split(":")[1] for s in steps if s["kind"] == "fill"}
     if orders:
-        if fills:
-            whole = fills == len(orders) and all(o["status"] != "partially_filled" for o in orders)
+        # A cancelled order can have filled in part first, and the broker
+        # gives such a fill no date, so there is no fill step to go by.
+        some = [o for o in orders if o["id"].split(":")[1] in filled or o.get("filled_qty")]
+        if some:
+            whole = len(some) == len(orders) and all(
+                o["status"] != "partially_filled" and o["status"] not in _NOT_PLACED
+                for o in orders)
             return "filled" if whole else "partially_filled"
         return "not_placed" if all(o["status"] in _NOT_PLACED for o in orders) else "placed"
     if status == "pending":
@@ -204,7 +209,7 @@ def group(b, evts: list[dict]) -> list[dict]:
     def single(ev: dict) -> dict:
         return {"id": ev["id"], "type": "event", "kind": ev["kind"], "ts": ev["ts"],
                 "last_ts": ev["ts"], "et_date": ev["et_date"], "title": ev["title"],
-                "detail": ev["detail"], "ticker": ev["ticker"],
+                "say": ev["say"], "detail": ev["detail"], "ticker": ev["ticker"],
                 "strategy_id": ev["strategy_id"], "review_id": ev["review_id"],
                 "link": ev["link"], "tone": ev["tone"], "minor": ev["minor"], "outcome": None,
                 "steps": [ev]}
@@ -252,6 +257,9 @@ def group(b, evts: list[dict]) -> list[dict]:
         outcome = _outcome(mine, status)
         out.append({"id": key, "type": "order", "kind": "order", "ts": ev["ts"],
                     "last_ts": last["ts"], "et_date": ev["et_date"], "title": _title(mine),
+                    "say": next((s["what"] for s in mine if s.get("what")), mine[0]["say"]),
+                    "outcome_note": next((s["say"].split(", ", 1)[-1] for s in mine
+                                          if "the rest was cancelled" in s["say"]), ""),
                     "detail": mine[0]["detail"], "ticker": mine[0]["ticker"],
                     "strategy_id": mine[0]["strategy_id"], "review_id": rid,
                     "link": next((s["link"] for s in mine if s["link"]), None),

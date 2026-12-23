@@ -29,6 +29,8 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
 from allpath_trade.scheduler import ET
+from allpath_trade.web import plain
+from allpath_trade.web.card_words import condition_words
 
 KINDS = ("rule_fire", "review_created", "review_resolved", "order", "fill",
          "report", "memory", "strategy_version", "observation", "plan_edit")
@@ -134,6 +136,13 @@ def _amount(value) -> str:
     return f"${f:,.0f}" if f == int(f) else f"${f:,.2f}"
 
 
+def _number(value) -> float | None:
+    try:
+        return float(value) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def _qty(value) -> str:
     try:
         f = float(value)
@@ -185,6 +194,26 @@ def review_title(row) -> str:
     return f"Order proposed: {row['action']} {row['ticker']}"
 
 
+def review_what(row, snapshot: dict) -> str:
+    """What a card is about, in words: `Buy $2,000 of NVDA`, `New strategy
+    for MSFT`."""
+    kind, ticker = row["kind"], row["ticker"]
+    if kind == "strategy_revision":
+        return (f"New strategy for {ticker}" if snapshot.get("is_new")
+                else f"Change to your {ticker} strategy")
+    if kind == "shadow_edit":
+        return str(row["action"])
+    if kind == "option_order":
+        return f"{plain.action_words(row['action'])}, {ticker}"
+    intent = _loads(row["intent"]) or {}
+    side, size = str(intent.get("side") or ""), intent.get("notional") or intent.get("qty")
+    if side and size:
+        amount = _amount(size) if intent.get("notional") else _qty(size)
+        return plain.what_words(f"{side} {amount}", ticker)
+    return plain.what_words(row["action"], ticker) if row["source"] != "chat" \
+        else f"Order for {ticker}"
+
+
 def _with_reason(row, detail: str) -> str:
     """A chat order's reason (now out of its title) leads the detail."""
     reason = _intent_reason(row) if row["kind"] == "order" and row["source"] == "chat" else ""
@@ -231,6 +260,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
     rows_max = max(limit, scan or 0)
     want = set(KINDS) if not kinds else (set(kinds) & set(KINDS))
     out: list[dict] = []
+    names = plain.Names(conn, account)
 
     def add(ev: dict) -> None:
         parsed = parse_ts(ev["ts"])
@@ -240,6 +270,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                 ev.setdefault(key, None)
             ev.setdefault("tone", "info")
             ev["minor"] = ev["kind"] in MINOR_KINDS
+            ev["say"] = plain.event_title(names, ev)
             if keep is not None and not keep(ev):
                 return
             ev["detail"] = _clip(ev.get("detail"))
@@ -268,12 +299,14 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                 snapshot = _loads(r["snapshot"]) or {}
                 detail = analysis_line(r["agent_analysis"])
                 if r["kind"] == "order" and snapshot.get("price"):
-                    detail = (f"Trigger: {r['condition']} at {_money(snapshot['price'])}. "
+                    detail = (f"When {condition_words(r['condition']) or r['condition']}. "
+                              f"The price then was {_money(snapshot['price'])}. "
                               + detail).strip()
                 elif r["kind"] == "strategy_revision":
                     detail = detail or str(snapshot.get("rationale") or "")
                 add({"id": f"review:{r['id']}", "ts": r["ts"], "kind": "review_created",
-                     "title": review_title(r), "detail": _with_reason(r, detail),
+                     "title": review_title(r), "what": review_what(r, snapshot),
+                     "detail": _with_reason(r, detail),
                      "ticker": r["ticker"],
                      "strategy_id": r["strategy_id"], "rule_id": r["rule_id"],
                      "review_id": r["id"], "source": r["source"],
@@ -313,6 +346,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                      "detail": _with_reason(r, note), "ticker": r["ticker"],
                      "strategy_id": r["strategy_id"], "rule_id": r["rule_id"],
                      "review_id": r["id"], "status": r["status"],
+                     "what": review_what(r, _loads(r["snapshot"]) or {}), "decided": word,
                      "review_kind": r["kind"], "tone": tone})
 
     if want & {"order", "fill"}:
@@ -331,23 +365,28 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
             verb = "Buy" if side == "buy" else "Sell" if side == "sell" else side.title()
             status = r["status"]
             reasons = _loads(r["risk_reasons"]) or []
+            what = plain.what_words(
+                f"{verb} {_qty(r['qty']) if r['qty'] else _amount(r['notional'])}", r["ticker"])
             if "order" in want:
                 tone = "down" if status in ("rejected", "error") else "info"
                 detail = r["reason"] or ""
                 # The stored status says "rejected" for an order the safety
                 # limits stopped; to the owner "rejected" reads as their own
                 # decision, so the title says what happened (display only).
-                state = f"({status})"
+                state, stopped = f"({status})", False
                 if reasons and status in ("rejected", "error"):
                     from allpath_trade import safety_words
 
+                    stopped = True
                     state = "— stopped by the safety limits, not placed"
                     detail = (f"{detail} Not placed: stopped by the safety limits ("
                               f"{'; '.join(safety_words.plain_reasons(list(map(str, reasons))))}).").strip()
                 add({"id": f"order:{r['id']}", "ts": r["ts"], "kind": "order",
                      "title": f"{verb} {size} {r['ticker']} {state}",
                      "detail": detail, "ticker": r["ticker"],
-                     "strategy_id": r["strategy_id"], "status": status,
+                     "strategy_id": r["strategy_id"], "status": status, "what": what,
+                     "stopped": stopped, "filled_qty": _number(r["filled_qty"]),
+                     "filled_price": _number(r["filled_avg_price"]),
                      "side": side, "tone": tone})
             if "fill" in want and r["filled_at"] and r["filled_avg_price"]:
                 add({"id": f"fill:{r['id']}", "ts": r["filled_at"], "kind": "fill",
@@ -366,7 +405,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
             add({"id": f"report:{r['id']}", "ts": r["created_at"], "kind": "report",
                  "title": f"Nightly review for {r['date']}"
                           + ("" if r["status"] == "ok" else f" ({r['status']})"),
-                 "detail": r["summary"], "link": f"/day/{r['date']}",
+                 "detail": r["summary"], "link": f"/reports/{r['date']}",
                  "report_date": r["date"]})
 
     if "memory" in want:
@@ -379,6 +418,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                  "title": f"{_MEMORY_WORDS.get(r['action'], 'Memory ' + r['action'])}: {where}",
                  "detail": memory_change(r["before"], r["after"]),
                  "memory_layer": r["layer"], "memory_key": r["key"],
+                 "memory_action": r["action"],
                  "link": "/memory"})
 
     if "strategy_version" in want:
@@ -388,8 +428,8 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                               [account, *params, rows_max]):
             add({"id": f"version:{r['id']}", "ts": r["ts"], "kind": "strategy_version",
                  "title": f"{r['strategy_id']} saved as v{r['version']}",
-                 "detail": r["reason"], "strategy_id": r["strategy_id"],
-                 "version_row": r["id"], "link": f"/strategies/{r['strategy_id']}"})
+                 "detail": plain.reason_words(r["reason"]), "strategy_id": r["strategy_id"],
+                 "version": r["version"], "version_row": r["id"], "link": f"/strategies/{r['strategy_id']}"})
 
     if "observation" in want:
         sql, params = _range_sql("ts", since, until)
@@ -400,7 +440,8 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                 [account, *sorted(_QUIET_OBSERVATION_SOURCES), *params, rows_max]):
             add({"id": f"obs:{r['id']}", "ts": r["ts"], "kind": "observation",
                  "title": f"Note ({r['source']})" + (f": {r['subject']}" if r["subject"] else ""),
-                 "detail": r["text"], "ticker": r["subject"] if r["subject"]
+                 "detail": names.plain(r["text"]), "note_from": r["source"],
+                 "ticker": r["subject"] if r["subject"]
                  and r["subject"].isupper() and len(r["subject"]) <= 8 else None})
 
     if "plan_edit" in want:
@@ -501,6 +542,7 @@ def _version_diffs(conn: sqlite3.Connection, account: str, since: datetime,
         " WHERE account = ? ORDER BY id", (account,)))
     previous: dict[str, str] = {}
     diffs = []
+    names = plain.Names(conn, account)
     for r in rows:
         prior = previous.get(r["strategy_id"])
         previous[r["strategy_id"]] = r["content"]
@@ -512,7 +554,9 @@ def _version_diffs(conn: sqlite3.Connection, account: str, since: datetime,
                 prior.splitlines(keepends=True), r["content"].splitlines(keepends=True),
                 n=1)][2:]
         diffs.append({"strategy_id": r["strategy_id"], "version": r["version"],
-                      "ts": r["ts"], "reason": r["reason"], "first": prior is None,
+                      "ts": r["ts"], "reason": plain.reason_words(r["reason"]),
+                      "say": f"{names.strategy(r['strategy_id'])}, version {r['version']}",
+                      "first": prior is None,
                       "lines": [{"text": line, "op": line[:1] if line[:1] in "+-@" else " "}
                                 for line in lines][:200]})
     return diffs
@@ -524,6 +568,7 @@ def _stories(conn: sqlite3.Connection, account: str, since: datetime,
     decision -> fill. A review resolved on a later day still shows its
     outcome here; that is the point of reading the day back."""
     stories = []
+    names = plain.Names(conn, account)
     sql, params = _range_sql("ts", since, until)
     rows = list(conn.execute("SELECT * FROM pending_reviews WHERE account = ?" + sql
                              + " ORDER BY id", [account, *params]))
@@ -536,22 +581,22 @@ def _stories(conn: sqlite3.Connection, account: str, since: datetime,
         if r["kind"] in ("order", "option_order") and r["source"] == "sentinel":
             price = snapshot.get("price")
             steps.append({"step": "trigger", "ts": r["ts"],
-                          "title": f"{r['strategy_id']} / {r['rule_id']} fired",
-                          "detail": f"{r['condition']}"
-                                    + (f" at {_money(price)}" if price else "")})
+                          "title": f"{plain.label(r['rule_id'])} rule fired",
+                          "detail": f"When {condition_words(r['condition']) or r['condition']}."
+                                    + (f" The price then was {_money(price)}." if price else "")})
         elif r["kind"] == "strategy_revision":
             steps.append({"step": "trigger", "ts": r["ts"],
                           "title": f"{'The nightly review' if r['source'] == 'reflection' else 'Chat'}"
-                                   f" proposed a change to {r['strategy_id']}",
+                                   f" proposed a change to the {names.strategy(r['strategy_id'])}",
                           "detail": _clip(snapshot.get("rationale"), 600)})
         else:
             steps.append({"step": "trigger", "ts": r["ts"],
                           "title": "Proposed by " + _PROPOSED_BY.get(r["source"], str(r["source"])),
-                          "detail": f"{r['action']} {r['ticker']}"})
+                          "detail": review_what(r, snapshot)})
         analysis = _loads(r["agent_analysis"])
         if isinstance(analysis, dict) and (analysis.get("reasoning") or analysis.get("recommendation")):
             steps.append({"step": "analysis", "ts": r["ts"],
-                          "title": f"Agent analysis: {analysis.get('recommendation') or 'n/a'}",
+                          "title": f"The agent says: {analysis.get('recommendation') or 'no clear answer'}",
                           "detail": _clip(analysis.get("reasoning"), 800)})
         if r["resolved_ts"]:
             word = _RESOLVED_WORD.get(r["status"], r["status"].replace("_", " ").title())
@@ -569,11 +614,22 @@ def _stories(conn: sqlite3.Connection, account: str, since: datetime,
                 steps.append({"step": "fill", "ts": r["resolved_ts"], "tone": "down",
                               "title": "Execution failed", "detail": str(result["error"])})
             elif order:
-                filled = order.get("filled_avg_price")
+                # The order's own row knows what happened after the answer.
+                row = conn.execute(
+                    "SELECT status, filled_qty, filled_avg_price, filled_at FROM trades"
+                    " WHERE account = ? AND broker_order_id = ? AND ticker = ?"
+                    " ORDER BY id DESC LIMIT 1",
+                    (account, str(order.get("id")), order.get("ticker"))).fetchone()
+                if row is not None:
+                    order = {**order, **dict(row)}
+                filled = _number(order.get("filled_qty")) and order.get("filled_avg_price")
+                state = plain.order_state(order.get("status", "submitted"),
+                                          order.get("filled_qty"), filled)
                 steps.append({"step": "fill", "ts": order.get("filled_at") or r["resolved_ts"],
                               "tone": "up" if filled else "info",
                               "title": (f"Filled {_qty(order.get('filled_qty'))} at {_money(filled)}"
-                                        if filled else f"Order {order.get('status', 'submitted')}"),
+                                        if filled and "partly" not in state
+                                        else f"{state[:1].upper()}{state[1:]}"),
                               "detail": ""})
             elif result.get("submitted") is False:
                 reasons = (result.get("decision") or {}).get("reasons") or []
@@ -584,7 +640,8 @@ def _stories(conn: sqlite3.Connection, account: str, since: datetime,
                               "detail": safety_words.blocked_sentence(reasons)})
         stories.append({"review_id": r["id"], "kind": r["kind"], "status": r["status"],
                         "ticker": r["ticker"], "strategy_id": r["strategy_id"],
-                        "title": review_title(r), "steps": steps})
+                        "title": review_title(r), "say": review_what(r, snapshot),
+                        "steps": steps})
     return stories
 
 

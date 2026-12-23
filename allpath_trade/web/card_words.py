@@ -13,7 +13,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from allpath_trade.compact_cards import money, revision_changes, shares
+from allpath_trade.compact_cards import money, plain_condition, revision_changes, shares
 from allpath_trade.rule_words import rule_words
 
 _ID_LINE = re.compile(r"^(?P<id>[A-Za-z0-9][\w-]*): (?P<rest>.+)$", re.DOTALL)
@@ -43,14 +43,76 @@ def action_words(action: object) -> str:
     return _DOLLARS.sub(amount, text)
 
 
+_AGAINST_COST = re.compile(r"\s*price\s*(<=|>=|<|>)\s*avg_entry_price\s*")
+_COST_WORDS = {"<": "below", "<=": "at or below", ">": "above", ">=": "at or above"}
+
+
+def condition_words(condition: object) -> str | None:
+    """A rule's condition in words, in short form (`price < $215 and weight
+    < 12%`) when there is no sentence for it; None when it cannot be read."""
+    text = str(condition or "").strip()
+    if (words := rule_words(text)) is not None:
+        return words
+    if (m := _AGAINST_COST.fullmatch(text)) is not None:
+        return f"the price is {_COST_WORDS[m[1]]} your average cost"
+    short = plain_condition(text)
+    return short if short != text else None
+
+
 def rule_sentence(action: object, condition: object) -> str | None:
     """`Sell all when the price is below $225`, or None when the condition
     cannot be put into words with certainty (the page shows the exact rule)."""
-    words = rule_words(condition)
+    words = condition_words(condition)
     if words is None:
         return None
     what = action_words(action)
     return f"{what[:1].upper()}{what[1:]} when {words}"
+
+
+DECIDES = {"notify": "Alerts only", "confirm": "Ask me each time", "auto": "Runs by itself"}
+_AFTER = {"active": "Once approved it is watched right away",
+          "draft": "",  # DRAFT_NOTE says it
+          "paused": "Once approved it is paused: nothing is watched until you resume it",
+          "archived": "Once approved it is archived"}
+_TYPE = {"hard": "acts directly when it fires", "soft": "is checked by the agent when it fires"}
+_AUTH_LINE = re.compile(r"^authorization: (?P<old>\w+)(?: → (?P<new>\w+))?")
+_PAIR = re.compile(r"^(?P<what>action|type|re-arm|max fires per day) (?P<old>.+) → (?P<new>.+)$")
+
+
+def _rules_of(text: str) -> dict[str, dict]:
+    import yaml
+
+    try:
+        doc = yaml.safe_load(text or "")
+    except yaml.YAMLError:
+        return {}
+    rules = doc.get("rules") if isinstance(doc, dict) else None
+    return {str(r["id"]): r for r in rules or [] if isinstance(r, dict) and "id" in r} \
+        if isinstance(rules, list) else {}
+
+
+def _rule_line(rule_id: str, rest: str, old: dict[str, dict], new: dict[str, dict]) -> str:
+    """One changed rule: `Stop loss: $225 to $245`."""
+    name, now = label(rule_id), new.get(rule_id) or {}
+    whole = rule_sentence(now.get("action"), now.get("condition"))
+    if rule_id not in old and whole:
+        return f"New rule, {name.lower()}: {whole[:1].lower()}{whole[1:]}"
+    if (one := _ONE_NUMBER.match(rest)) is not None:
+        return f"{name}: {one['old']} to {one['new']}"
+    if rest.startswith("trigger "):
+        after = condition_words(now.get("condition"))
+        before = condition_words((old.get(rule_id) or {}).get("condition"))
+        if after and before:
+            return f"{name}: fires when {after} (was: when {before})"
+    if (pair := _PAIR.match(rest)) is not None:
+        what, was, to = pair["what"], pair["old"], pair["new"]
+        if what == "type":
+            return f"{name}: now {_TYPE.get(to, to)}"
+        if what == "action":
+            return f"{name}: {action_words(was)} becomes {action_words(to)}"
+        said = "can fire again after" if what == "re-arm" else "most times a day it can fire"
+        return f"{name}: {said} {was} becomes {to}"
+    return f"{name}: {rest}"
 
 
 def change_lines(old_yaml: str, new_yaml: str, *, is_new: bool = False) -> list[str]:
@@ -60,18 +122,163 @@ def change_lines(old_yaml: str, new_yaml: str, *, is_new: bool = False) -> list[
         raw = revision_changes(old_yaml or "", new_yaml or "", is_new=is_new) or []
     except Exception:  # noqa: BLE001 -- the exact diff is still on the card
         return []
+    old, new = ({} if is_new else _rules_of(old_yaml)), _rules_of(new_yaml)
     out = []
     for line in raw:
         text = str(line)
+        if (auth := _AUTH_LINE.match(text)) is not None:
+            was = DECIDES.get(auth["old"], auth["old"])
+            text = f"When a rule fires: {was.lower()}"
+            if auth["new"]:
+                to = DECIDES.get(auth["new"], auth["new"])
+                text = f"When a rule fires: \"{was}\" becomes \"{to}\""
+            out.append(text)
+            continue
+        if text.startswith("status after approval: "):
+            if after := _AFTER.get(text.rsplit(": ", 1)[1], text):
+                out.append(after)
+            continue
         if text.startswith("rule ") and ": " in text:  # a new strategy's rules
             text = text[5:]
+            m = _ID_LINE.match(text)
+            rule = new.get(m["id"], {}) if m else {}
+            whole = rule_sentence(rule.get("action"), rule.get("condition"))
+            if m and whole:
+                out.append(f"{label(m['id'])}: {whole[:1].lower()}{whole[1:]}")
+                continue
         m = _ID_LINE.match(text)
-        if m is not None:
-            one = _ONE_NUMBER.match(m["rest"])
-            rest = f"{one['old']} to {one['new']}" if one else m["rest"]
-            text = f"{label(m['id'])}: {rest}"
+        if m is not None and (m["id"] in old or m["id"] in new):
+            text = _rule_line(m["id"], m["rest"], old, new)
         out.append(text[:1].upper() + text[1:].replace(" → ", " to "))
     return out
+
+
+def rule_ids(text: str) -> list[str]:
+    return list(_rules_of(text))
+
+
+def in_words(text: str, rule_ids: list[str]) -> str:
+    """A generated sentence with its rule ids as names (`Stop loss fires`)."""
+    for rid in sorted(rule_ids, key=len, reverse=True):
+        text = re.sub(rf"(?<![\w-]){re.escape(rid)}(?![\w-])", f"\"{label(rid)}\"", text)
+    return text
+
+
+# What a card says before the buttons, the same on every surface.
+AUTO = ("Once approved, this strategy runs by itself: rules that act directly place orders "
+        "without asking you.")
+UNWATCHED = "Once approved, this strategy is no longer watched: its stop and other rules will not act."
+STALE = ("Your strategy has changed since this proposal, so approving it will not work. "
+         "Reject it, or ask the agent to propose it again.")
+STALE_LEDGER = ("Your ledger has changed since this proposal, so approving it will not work. "
+                "Reject it, or ask the agent to propose it again.")
+DRAFT_NOTE = ("Once approved, this strategy is saved as a draft. Activate it on its page to have "
+              "its rules watched.")
+
+
+def fills(broker: object, market_open: bool) -> dict[str, str]:
+    """When an approved order fills, in two words and in a sentence."""
+    name = getattr(broker, "name", "")
+    if name in ("practice", "demo"):
+        return {"short": "At once", "long": "Practice account — fills at once at the latest price"}
+    if name == "shadow":
+        return {"short": "Ledger only",
+                "long": "Recorded in your ledger at once; you place it at your brokerage"}
+    return ({"short": "Market open", "long": "Market open — fills near current price"}
+            if market_open else
+            {"short": "Next open", "long": "Market closed — fills at next open"})
+
+
+def stop_words(doc, strategies) -> str:
+    """What `strategy.stops.stop_warning` says about a buy with no armed
+    stop, with the rule named the way the page names it."""
+    from allpath_trade.strategy.model import RuleState
+    from allpath_trade.strategy.stops import spent_stop_rules
+
+    spent = []
+    for rule in spent_stop_rules(doc):
+        last = strategies.last_fire(doc.id, rule.id) if rule.state == RuleState.TRIGGERED else None
+        state = ("has already fired" + (f" ({last:%b} {last.day})" if last else "")
+                 if rule.state == RuleState.TRIGGERED else "is switched off")
+        spent.append(f"{label(rule.id)} {state}")
+    if not spent:
+        return ""
+    return (f"No armed stop: {'; '.join(spent)}. This buy adds to a position the stop no longer "
+            "protects. Re-arm it on the strategy's page, or ask the agent for a new one.")
+
+
+_HOLD = (("removes sell rule", "removes the sell rule"), ("position.", "the "),
+         ("notify_email", "notifications"), ("max_weight", "maximum weight"),
+         ("max_value", "maximum value"), ("target_weight", "target weight"),
+         ("target_value", "target value"), ("->", "to"), (" (rearm)", ""), ("_", " "))
+
+
+def hold_words(reason: str, ids: list[str]) -> str:
+    """Why auto mode left a change to the owner (strategy/auto_gate.py)."""
+    text = in_words(reason, ids)
+    for raw, said in _HOLD:
+        text = text.replace(raw, said)
+    return f"The agent may not make this change by itself, because it {text}."
+
+
+def applied(row: dict, message: str, draft: bool) -> str:
+    """What the owner reads once a strategy change was approved."""
+    if row["kind"] != "strategy_revision":
+        return message.replace("the shadow ledger", "your ledger")
+    if draft:
+        return (f"Saved your {row['ticker']} strategy as a draft. Its rules do nothing until you "
+                "press Activate on its page.")
+    note = message.split(" Note: ", 1)[1] if " Note: " in message else ""
+    snap = json.loads(row["snapshot"]) if row["snapshot"] else {}
+    note = in_words(note, rule_ids(snap.get("new_yaml", ""))).replace(" -- ", ": ")
+    return f"Your {row['ticker']} strategy is updated." + (f" {note[:1].upper()}{note[1:]}" if note else "")
+
+
+def cautions(item: dict) -> list[str]:
+    """The warnings a pending strategy change needs before Approve."""
+    diff = item.get("revision_diff") or {}
+    held = item.get("hold_reason")
+    snap = item.get("snapshot") if isinstance(item.get("snapshot"), dict) else {}
+    ids = sorted({*rule_ids(snap.get("old_yaml", "")), *rule_ids(snap.get("new_yaml", ""))})
+    return [text for on, text in (
+        (item.get("auth_becomes_auto"), AUTO), (item.get("status_regresses"), UNWATCHED),
+        (held, hold_words(str(held or ""), ids)), (diff.get("stale"), STALE)) if on]
+
+
+_LEDGER = (("ticker", "Stock"), ("side", "Side"), ("qty", "Shares"), ("avg_cost", "Average cost"),
+           ("cash", "Cash"), ("fill_price", "Fill price"))
+_LEDGER_MONEY = {"avg_cost", "cash", "fill_price"}
+
+
+def ledger_rows(before: object, after: object, op: object = "") -> list[tuple[str, str, str]]:
+    """What a ledger change does, as `(name, before, after)`. An import or a
+    reset replaces the whole book: a count, the cash, and for an import the
+    tickers it sets."""
+    was = before if isinstance(before, dict) else {}
+    to = after if isinstance(after, dict) else {}
+
+    def cell(row: dict, key: str) -> str:
+        if row.get(key) is None:
+            return "none"
+        if key not in _LEDGER_MONEY:
+            return str(row[key])
+        try:
+            return f"${Decimal(str(row[key])):,.2f}"
+        except InvalidOperation:
+            return str(row[key])
+
+    if "positions" in was or "positions" in to:
+        old, new = was.get("positions") or {}, to.get("positions") or {}
+        rows = [("Holdings", str(len(old)), str(len(new))),
+                ("Cash", cell({"cash": was.get("cash", "0")}, "cash"),
+                 cell({"cash": to.get("cash", "0")}, "cash"))]
+        changed = sorted(t for t, pos in new.items() if old.get(t) != pos)
+        if op == "import" and changed:
+            more = f" and {len(changed) - 10} more" if len(changed) > 10 else ""
+            rows.append(("Sets", "", ", ".join(changed[:10]) + more))
+        return rows
+    return [(name, cell(was, key), cell(to, key)) for key, name in _LEDGER
+            if key in was or key in to]
 
 
 def _load(value: object) -> dict:
@@ -144,11 +351,19 @@ def outcome(b, item: dict) -> dict | None:
 
 
 def attach(b, items: list[dict]) -> None:
-    """Add `headline`, `changes` and `outcome` to decorated rows, in place."""
+    """Add `headline`, `changes`, `cautions`, `ledger_rows` and `outcome` to
+    decorated rows, in place."""
     for item in items:
         snap = item.get("snapshot")
         if item.get("kind") == "strategy_revision" and isinstance(snap, dict):
             item["changes"] = change_lines(snap.get("old_yaml", ""), snap.get("new_yaml", ""),
                                            is_new=bool(item.get("is_new")))
+        if item.get("kind") == "shadow_edit" and isinstance(snap, dict):
+            item["ledger_rows"] = ledger_rows(snap.get("before"), snap.get("after"),
+                                              snap.get("op", ""))
+        if item.get("status") == "pending":
+            item["cautions"] = cautions(item)
+            if item.get("lands_as_draft"):
+                item["draft_note"] = DRAFT_NOTE
         item["headline"] = headline(item)
         item["outcome"] = outcome(b, item)
