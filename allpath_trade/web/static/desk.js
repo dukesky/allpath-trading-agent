@@ -502,7 +502,7 @@
         return true;
       });
     } else if (S.ticker) {
-      var t = S.ticker, d = S.strategy;
+      var t = S.ticker, d = items().some(function (i) { return i.ticker === t && i.strats.length; });
       list = [waiting(t) ? "Why did you propose this for " + t + "?" : "What changed for " + t + " this week?", d ? "Is my " + t + " stop still right?" : "Draft a strategy for " + t + ".", "What would make you sell " + t + "?"];
     } else list = items().length ? ["How is my portfolio doing against my plan?", "Which holding needs attention first?", "Draft a strategy for a stock I am watching."] : [];
     list.forEach(function (p) {

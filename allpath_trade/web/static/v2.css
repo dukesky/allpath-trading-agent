@@ -206,7 +206,7 @@ main.desk { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1
 .story { padding:14px 0; border-top:1px solid var(--line); } .story:first-of-type { border-top:0; }
 .change { grid-column:1/-1; display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
 .change input, .change select { flex:1 1 150px; width:auto; min-width:0; }
-#ws-pending { display:grid; gap:8px; margin-bottom:24px; } #ws-pending:empty { display:none; }
+#ws-pending { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-bottom:24px; } #ws-pending:empty { display:none; }
 #ws-pending .card-row { background:var(--raised); color:var(--ink); text-decoration:none; }
 #ws .two .plot { height:clamp(230px,38vh,400px); }
 .edit-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:start; padding:14px 0; border-top:1px solid var(--line); }
@@ -424,7 +424,13 @@ body.plain .v-banner { padding-inline:max(20px, calc((100% - 620px) / 2)); paddi
 .weight-bar { width:110px; height:4px; margin:6px 0 0 auto; border-radius:2px; background:var(--raised); overflow:hidden; } .weight-bar i { display:block; height:100%; background:var(--series); }
 .acct-strats .dotsep { margin-top:2px; }
 .plot:has(> .empty) { height:auto !important; min-height:0; }
-@media (max-width:860px) { .side:has(.regime-chip) .v-brand { font-size:0; gap:0; } }
+/* phone: the approval mode shares the top bar's one row with the live dot */
+@media (max-width:860px) {
+  .side:has(.regime-chip) .v-brand { font-size:0; gap:0; grid-column:1; grid-row:1; } .foot .v-live { grid-column:2; grid-row:1; } .foot .v-acct { grid-row:1; }
+  .foot .regime-chip { grid-column:2; grid-row:1; justify-self:end; align-self:center; padding:0 28px 0 0; white-space:nowrap; }
+  body:not(.agent) .phone-back { display:none; }
+  .slot:not(:empty) { margin-bottom:20px; }
+}
 
 /* Phone: everything that is tapped on its own is at least 44px tall. The
    negative margins keep small links from pushing the text around them apart. */
