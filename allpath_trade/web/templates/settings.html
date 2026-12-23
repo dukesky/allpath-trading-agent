@@ -2,6 +2,7 @@
 
 {% block title %}Settings · AllPath Trade{% endblock %}
 {% block head %}<script src="/static/htmx.min.js?v={{ htmx_js_v }}" defer></script>{% endblock %}
+{% from "_ask.html" import asks_plain %}
 {% block content %}
 <main class="page settings-page">
 <div class="page-head"><h1>Settings</h1>{% include "_account_chip.html" %}<span class="grow"></span><a class="words-link s" href="/help/words">What do these words mean?</a></div>
@@ -62,7 +63,9 @@
     <p class="hint">Orders you approve are filled by this app at the latest price from Yahoo Finance
     (free, can be delayed by a few minutes). No order leaves this computer.</p>
     <form method="post" action="/settings/account/practice-reset" class="row"
-          onsubmit="return confirm('Start the practice account over? Every practice position is removed and cash is set to the amount you entered.')">
+          onsubmit="return confirm('Start the practice account over? Every practice position is removed and cash is set to the amount you entered.')"
+          data-ask="Start the practice account over?" data-ask-text="Every practice position is removed and cash is set to the amount you entered." data-ask-yes="Start over">
+      {{ asks_plain("Start the practice account over: Every practice position is removed and cash is set to the amount you entered.") }}
       <label for="practice-reset-cash" style="margin:0">Start over with $</label>
       <input id="practice-reset-cash" name="practice_cash" value="{{ '%.0f' | format(s.practice_starting_cash) }}" inputmode="decimal" style="max-width:140px">
       <button class="btn" type="submit">Reset practice account</button>
@@ -76,7 +79,9 @@
     <p class="hint">The practice account needs no sign-up anywhere: virtual money, orders filled by this app
     at the latest price from Yahoo Finance. Nothing reaches a broker.</p>
     <form method="post" action="/settings/account/practice" class="row"
-          onsubmit="return confirm('Use the practice account? From now on the agent and the price watcher trade on the built-in practice account instead of {{ 'your Alpaca paper account' if alpaca_ready else 'an Alpaca account' }}. Your strategies stay as they are. You can switch back here.')">
+          onsubmit="return confirm('Use the practice account? From now on the agent and the price watcher trade on the built-in practice account instead of {{ 'your Alpaca paper account' if alpaca_ready else 'an Alpaca account' }}. Your strategies stay as they are. You can switch back here.')"
+          data-ask="Use the practice account?" data-ask-text="From now on the agent and the price watcher trade on the built-in practice account instead of {{ 'your Alpaca paper account' if alpaca_ready else 'an Alpaca account' }}. Your strategies stay as they are. You can switch back here." data-ask-yes="Use it">
+      {{ asks_plain("Use the practice account: From now on the agent and the price watcher trade on the built-in practice account instead of an Alpaca account. Your strategies stay as they are. You can switch back here.") }}
       <label for="practice-cash" style="margin:0">Practice cash $</label>
       <input id="practice-cash" name="practice_cash" value="{{ '%.0f' | format(s.practice_starting_cash) }}" inputmode="decimal" style="max-width:140px">
       <button type="submit">Use the practice account</button>
@@ -449,7 +454,9 @@
 <div data-panel="telegram"{% if active_tab != 'telegram' %} hidden{% endif %}>
   <div class="row">
     <form method="post" action="/settings/telegram/unpair"
-          onsubmit="return confirm('Unpair Telegram? This chat will stop receiving messages until you pair again with /start <your web token>. Continue?')">
+          onsubmit="return confirm('Unpair Telegram? This chat will stop receiving messages until you pair again with /start <your web token>. Continue?')"
+          data-ask="Unpair Telegram?" data-ask-text="This chat will stop receiving messages until you pair again with /start <your web token>." data-ask-yes="Unpair">
+      {{ asks_plain("Unpair Telegram: This chat will stop receiving messages until you pair again with /start <your web token>.") }}
       <button class="btn" type="submit">Unpair Telegram</button>
     </form>
   </div>
@@ -517,7 +524,9 @@
     your approval like any other change to these holdings; nothing changes until you
     approve it.</p>
     <form method="post" action="/settings/shadow/reset"
-          onsubmit="return confirm('Clear all holdings in the shadow account? This queues clearing every position and setting cash to $0 for your approval. Continue?')">
+          onsubmit="return confirm('Clear all holdings in the shadow account? This queues clearing every position and setting cash to $0 for your approval. Continue?')"
+          data-ask="Clear all holdings in the shadow account?" data-ask-text="This queues clearing every position and setting cash to $0 for your approval." data-ask-yes="Clear all holdings">
+      {{ asks_plain("Clear all holdings in the shadow account: This queues clearing every position and setting cash to $0 for your approval.") }}
       <button class="btn" type="submit">Clear all holdings</button>
     </form>
   </div>

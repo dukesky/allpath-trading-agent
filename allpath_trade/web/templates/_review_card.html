@@ -6,6 +6,7 @@
    plain autoescaping, never raw. #}
 {% from "_split_diff.html" import split_diff %}
 {% from "_shadow_diff.html" import shadow_before_after %}
+{% from "_ask.html" import asks_plain %}
 {% set pending = item['status'] == 'pending' %}
 {% set cc = item.get('compact') or {} %}
 {% set analysis = item['agent_analysis'] if item['agent_analysis'] and not item['analysis_unparseable'] else none %}
@@ -20,7 +21,7 @@
   <ul class="changes">{% for c in item['changes'] %}<li>{{ c }}</li>{% endfor %}</ul>
   {% endif %}
   {% if item['kind'] == 'shadow_edit' %}
-  <p class="note">Shadow ledger edit from your chat.</p>
+  <p class="note">Shadow ledger edit from your chat. Nothing changes until you approve it.</p>
   {{ shadow_before_after(item['snapshot']['before'], item['snapshot']['after'], item['snapshot'].get('op', '')) }}
   {% endif %}
   {% if from_rule and item['condition'] %}
@@ -62,27 +63,24 @@
     {% if pc.current_price is not none %}<div><dt>Price now</dt><dd>{{ pc.current_price | money }}{% if pc.day_change_pct is not none %} <span class="{{ pc.price_class }}">{{ '▲' if pc.day_change_pct > 0 else '▼' if pc.day_change_pct < 0 }} {{ "%.2f"|format(pc.day_change_pct | abs) }}%</span>{% endif %}</dd></div>{% endif %}
     {% if pc.trigger_price is not none and (pc.deviation_pct is none or (pc.deviation_pct | abs) >= 0.05) %}<div><dt>When it fired</dt><dd>{{ pc.trigger_price | money }}</dd></div>{% endif %}
     {% if pc.est_shares is not none %}<div><dt>About</dt><dd>{{ "%.2f"|format(pc.est_shares) }} shares</dd></div>{% endif %}
-    <div><dt>Fills</dt><dd class="review-market-note" title="{{ 'Practice account — fills at once at the latest price' if practice_mode and current_account == 'paper' else 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}">{{ 'At once' if practice_mode and current_account == 'paper' else 'Market open' if pc.market_open else 'Next open' }}</dd></div>
+    <div><dt>Fills</dt><dd class="review-market-note" title="{{ pc.fills.long }}">{{ pc.fills.short }}</dd></div>
   </dl>
   {% endif %}
   {# warnings: never folded #}
   {% if item.get('plan_check_line') %}<div class="plan-line {{ item['plan_check_verdict'] }}">{{ item['plan_check_line'] }}</div>{% endif %}
   {% if item['stop_warning'] %}<div class="caution">{{ item['stop_warning'] }}</div>{% endif %}
-  {% if pending and item['auth_becomes_auto'] %}<div class="caution">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</div>{% endif %}
-  {% if pending and item['status_regresses'] %}<div class="caution">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</div>{% endif %}
-  {% if pending and item.get('hold_reason') %}<div class="caution">Held for human: {{ item['hold_reason'] }}</div>{% endif %}
-  {% if revision and item['revision_diff']['stale'] %}<div class="caution">The strategy file has changed since this proposal — approving will fail safely; re-propose or reject.</div>{% endif %}
-  {% if pending and item['lands_as_draft'] %}<p class="note">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>{% endif %}
+  {% for text in item.get('cautions', []) %}<div class="caution">{{ text }}</div>{% endfor %}
+  {% if item.get('draft_note') %}<p class="note">{{ item['draft_note'] }}</p>{% endif %}
   {% if pending and item['safety_block'] %}
   <div class="caution safety-block">{{ item['safety_block']['text'] }} Approving would not place it. Make the order smaller (ask the agent), or <a href="{{ item['safety_block']['settings_href'] }}">see your safety limits in Settings</a>.</div>
   {% endif %}
   {% if pending %}
-  <div class="acts">
+  <div class="acts" data-review="{{ item['id'] }}">
     {# Turning a strategy to auto asks once more, like Activate does. #}
-    <form method="post" action="/reviews/{{ item['id'] }}/approve"{% if item['auth_becomes_auto'] %} onsubmit="return confirm('This proposal sets authorization: auto — once approved, hard rules can place orders without asking you. Approve anyway?')"{% endif %}><button class="btn{{ '' if item['safety_block'] else ' pri' }}" type="submit">{{ 'Approve anyway' if item['safety_block'] else 'Approve' }}</button></form>
-    <form method="post" action="/reviews/{{ item['id'] }}/reject">
+    <form method="post" action="/reviews/{{ item['id'] }}/approve"{% if item['auth_becomes_auto'] %} onsubmit="return confirm('{{ say_card.auto }} Approve it?')" data-ask="Approve and let it run by itself?" data-ask-text="{{ say_card.auto }}" data-ask-yes="Approve"{% endif %}>{% if item['auth_becomes_auto'] %}{{ asks_plain(say_card.auto) }}{% endif %}<button class="btn{{ '' if item['safety_block'] else ' pri' }}" type="submit">{{ 'Approve anyway' if item['safety_block'] else 'Approve' }}</button></form>
+    <form method="post" action="/reviews/{{ item['id'] }}/reject" data-reject>
       <button class="btn" type="submit">Reject</button>
-      <details class="fold reason-fold"><summary>Add a reason for rejecting</summary><div><input type="text" name="note" maxlength="300" placeholder="Reason (optional)" aria-label="Reason for rejecting"></div></details>
+      <details class="fold reason-fold"><summary>Add a reason for rejecting</summary><div><input type="text" name="note" maxlength="300" placeholder="Reason (optional)" aria-label="Reason for rejecting (optional)" autocomplete="off"></div></details>
     </form>
   </div>
   {% endif %}
@@ -101,11 +99,8 @@
     <p>{% if src.startswith('http://') or src.startswith('https://') %}<a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a>{% else %}{{ src }}{% endif %}</p>
     {% endfor %}
     {% endif %}
+    {% if revision %}<p><strong>The exact change</strong></p>
+    {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}{% endif %}
     <p class="mute">{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}</p>
   </div></details>
-  {% if revision %}
-  <details class="fold"><summary>See the exact change</summary>
-    {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}
-  </details>
-  {% endif %}
 </{{ 'article' if pending else 'details' }}>

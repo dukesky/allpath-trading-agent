@@ -1,5 +1,6 @@
 {% from "_split_diff.html" import split_diff %}
 {% from "_shadow_diff.html" import shadow_before_after %}
+{% from "_ask.html" import asks_plain %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -8,6 +9,7 @@
   <meta name="color-scheme" content="dark light">
   <title>Review #{{ review_id }} · AllPath Trade</title>
   <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
+  <script src="/static/ask.js?v={{ ask_js_v }}" defer></script>
 </head>
 <body class="centered">
   {% include "_icons.html" %}
@@ -33,22 +35,21 @@
         {% if current_price is not none %}<div><dt>Price now</dt><dd>{{ current_price | money }}{% if day_change_pct is not none %} <span class="{{ price_class }}">{{ '▲' if day_change_pct > 0 else '▼' if day_change_pct < 0 }} {{ "%.2f"|format(day_change_pct | abs) }}%</span>{% endif %}</dd></div>{% endif %}
         {% if trigger_price is not none and (deviation_pct is none or (deviation_pct | abs) >= 0.05) %}<div><dt>When it fired</dt><dd>{{ trigger_price | money }}</dd></div>{% endif %}
         {% if est_shares is not none %}<div><dt>About</dt><dd>{{ "%.2f"|format(est_shares) }} shares</dd></div>{% endif %}
-        <div><dt>Fills</dt><dd class="review-market-note" title="{{ 'Market open — fills near current price' if market_open else 'Market closed — fills at next open' }}">{{ 'Market open' if market_open else 'Next open' }}</dd></div>
+        <div><dt>Fills</dt><dd class="review-market-note" title="{{ fills.long }}">{{ fills.short }}</dd></div>
       </dl>
       {% endif %}
-      {% if auth_becomes_auto %}<div class="caution">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</div>{% endif %}
-      {% if status_regresses %}<div class="caution">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</div>{% endif %}
-      {% if stale and kind == 'shadow_edit' %}<div class="caution">The ledger has changed since this proposal — approving will fail safely; re-propose or reject.</div>
-      {% elif stale %}<div class="caution">The strategy file has changed since this proposal — approving will fail safely; re-propose or reject.</div>{% endif %}
-      {% if lands_as_draft %}<p class="note">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>{% endif %}
+      {% if auth_becomes_auto %}<div class="caution">{{ say_card.auto }}</div>{% endif %}
+      {% if status_regresses %}<div class="caution">{{ say_card.unwatched }}</div>{% endif %}
+      {% if stale %}<div class="caution">{{ say_card.stale_ledger if kind == 'shadow_edit' else say_card.stale }}</div>{% endif %}
+      {% if lands_as_draft %}<p class="note">{{ say_card.draft }}</p>{% endif %}
       <div class="acts">
         {# This page is one click away from an email: the confirm() is the
            only friction before hard rules could trade unattended. #}
-        <form method="post" action="/a/{{ review_id }}/approve"{% if auth_becomes_auto %} onsubmit="return confirm('This proposal sets authorization: auto — once approved, hard rules can place orders without asking you. Approve anyway?')"{% endif %}>
+        <form method="post" action="/a/{{ review_id }}/approve"{% if auth_becomes_auto %} onsubmit="return confirm('{{ say_card.auto }} Approve it?')" data-ask="Approve and let it run by itself?" data-ask-text="{{ say_card.auto }}" data-ask-yes="Approve"{% endif %}>{% if auth_becomes_auto %}{{ asks_plain(say_card.auto) }}{% endif %}
           <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
           <button class="btn pri" type="submit">Approve</button>
         </form>
-        <form method="post" action="/a/{{ review_id }}/reject">
+        <form method="post" action="/a/{{ review_id }}/reject"{% if reject_reasons %} data-reject{% endif %}>
           <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
           <button class="btn" type="submit">Reject</button>{% if reject_reasons %}
           <details class="fold reason-fold"><summary>Add a reason for rejecting</summary><div>
@@ -59,7 +60,7 @@
           </div></details>{% endif %}
         </form>
       </div>
-      {% if kind == 'strategy_revision' %}<details class="fold"><summary>See the exact change</summary>{{ split_diff(diff_rows, diff_left_label, "Proposed") }}</details>{% endif %}
+      {% if kind == 'strategy_revision' %}<details class="fold"><summary>Details</summary>{{ split_diff(diff_rows, diff_left_label, "Proposed") }}</details>{% endif %}
     </article>
   </main>
 </body>

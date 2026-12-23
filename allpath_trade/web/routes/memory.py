@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from urllib.parse import quote
-
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from allpath_trade import owner_controls
 from allpath_trade.memory.store import LAYER_BUDGETS, MemoryStoreError
+from allpath_trade.web import card_words, plain, timeline
 from allpath_trade.web.account_ctx import bundle
 from allpath_trade.web.routes.dashboard import nav_context
 from allpath_trade.web.templating import templates
@@ -71,11 +70,12 @@ def memory(request: Request) -> HTMLResponse:
     # Build layers based on active tab
     if tab == "changes":
         layers = []
-        log = b.memory.recent_log(limit=30)
+        log = timeline.events(b.conn, b.account, kinds={"memory"}, limit=30)
     else:
         layers = _layer_sections(b, tab)
         log = []
 
+    names = plain.Names(b.conn, b.account)
     return templates.TemplateResponse(request, "memory.html", {
         "page": "memory",
         "layers": layers,
@@ -85,16 +85,32 @@ def memory(request: Request) -> HTMLResponse:
         # and whether (and why not) they can be changed.
         "memory_control": {
             **(view := owner_controls.memory_view(b)),
-            "layers": [s for s in view["layers"] if s["layer"] == tab]},
-        "error": request.query_params.get("error"),
-        "notice": request.query_params.get("notice"),
+            "layers": [{**s, "say": _heading(names, s["layer"], s["key"])}
+                       for s in view["layers"] if s["layer"] == tab]},
+        # Fixed codes, never text from the URL: a link must not be able to
+        # put words on this page.
+        "error": owner_controls.MEMORY_PROBLEMS.get(request.query_params.get("error", "")),
+        "notice": _NOTICES.get(request.query_params.get("notice", "")),
         **nav_context(request),
     })
 
 
+def _heading(names: plain.Names, layer: str, key: str | None) -> str:
+    if not key:
+        return "Profile"
+    if layer == "strategy":
+        said = names.strategy(key)
+        return said[:1].upper() + said[1:]
+    return card_words.label(key) if layer == "lesson" else key
+
+
+_NOTICES = {"saved": "Saved. The agent reads the new text from now on.",
+            "forgotten": "Forgotten. The old text stays in the change log only."}
+
+
 def _back(layer: str, *, notice: str = "", error: str = "") -> RedirectResponse:
     tab = layer if layer in LAYER_BUDGETS else "profile"
-    said = f"notice={quote(notice)}" if notice else f"error={quote(error)}"
+    said = f"notice={notice}" if notice else f"error={error}"
     return RedirectResponse(f"/memory?tab={tab}&{said}", status_code=303)
 
 
@@ -104,8 +120,8 @@ def edit(request: Request, layer: str = Form(""), key: str = Form(""),
     try:
         owner_controls.edit_entry(bundle(request), layer, key, entry_id, text)
     except owner_controls.OwnerControlError as exc:
-        return _back(layer, error=str(exc))
-    return _back(layer, notice="Saved. The agent reads the new text from now on.")
+        return _back(layer, error=exc.code)
+    return _back(layer, notice="saved")
 
 
 @router.post("/memory/forget")
@@ -114,5 +130,5 @@ def forget(request: Request, layer: str = Form(""), key: str = Form(""),
     try:
         owner_controls.forget_entry(bundle(request), layer, key, entry_id)
     except owner_controls.OwnerControlError as exc:
-        return _back(layer, error=str(exc))
-    return _back(layer, notice="Forgotten. The old text stays in the change log only.")
+        return _back(layer, error=exc.code)
+    return _back(layer, notice="forgotten")

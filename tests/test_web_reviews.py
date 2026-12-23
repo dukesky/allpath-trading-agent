@@ -832,7 +832,7 @@ def _queue_with_auth(client, *, base_auth=None, new_auth=None, is_new=False,
         diff="d", rationale="r", source="chat", is_new=is_new)
 
 
-AUTO_WARNING = "sets authorization: auto"
+AUTO_WARNING = "Once approved, this strategy runs by itself"
 
 
 def test_auto_warning_shown_when_base_not_auto_and_new_is_auto(client):
@@ -887,7 +887,7 @@ def test_source_chip_renders_actual_value_for_an_unrecognized_source(client):
     assert '<span class="from">nightly review ·' not in body
 
 
-DRAFT_HINT = "This strategy will be draft after approval"
+DRAFT_HINT = "Once approved, this strategy is saved as a draft"
 
 
 def test_draft_status_hint_shown_for_new_strategy_landing_as_draft(client):
@@ -911,7 +911,7 @@ def test_draft_status_hint_absent_when_landing_active(client):
     assert DRAFT_HINT not in body
 
 
-STATUS_WARNING = "takes the strategy out of active"
+STATUS_WARNING = "Once approved, this strategy is no longer watched"
 
 
 def _queue_with_status(client, *, base_status, new_status, strategy_id="s1"):
@@ -1504,7 +1504,7 @@ def _buy_row_for_spent_stop(client, spent=True):
 
 def test_pending_buy_card_says_the_strategy_has_no_armed_stop(client):
     _buy_row_for_spent_stop(client)
-    assert "No armed stop: s1/stop-loss (price &lt; 150)" in client.get("/reviews").text
+    assert "No armed stop: Stop loss has already fired" in client.get("/reviews").text
 
 
 def test_pending_buy_card_is_quiet_when_the_stop_is_armed(client):
@@ -1520,4 +1520,4 @@ def test_revision_card_shows_the_auto_regime_hold_reason(client):
         diff="", rationale="r", is_new=True)
     c.queue.set_hold_reason(int(rid), "removes sell rule stop-loss")
     body = client.get("/reviews").text
-    assert "Held for human: removes sell rule stop-loss" in body
+    assert "because it removes the sell rule stop-loss." in body

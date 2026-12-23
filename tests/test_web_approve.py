@@ -541,14 +541,14 @@ def test_confirm_page_shows_auto_warning(client):
         strategy_id="s1", ticker="AAPL", old_yaml=base, new_yaml=new,
         diff="d", rationale="r", source="chat")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert "sets authorization: auto" in body
+    assert "Once approved, this strategy runs by itself" in body
     assert_english_only(body)
 
 
 def test_confirm_page_omits_auto_warning_when_not_flipping_to_auto(client):
     rid = queue_revision(client)  # neither side sets authorization: auto
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert "sets authorization: auto" not in body
+    assert "Once approved, this strategy runs by itself" not in body
 
 
 def test_confirm_page_shows_status_warning(client):
@@ -560,14 +560,14 @@ def test_confirm_page_shows_status_warning(client):
         strategy_id="s1", ticker="AAPL", old_yaml=base, new_yaml=new,
         diff="d", rationale="r", source="chat")
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert "takes the strategy out of active" in body
+    assert "Once approved, this strategy is no longer watched" in body
     assert_english_only(body)
 
 
 def test_confirm_page_omits_status_warning_when_status_unchanged(client):
     rid = queue_revision(client)  # status: active on both sides
     body = client.get(approve_url(rid), params={"k": rid.token}).text
-    assert "takes the strategy out of active" not in body
+    assert "Once approved, this strategy is no longer watched" not in body
 
 
 def test_confirm_page_approve_form_confirms_when_proposal_flips_to_auto(client):
@@ -620,7 +620,7 @@ def test_confirm_page_shows_source_chip_for_an_unrecognized_source(client):
     assert 'nightly review' not in body
 
 
-DRAFT_HINT = "This strategy will be draft after approval"
+DRAFT_HINT = "Once approved, this strategy is saved as a draft"
 
 
 def test_confirm_page_shows_draft_status_hint(client):

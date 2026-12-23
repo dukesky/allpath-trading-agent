@@ -14,16 +14,21 @@
   function who() { V.clear($("who")).appendChild(V.whoDecides(S.d, function (err) { S.whoError = err; load(); })); }
   function chart() {
     V.api("/chart/" + encodeURIComponent(S.d.ticker) + "?days=" + S.days + "&strategy_id=" + encodeURIComponent(S.id))
-      .then(function (c) { S.avg = c.position && c.position.avg_entry_price; V.chart($("chart"), c, V.levels(S.d.rules, S.avg)); V.legend($("legend"), c); head(); });
+      .then(function (c) { S.avg = V.cost(c.position); V.chart($("chart"), c, V.levels(S.d.rules, S.avg)); V.legend($("legend"), c); head(); })
+      .catch(function (e) { $("chart")._plot = null; V.clear($("chart")).appendChild(h("p", { class: "empty", text: "Chart unavailable: " + e.message })); });
+    V.api("/positions").then(function (x) { S.pos = (x.positions || []).filter(function (p) { return p.ticker === S.d.ticker; })[0] || null; S.held = true; head(); }).catch(function () {});
   }
   function head() {
     var d = S.d, pct = d.price && d.previous_close ? (d.price - d.previous_close) / d.previous_close * 100 : null;
-    var facts = [["Price", h("span", null, V.price(d.price) + " ", V.delta(null, pct))], ["Status", V.cap(d.status)], 
-      ["Nearest rule", V.nearest(V.levels(d.rules, S.avg), d.price) || "None on price"], ["Version", String(d.version)]];
+    var p = S.pos, facts = [["Price", h("span", null, V.price(d.price) + " ", V.delta(null, pct))], ["Status", V.cap(d.status)]];
+    if (p) facts.push(["Shares", V.qty(p.qty)], ["Value", V.money(p.market_value)], ["Total gain", p.cost_known === false ? h("span", { class: "mute", text: "Cost not known" }) : V.delta(p.total_pl, p.total_pl_pct)]);
+    else if (S.held) facts.push(["Shares", "None held"]);
+    facts.push(["Nearest rule", V.nearest(V.levels(d.rules, S.avg), d.price) || "None on price"]);
     V.clear($("ws-head")).appendChild(h("dl", { class: "facts", style: "margin-top:0" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
   }
   /* "Change" opens a small field and sends the request to the agent, which
      answers with a proposal to approve. Nothing here writes the strategy. */
+  var NAMES = { price: "Price", pnl_pct: "Gain in %", position_weight: "Weight in the account", position_qty: "Shares" };
   function change(r) {
     var t = r.thresholds.filter(function (x) { return x.op !== "=="; });
     if (!t.length) return null;
@@ -31,7 +36,7 @@
     btn.addEventListener("click", function () {
       if (form) { form.remove(); form = null; btn.setAttribute("aria-expanded", "false"); return; }
       btn.setAttribute("aria-expanded", "true");
-      var pick = t.length > 1 ? h("select", { "aria-label": "Which number" }, t.map(function (x, i) { return h("option", { value: i, text: x.var.replace(/_/g, " ") + " " + x.op + " " + x.value }); })) : null;
+      var pick = t.length > 1 ? h("select", { "aria-label": "Which number" }, t.map(function (x, i) { return h("option", { value: i, text: (NAMES[x.var] || V.words(x.var)) + (x.op.charAt(0) === "<" ? " below " : " above ") + x.value }); })) : null;
       var input = h("input", { type: "number", step: "any", "aria-label": "New number", placeholder: "New number, now " + t[0].value, required: true });
       form = h("form", { class: "change", onsubmit: function (e) {
         e.preventDefault();
@@ -52,13 +57,13 @@
       var rearm = null;
       if (r.state !== "armed") {
         rearm = h("form", { method: "post", action: "/strategies/" + encodeURIComponent(d.id) + "/rules/" + encodeURIComponent(r.id) + "/rearm",
-          onsubmit: function (e) { if (!confirm("Re-arm " + r.id + "? It becomes eligible to fire, and place an order, again.")) e.preventDefault(); } },
+          "data-ask": "Re-arm \"" + V.words(r.id) + "\"?", "data-ask-text": "It can then fire, and place an order, again.", "data-ask-yes": "Re-arm" },
           h("button", { type: "submit", class: "link s", text: "Re-arm" }));
       }
-      var how = (r.type === "hard" ? "Acts directly" : "The agent reviews it first") + (r.rearm_minutes ? ", re-arms after " + r.rearm_minutes + " minutes" : ", fires once");
+      var how = V.ruleHow(d, r) + (r.rearm_minutes ? ", re-arms after " + r.rearm_minutes + " minutes" : ", fires once");
       return h("li", null,
         h("div", null, V.sentence(r), r.sentence ? h("details", null, h("summary", { text: how }), h("p", null, "Exact rule, " + r.id + ": ", h("code", { text: r.condition }), " → " + r.action)) : h("p", { class: "s mute", text: how })),
-        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.cap(r.state) }),
+        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.ruleState(d, r) }),
           r.last_fire ? h("div", { class: "s mute", text: "Last triggered " + V.when(r.last_fire) + (r.fires_today > 1 ? ", " + r.fires_today + " today" : "") }) : null, h("div", { class: "row", style: "justify-content:flex-end" }, rearm, change(r))));
     })));
   }
@@ -93,8 +98,8 @@
     var root = V.clear($("ws-versions")), v = S.d.versions;
     if (!v.length) { root.appendChild(h("p", { class: "empty", text: "No saved versions yet." })); return; }
     root.appendChild(h("ul", { class: "rows" }, v.map(function (x) {
-      return h("li", null, h("div", null, h("button", { type: "button", class: "link", style: "text-align:left;justify-content:flex-start;padding:0", text: x.reason || "Saved", onclick: function () { showVersion(x.id); } })),
-        h("div", { class: "r s mute", title: V.clock(x.ts), text: "v" + x.version + ", " + V.day(x.ts) }));
+      return h("li", null, h("div", null, h("button", { type: "button", class: "link", style: "text-align:left;justify-content:flex-start;padding:0", text: x.say || "Saved", onclick: function () { showVersion(x.id); } })),
+        h("div", { class: "r s mute", title: V.clock(x.ts), text: "Version " + x.version + ", " + V.day(x.ts) }));
     })));
   }
   function showVersion(row) {

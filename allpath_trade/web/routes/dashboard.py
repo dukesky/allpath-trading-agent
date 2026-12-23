@@ -437,7 +437,7 @@ def order_price_context(data: DataSource, ticker: str, snapshot: dict | None,
 # price check is the one worth surfacing as a key level) are handled
 # best-effort; anything with no "price" comparison at all is omitted rather
 # than guessed.
-_LEVEL_RE = re.compile(r"price\s*([<>]=?)\s*([\d.]+)")
+_LEVEL_RE = re.compile(r"\bprice\s*([<>]=?)\s*([\d.]+)")
 
 
 def _key_level(rule) -> str | None:
@@ -448,7 +448,8 @@ def _key_level(rule) -> str | None:
     action that mentions neither buy nor sell) is omitted rather than
     guessed."""
     match = _LEVEL_RE.search(rule.condition)
-    if not match:
+    # `not (price < 90)` is no stop at 90: a condition with `not` has no level.
+    if not match or re.search(r"\bnot\b", rule.condition):
         return None
     op, value = match.group(1), match.group(2)
     action = rule.action.lower()
@@ -792,16 +793,11 @@ def dashboard(request: Request,
             s, positions_by_ticker.get(s.position.ticker), quote,
             equity=equity, has_pending=s.id in pending_strategy_ids))
 
-    from allpath_trade.web.api.activity import catchup_payload
+    from allpath_trade.web import plain
 
-    try:
-        catchup = catchup_payload(c, b, b.account)
-    except Exception as exc:  # noqa: BLE001 -- a summary must never break the page
-        print(f"[dashboard] catch-up unavailable: {exc}", file=sys.stderr)
-        catchup = None
     return templates.TemplateResponse(request, "dashboard.html", {
         "page": "dashboard", "account": account, "positions": positions,
-        "catchup": catchup,
+        "names": plain.Names(b.conn, b.account), "order_state": plain.order_state,
         "option_rows": option_rows,
         "price_as_of": price_as_of,
         "broker_error": broker_error, "broker_unconfigured": broker_unconfigured,

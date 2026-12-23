@@ -240,6 +240,7 @@ def _confirm_context(c, row) -> dict:
     snapshot = json.loads(row["snapshot"]) if row["snapshot"] else None
     pc = order_price_context(c.data, row["ticker"], snapshot, intent)
     ctx.update(pc)
+    ctx["fills"] = card_words.fills(c.broker, pc["market_open"])
     return ctx
 
 

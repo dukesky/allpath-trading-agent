@@ -94,13 +94,34 @@
       headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" } }).then(function (r) {
       if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); throw new Error("signed out"); }
       if ((r.headers.get("Content-Type") || "").indexOf("application/json") >= 0) return r.json().then(function (j) {
-        var said = j.message || j.detail || "";
-        return { ok: j.ok === true, outcome: j.outcome || null, message: said, error: j.ok === true ? null : said || "Not processed.", next: j.next || null };
+        var said = j.say || j.message || j.detail || "";
+        return { ok: j.ok === true, outcome: j.outcome || null, message: said, error: j.ok === true ? null : plainRefusal(said), next: j.next || null };
       });
       var u = new URL(r.url, location.href), q = u.searchParams;
-      return { ok: r.ok && !q.get("error"), outcome: null, message: q.get("notice") || "", error: q.get("error") || (r.ok ? null : "The server answered with an error (" + r.status + ")."),
+      return { ok: r.ok && !q.get("error"), outcome: null, message: q.get("notice") || "", error: q.get("error") ? plainRefusal(q.get("error")) : (r.ok ? null : "The server answered with an error (" + r.status + ")."),
                notice: q.get("notice"), next: q.get("next") };
     });
+  }
+
+  var ELSEWHERE = "That item was already decided elsewhere.";
+  function plainRefusal(text) {
+    var was = /review \d+ is (\w+), not pending/.exec(text || "");
+    if (was) return was[1] === "superseded" ? "That item is closed: a newer proposal replaced it." : was[1] === "expired" ? "That item is closed: it expired unanswered." : ELSEWHERE;
+    return String(text || "Not processed.").replace(/^Not processed: (.)/, function (_, c) { return "Not done. " + c.toUpperCase(); });
+  }
+  /* What a decision led to, in the words the card then shows. */
+  var SETTLED = { filled: "Done", applied: "Done", partially_filled: "Partly filled", queued: "Sent, not filled yet", refused: "Not placed",
+                  failed: "Something went wrong", left_pending: "Not done, still waiting", not_processed: "Not done", not_found: "Not done" };
+  function settled(res, rejected) {
+    return { text: res.error || (rejected ? "Nothing was placed or changed." : res.message || "Done."), bad: !res.ok && res.error !== ELSEWHERE, outcome: res.outcome,
+      label: res.ok && rejected ? "Rejected" : res.error === ELSEWHERE ? "Already decided" : SETTLED[res.outcome] || (res.ok ? "Done" : "Not done"),
+      /* A strategy draft just approved: the next step is its page (Activate). */
+      next: res.ok && res.next && /^\/strategies\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(res.next) ? res.next : null };
+  }
+  /* The result takes the place of the buttons, and the focus. */
+  function resultBox(d) {
+    return h("div", { class: "result" + (d.bad ? " bad" : ""), role: d.bad ? "alert" : "status", tabindex: -1 },
+      h("b", { text: d.label }), h("p", { text: d.text }), d.next ? h("p", null, h("a", { href: d.next, text: "Open its strategy page to activate it" })) : null);
   }
 
   /* ---- who decides ------------------------------------------------------
@@ -129,10 +150,12 @@
         var ask = [];
         if (x === "auto") ask.push(c.auto_warning.replace('With "auto", this', "This"));
         if (waits) ask.push(STALE);
-        if (ask.length && !confirm("Change to \"" + DECIDES[x] + "\"?\n\n" + ask.join("\n\n"))) return;
-        seg.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
-        api("/strategies/" + encodeURIComponent(d.id) + "/authorization", { body: { authorization: x, confirm: x === "auto" ? "auto" : "", expected: now } })
-          .then(function () { after(null); }).catch(function (e) { after(e.message); });
+        (ask.length ? window.Ask.ask({ title: "Change to \"" + DECIDES[x] + "\"?", text: ask.join("\n"), yes: "Change it" }) : Promise.resolve(true)).then(function (sure) {
+          if (!sure) return;
+          seg.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+          return api("/strategies/" + encodeURIComponent(d.id) + "/authorization", { body: { authorization: x, confirm: x === "auto" ? "auto" : "", expected: now } })
+            .then(function () { after(null); }).catch(function (e) { after(e.message); });
+        });
       } }));
     });
     root.appendChild(seg);
@@ -212,7 +235,9 @@
     var out = [];
     (rules || []).forEach(function (r) {
       var mine = {}, either = /\bor\b/.test(r.condition || "");
-      (r.thresholds || []).forEach(function (t) {
+      if (/\bnot\b/.test(r.condition || "")) return;  // no single price says when it fires
+      var cost = /^\s*price\s*([<>]=?)\s*avg_entry_price\s*$/.exec(r.condition || "");
+      (cost && avg ? [{ var: "price", op: cost[1], value: avg }] : r.thresholds || []).forEach(function (t) {
         var price = t.var === "price" ? t.value : t.var === "pnl_pct" && avg ? avg * (1 + t.value / 100) : null;
         if (!(price > 0) || t.op === "==") return;
         var below = t.op.charAt(0) === "<", act = String(r.action).toLowerCase();
@@ -225,16 +250,21 @@
     });
     return out;
   }
-  function short(v) { return v >= 1000 ? Math.round(v).toLocaleString("en-US") : String(+v.toFixed(v < 10 ? 2 : v % 1 ? (v < 100 ? 2 : 0) : 0)); }
+  /* a level the way it was written: $480, $187.50, $1,234.50 */
+  function short(v) { var x = Math.round(v * 100) / 100; return x.toLocaleString("en-US", { minimumFractionDigits: x % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
   function met(l, price) { return l.below ? price < l.price : price > l.price; }
-  /* "Stop 20.0% away", for the level nearest to the price. */
+  var LEVEL = { stop: "Stop at $", take: "Takes profit above $" };
+  function levelWords(l) { return (LEVEL[l.kind] || (l.kind === "buy" ? "Buys " : "Alerts ") + (l.below ? "below $" : "above $")) + short(l.price); }
+  /* "Buys below $480, 5.0% away", for the level nearest to the price. */
   function nearest(lv, price) {
     if (!lv.length || !price) return "";
     var hit = lv.filter(function (l) { return l.state !== "disabled" && met(l, price); })[0];
-    if (hit) return hit.name + " " + short(hit.price) + ": reached";
+    if (hit) return levelWords(hit) + ", reached";
     var l = lv.slice().sort(function (a, b) { return Math.abs(a.price - price) - Math.abs(b.price - price); })[0];
-    return l.name + " " + (Math.abs(l.price / price - 1) * 100).toFixed(1) + "% away";
+    return levelWords(l) + ", " + (Math.abs(l.price / price - 1) * 100).toFixed(1) + "% away";
   }
+  /* the average cost, when it is really known */
+  function cost(p) { return p && p.cost_known !== false ? p.avg_entry_price : null; }
   /* One stock's rules on a scale of 25% either side of today's price. */
   function lane(lv, price) {
     var RANGE = 25, box = h("span", { class: "lane" }), bed = h("span", { class: "bed" });
@@ -256,15 +286,18 @@
     return box;
   }
 
-  /* An event's title without the raw ids some of them carry. */
-  function eventTitle(e) {
-    if (e.type === "event") return eventTitle(e.steps[0]);  // a grouped entry with one step
-    if (e.type === "order") return cap(String(e.title)).replace(/\$(\d{4,})/g, function (_, n) { return "$" + Number(n).toLocaleString("en-US"); }).replace(/^(Buy|Sell) (\$[\d,.]+) ([A-Z.]+)$/, "$1 $2 of $3");
-    if (e.kind === "report") return String(e.title).replace(/(\d{4}-\d\d-\d\d)$/, function (_, d) { return day(d + "T12:00:00"); });
-    if (e.kind === "rule_fire") return "Rule fired: " + words(e.rule_id) + (e.ticker ? ", " + e.ticker : e.strategy_id ? ", " + words(e.strategy_id) : "");
-    if (e.kind === "strategy_version") return words(e.strategy_id) + String(e.title).replace(e.strategy_id, "").replace(/ saved as v(\d+)$/, ": saved as version $1");
-    if (e.kind === "memory") return String(e.title).replace(/^Memory (\w+): (.*)$/, function (_, a, w) { return "Memory: " + w.replace(/[\/_-]+/g, " ") + (a === "write" || a === "update" ? " updated" : " " + a); });
-    return e.title;
+  /* The server's plain title; the stored one is a fallback. */
+  function eventTitle(e) { return e.type === "event" ? eventTitle(e.steps[0]) : e.say || e.title; }
+
+  /* What a rule does when it fires, and whether anything watches it. */
+  function ruleHow(d, r) {
+    if (d.authorization === "notify") return "Alerts you only";
+    if (r.type !== "hard") return "The agent reviews it first";
+    return d.authorization === "auto" ? "Places the order itself" : "Asks you straight away";
+  }
+  function ruleState(d, r) {
+    if (r.state === "armed" && d.status !== "active") return d.status === "paused" ? "Paused" : d.status === "archived" ? "Not watched" : "Not watching yet";
+    return r.state === "armed" ? "Watching" : r.state === "triggered" ? "Fired" : cap(r.state);
   }
 
   /* ---- charts -------------------------------------------------------------
@@ -396,7 +429,7 @@
      `data` is /api/v1/chart/{ticker}; `lv` comes from levels(). */
   var COLOR = { stop: "--down", take: "--up", buy: "--series", note: "--ink-3" };
   function chart(el, data, lv) {
-    var bars = (data && data.bars) || [], avg = data && data.position && data.position.avg_entry_price;
+    var bars = (data && data.bars) || [], avg = data && cost(data.position);
     if (bars.length < 2) { el._plot = null; clear(el).appendChild(h("p", { class: "empty", text: "No price history for this ticker yet." })); return; }
     var pts = bars.map(function (b) { return [new Date(b.t).getTime(), b.c]; });
     function close(t) { return pts.reduce(function (a, b) { return Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a; })[1]; }
@@ -405,7 +438,7 @@
       return { t: new Date(f.t).getTime(), value: f.price, kind: buy ? "buy" : "sell", text: (buy ? "Bought " : "Sold ") + qty(f.qty) + " at " + price(f.price) };
     }).concat((data.fires || []).map(function (f) {
       var t = new Date(f.t).getTime();
-      return { t: t, value: f.price || close(t), kind: "fire", text: "Rule fired: " + words(f.rule_id) + (f.price ? " at " + price(f.price) : "") };
+      return { t: t, value: f.price || close(t), kind: "fire", text: words(f.rule_id) + " rule fired" + (f.price ? " at " + price(f.price) : "") };
     }));
     var lines = (lv || []).map(function (l) { return { value: l.price, text: l.name + " " + short(l.price), color: COLOR[l.kind] }; });
     if (avg) lines.push({ value: avg, text: "Your cost " + short(avg), color: "--ink-3", dots: true });
@@ -430,9 +463,9 @@
   }
 
   window.V2 = { h: h, clear: clear, money: money, signedMoney: signedMoney, pct: pct, price: price,
-    tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview, whoDecides: whoDecides, DECIDES: DECIDES, OUTCOME: OUTCOME,
+    tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview, settled: settled, resultBox: resultBox, ELSEWHERE: ELSEWHERE, whoDecides: whoDecides, DECIDES: DECIDES, OUTCOME: OUTCOME,
     on: on, connect: connect, chart: chart, legend: legend, account: account, plot: plot, delta: delta,
-    sentence: sentence, levels: levels, nearest: nearest, lane: lane, words: words, cap: cap, eventTitle: eventTitle };
+    sentence: sentence, levels: levels, nearest: nearest, cost: cost, ruleHow: ruleHow, ruleState: ruleState, lane: lane, words: words, cap: cap, eventTitle: eventTitle };
   document.addEventListener("DOMContentLoaded", function () {
     if (document.body.getAttribute("data-live") !== "off") connect();
   });

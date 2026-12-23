@@ -8,14 +8,17 @@
   <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
   <link rel="stylesheet" href="/static/v2.css?v={{ v2_css_v }}">
+  <script src="/static/ask.js?v={{ ask_js_v }}" defer></script>
   <script src="/static/v2.js?v={{ v2_js_v }}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body class="v2{{ ' plain' if setup_chrome }}" data-account="{{ current_account }}" data-live="{{ 'off' if live is defined and not live else 'on' }}">
   {% include "_icons.html" %}
+  <a class="skip" href="#main">Skip to the main content</a>
+  {% if not setup_chrome %}<a class="skip" href="{% block skip_waiting %}/reviews{% endblock %}">Skip to Action needed</a>{% endif %}
   <div class="app">
     {% include "_v2_nav.html" %}
-    <div class="stage">
+    <div class="stage" id="main" tabindex="-1">
       {% include "_banner.html" %}
       {% block content %}{% endblock %}
     </div>

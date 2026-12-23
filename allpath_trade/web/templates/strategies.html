@@ -21,12 +21,27 @@
     {% for d in docs %}
     {% set card = cards[d.id] %}{% set lf = last_fire.get(d.id) %}{% set waiting_n = pending_by_id.get(d.id, 0) %}
     <li class="srow s-{{ d.status.value }}" data-id="{{ d.id }}" data-ticker="{{ d.position.ticker }}">
-      <div><a class="tkr strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a><span class="nm">{{ d.name | replace(d.position.ticker ~ ' - ', '') }}</span></div>
+      <div><a class="tkr strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a><span class="nm">{{ d.name | replace(d.position.ticker ~ ' - ', '') }}</span> <span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">, not monitored</span>{% endif %}</div>
       {% set day_change_rounded = card.day_change_pct | round(2) if card.day_change_pct is not none else none %}
       <div class="px"><b>{{ card.price | money }}</b>{% if day_change_rounded %} <span class="{{ card.price_class }}">{{ '▲' if card.day_change_pct > 0 else '▼' }} {{ "%.2f"|format(card.day_change_pct | abs) }}%</span>{% endif %}</div>
-      <div class="meta dotsep"><span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}<span>{{ auth_words.get(d.authorization.value, d.authorization.value) }}</span><span data-weight>{% if card.target_weight_pct is not none %}Target {{ "%.1f"|format(card.target_weight_pct) }}%{% else %}No target weight{% endif %}</span>{% if d.horizon %}<span class="chip">{{ d.horizon.value | horizon_label }}</span>{% endif %}{% if d.bias %}<span class="bias-chip {{ d.bias.value }}">{{ d.bias.value }}</span>{% endif %}{% if lf %}<span title="{{ lf.ts }}">{{ lf.rule_id | label }} fired {{ lf.ts | ago }}</span>{% endif %}{% for chip in chips[d.id] if chip != 'pending' or not waiting_n %}<span class="badge">{{ chip }}</span>{% endfor %}{% if waiting_n %}<a class="wait" href="/reviews" title="{{ waiting_n }} waiting under Action needed">{{ waiting_n }} waiting for you</a>{% endif %}</div>
+      {% if d.status.value != 'active' or chips[d.id] | reject('equalto', 'pending') | list %}<div class="meta">{% for chip in chips[d.id] if chip != 'pending' %}<span class="badge">{{ chip }}</span> {% endfor %}</div>{% endif %}
+      <dl class="vals">
+        <div><dt>Who decides</dt><dd>{{ auth_words.get(d.authorization.value, d.authorization.value) }}</dd></div>
+        <div><dt>Weight</dt><dd data-weight>{% if card.target_weight_pct is not none %}Target {{ "%.1f"|format(card.target_weight_pct) }}%{% else %}No target{% endif %}</dd></div>
+        <div><dt>Nearest rule</dt><dd data-nearest>{{ 'None on price' if not card.key_levels else 'See its page' }}</dd></div>
+        {% if waiting_n %}<div><dt>Waiting</dt><dd><a class="wait" href="/reviews" title="{{ waiting_n }} waiting under Action needed">{{ waiting_n }} waiting for you</a></dd></div>{% endif %}
+      </dl>
       <div class="lane-wrap" data-lane></div>
-      {% if d.thesis %}<p class="th mute strategy-thesis">{{ d.thesis | thesis_excerpt }}</p>{% endif %}
+      {% if d.thesis or d.horizon or d.bias or lf %}
+      <details class="fold more"><summary>Why you own it</summary>
+        {% if d.thesis %}<p class="prose pre strategy-thesis">{{ d.thesis }}</p>{% endif %}
+        <dl class="vals">
+          {% if d.horizon %}<div><dt>Horizon</dt><dd>{{ d.horizon.value | horizon_label }}</dd></div>{% endif %}
+          {% if d.bias %}<div><dt>View</dt><dd class="bias-chip {{ d.bias.value }}">{{ d.bias.value | capitalize }}</dd></div>{% endif %}
+          {% if lf %}<div><dt>Last fired</dt><dd title="{{ lf.ts }}">{{ lf.rule_id | label }}, {{ lf.ts | ago }}</dd></div>{% endif %}
+        </dl>
+      </details>
+      {% endif %}
       {% if d.status.value == 'draft' %}
       <p class="meta">This is a draft: nothing is watching it yet. Open it and press Activate to switch it on.</p>
       {% elif d.status.value == 'paused' %}

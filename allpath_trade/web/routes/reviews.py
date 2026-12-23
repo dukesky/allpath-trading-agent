@@ -92,13 +92,18 @@ def _attach_price_context(c, items: list[dict]) -> None:
             item["price_context"] = None
 
 
+def _attach_fills(b, items: list[dict]) -> None:
+    for item in items:
+        if item.get("price_context"):
+            item["price_context"]["fills"] = card_words.fills(
+                b.broker, item["price_context"]["market_open"])
+
+
 def _attach_stop_warnings(b, items: list[dict]) -> None:
     """Ops 2026-11-06 item 6: a pending stock BUY whose strategy's one-shot
     stop already fired says so on its card (strategy/stops.py). Read live
     from the strategy store, so a re-armed stop clears the warning. Never
     raises: an unreadable strategy file just shows no warning."""
-    from allpath_trade.strategy.stops import stop_warning
-
     for item in items:
         item["stop_warning"] = ""
         intent = item.get("intent") or {}
@@ -107,7 +112,7 @@ def _attach_stop_warnings(b, items: list[dict]) -> None:
             continue
         try:
             doc = b.strategies.load(item["strategy_id"])
-            item["stop_warning"] = stop_warning(doc, b.strategies)
+            item["stop_warning"] = card_words.stop_words(doc, b.strategies)
         except Exception:  # noqa: BLE001, S112 — visibility only, never break the page
             continue
 
@@ -400,6 +405,10 @@ def _attach_compact(b, settings: object, items: list[dict]) -> None:
                   file=sys.stderr)
             continue
         if view is not None:
+            if view.get("effect"):
+                view["effect"] = card_words.in_words(
+                    card_words.action_words(view["effect"]),
+                    card_words.rule_ids(item["snapshot"].get("new_yaml", "")))
             item["compact"] = view
 
 
@@ -424,6 +433,7 @@ def reviews(request: Request) -> HTMLResponse:
     _attach_revision_diffs(b, items)
     _attach_revision_diffs(b, recent)
     _attach_price_context(c, items)
+    _attach_fills(b, items)
     _attach_stop_warnings(b, items)
     _attach_compact(b, settings, [*items, *recent])
     return templates.TemplateResponse(request, "reviews.html", {
@@ -610,8 +620,9 @@ def _approval_json(request: Request, review_id: int, before, response: Response)
         return JSONResponse({**body, "outcome": "left_pending"}, status_code=409)
     result = order_result(bundle_for(components(request), account), row)
     if result is None:
-        return JSONResponse({**body, "ok": True, "outcome": "applied",
-                             "next": (said.get("next") or [None])[0]})
+        go = (said.get("next") or [None])[0]
+        return JSONResponse({**body, "ok": True, "outcome": "applied", "next": go,
+                             "say": card_words.applied(row, text, bool(go))})
     ok = result["outcome"] in ("filled", "partially_filled", "queued")
     return JSONResponse({**body, **result, "ok": ok})
 

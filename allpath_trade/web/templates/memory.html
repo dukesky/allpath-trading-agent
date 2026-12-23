@@ -1,5 +1,7 @@
 {% extends "base_v2.html" %}
 {% block title %}Memory · AllPath Trade{% endblock %}
+{% from "_ask.html" import asks, asks_plain %}
+{% set forget_text = "The agent will no longer know it. The old text stays only in the change log." %}
 {% block content %}
 <main class="page narrow memory-page">
 <a class="crumb" href="/chat">Agent</a>
@@ -18,16 +20,16 @@
 {% if active_tab == 'changes' %}
 <h2>Recent changes</h2>
 {% if log %}
-<ul class="rows">
-  {% for r in log %}
-  <li><div><b>{{ r['layer'] | label }}{% if r['key'] %}, {{ r['key'] }}{% endif %}</b><p class="ink2">{{ (r['after'] or '')[:120] }}</p></div><div class="r s mute">{{ r['action'] }}<br>{{ r['ts'] | ago }}</div></li>
+<ul class="feed">
+  {% for e in log %}
+  <li><span class="tm" title="{{ e.ts }}">{{ e.ts | ago }}</span><div><div class="ti">{{ e.say }}</div>{% if e.detail %}<div class="de">{{ e.detail }}</div>{% endif %}</div></li>
   {% endfor %}
 </ul>
 {% else %}<p class="empty">Nothing recorded yet.</p>{% endif %}
 {% else %}
 {% for layer in memory_control.layers %}
 <section class="sec mem-layer">
-<h2>{{ 'Profile' if not layer.key else layer.key | label if layer.layer == 'strategy' else layer.key }}</h2>
+<h2>{{ layer.say }}</h2>
 {% if layer.entries %}
 <ul class="mem">
   {% for e in layer.entries %}
@@ -42,9 +44,9 @@
           <button class="btn small" type="submit">Save</button>
         </form>
       </details>
-      <form method="post" action="/memory/forget" onsubmit="return confirm('Forget this entry? The agent will no longer know it. The old text stays only in the change log.')">
+      <form class="forget" method="post" action="/memory/forget" onsubmit="return confirm('Forget this entry? {{ forget_text }}')" data-ask="Forget this entry?" data-ask-text="{{ forget_text }}" data-ask-yes="Forget it">
         <input type="hidden" name="layer" value="{{ layer.layer }}"><input type="hidden" name="key" value="{{ layer.key or '' }}"><input type="hidden" name="entry_id" value="{{ e.id }}">
-        <button class="link" type="submit">Forget</button>
+        <button type="submit">Forget</button>{{ asks_plain("Forget it for good") }}
       </form>
     </div>
     {% elif e.note %}<p class="s mute">{{ e.note }}</p>{% endif %}

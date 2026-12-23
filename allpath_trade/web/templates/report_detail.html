@@ -4,14 +4,14 @@
 <main class="page narrow report-page">
 <a class="crumb" href="/reports">Nightly reports</a>
 <div class="page-head" style="margin-bottom:8px"><h1>{{ report['date'] | long_date }}</h1>{% include "_account_chip.html" %}</div>
-<p class="s mute dotsep" style="margin-bottom:22px"><span>{{ report['created_at'] | ago }}</span><span>{{ report['model'] }}</span>{% if report['status'] == 'failed' %}<span class="chip down">failed</span>{% endif %}<a href="/day/{{ report['date'] }}">That day on the timeline</a><a href="/reports/{{ report['date'] }}/transcript">View reasoning</a></p>
+<p class="s mute row" style="margin-bottom:22px"><span>Written {{ report['created_at'] | ago }}{% if report['model'] %} by {{ report['model'] }}{% endif %}</span>{% if report['status'] == 'failed' %}<span class="chip down">failed</span>{% endif %}<a href="/day/{{ report['date'] }}">That day on the timeline</a><a href="/reports/{{ report['date'] }}/transcript">View reasoning</a></p>
 {% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
 {% if report['summary'] %}<p class="report-lead" style="font-size:20px;line-height:1.45;letter-spacing:-.01em;margin-bottom:22px">{{ report['summary'] }}</p>{% endif %}
 {# Escape-first renderer (markdown.py): plain text becomes paragraphs. #}
 <div class="report-body md prose">{{ report['body'] | md }}</div>
 {% if proposals %}
 <section class="sec"><h2>What it proposed</h2>
-<ul class="rows">{% for p in proposals %}<li><div><a href="/strategies/{{ p['strategy_id'] }}">{{ p['strategy_id'] | label }}</a></div><div class="r s mute">{{ p['status'] }}{% if p['status'] == 'pending' %}: <a href="/reviews">View in Action needed</a>{% endif %}</div></li>{% endfor %}</ul>
+<ul class="rows">{% for p in proposals %}<li><div><a href="/strategies/{{ p['strategy_id'] }}">{{ p['ticker'] or (p['strategy_id'] | label) }} strategy</a></div><div class="r s mute">{{ {'pending': 'Waiting for you', 'superseded': 'Replaced by a newer proposal', 'expired': 'Expired unanswered'}.get(p['status'], p['status'] | capitalize) }}{% if p['status'] == 'pending' %}: <a href="/reviews">View in Action needed</a>{% endif %}</div></li>{% endfor %}</ul>
 </section>
 {% endif %}
 <p class="hint" style="margin-top:28px">Questions about this review? <a href="/chat">Ask the agent</a> to explain any part of it.</p>

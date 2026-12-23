@@ -5,6 +5,7 @@
    Left (in _v2_nav.html): holdings. Middle: the portfolio, or one stock.
    Right: what waits for the owner, and the agent. On a phone the waiting
    cards move up into the page (the .slot elements). #}
+{% block skip_waiting %}#queue-panel{% endblock %}
 {% block content %}
 <main class="desk" id="desk" data-tab="chart">
   <div class="sheet" id="sheet">
@@ -41,6 +42,7 @@
       <section class="sec" id="holdings" hidden>
         <div class="sech"><h2>Holdings</h2><span class="s mute" id="hold-count"></span></div>
         <table class="hold" id="hold-table"></table>
+        <p class="hint" id="hold-note"></p>
         <button type="button" class="link" id="hold-all" hidden></button>
       </section>
 
@@ -64,7 +66,8 @@
     <section id="v-asset" data-pane="chart" aria-label="Selected stock" hidden>
       <button type="button" class="link back" id="back">← Portfolio</button>
       <div id="focus-head"></div>
-      <div class="slot" id="slot-asset"></div>
+      <div id="focus-facts"></div>
+      <div id="wait-bar"></div>
       <div class="sech">
         <div class="seg" role="group" aria-label="Chart range" id="range">
           <button type="button" data-days="30" aria-pressed="false">1M</button><button type="button" data-days="90" aria-pressed="false">3M</button><button type="button" data-days="180" aria-pressed="true">6M</button><button type="button" data-days="365" aria-pressed="false">1Y</button>
@@ -72,6 +75,7 @@
         <span class="grow"></span><span class="lg" id="legend"></span>
       </div>
       <div class="plot" id="chart"></div>
+      <div class="slot" id="slot-asset"></div>
       <section class="sec">
         <div class="sech"><h2>Rules</h2><span class="grow"></span><a id="ws-link" href="/strategies">Open the strategy</a></div>
         <div id="who"></div>
@@ -89,7 +93,7 @@
       <a href="/reviews" id="rail-more">Full page</a>
     </div>
     <button type="button" class="link phone-back" id="chat-back">← Back to the Desk</button>
-    <div class="pane" id="queue-panel" data-pane="pending" role="tabpanel" aria-labelledby="tab-pending">
+    <div class="pane" id="queue-panel" data-pane="pending" role="tabpanel" tabindex="-1" aria-labelledby="tab-pending">
       <div class="qhead"><h2>Action needed</h2><a href="/reviews">Full page</a></div>
       <div id="q-flash"></div>
       <div class="pane" id="queue" style="overflow:visible"><p class="empty">Loading…</p></div>

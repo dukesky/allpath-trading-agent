@@ -38,6 +38,7 @@ def decorated_reviews(c, b, status: str) -> list[dict]:
         items = [i for i in items if i["status"] == "pending"]
         reviews_route._attach_revision_diffs(b, items)
         reviews_route._attach_price_context(c, items)
+        reviews_route._attach_fills(b, items)
         reviews_route._attach_stop_warnings(b, items)
     else:
         items = [i for i in items if i["status"] != "pending"][:50]

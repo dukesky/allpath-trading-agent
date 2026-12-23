@@ -4,6 +4,7 @@
 {% set confirm_text = {
   'active': "the price watcher will check this strategy's rules while the market is open. Depending on who decides for this strategy, a rule can then ask you, or place an order by itself. Any change the agent has proposed for this strategy and that is still waiting will have to be proposed again. Continue?",
   'paused': "the price watcher will stop checking this strategy's rules: its stop-loss and other rules will not act until you resume it. Any change the agent has proposed for this strategy and that is still waiting will have to be proposed again. Continue?"} %}
+{% from "_ask.html" import asks, asks_plain %}
 {% block content %}
 <main class="page" id="ws" data-strategy="{{ strategy_id }}">
   <a class="crumb" href="/strategies">Strategies</a>
@@ -11,8 +12,9 @@
     <h1 id="ws-title">{{ name }}</h1>
     <span class="grow"></span>
     {% for to, label in moves %}
-    <form method="post" action="/strategies/{{ strategy_id }}/status" onsubmit='return confirm({{ (label ~ ": " ~ confirm_text[to]) | tojson }})'>
+    <form method="post" action="/strategies/{{ strategy_id }}/status" onsubmit='return confirm({{ (label ~ ": " ~ confirm_text[to]) | tojson }})' data-ask="{{ label }} this strategy?" data-ask-text="{{ confirm_text[to][:1] | upper }}{{ confirm_text[to][1:] | replace(' Continue?', '') }}" data-ask-yes="{{ label }}">
       <input type="hidden" name="to" value="{{ to }}">
+      {{ asks_plain(label ~ ": " ~ (confirm_text[to] | replace(' Continue?', ''))) }}
       <button class="btn{{ ' pri' if to == 'active' }}" type="submit">{{ label }}</button>
     </form>
     {% endfor %}

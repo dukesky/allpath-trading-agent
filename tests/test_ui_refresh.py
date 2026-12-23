@@ -155,7 +155,12 @@ def test_a_change_leads_with_the_old_and_new_value():
 
 def test_a_rule_reads_as_a_sentence_or_stays_exact():
     assert card_words.rule_sentence("sell all", "price < 100") == "Sell all when the price is below $100"
-    assert card_words.rule_sentence("sell all", "price < avg_entry_price") is None
+    assert (card_words.rule_sentence("sell all", "price < avg_entry_price")
+            == "Sell all when the price is below your average cost")
+    # no sentence for it: the short form, never the raw condition
+    assert (card_words.rule_sentence("buy $2000", "price < 90 and position_qty > 5")
+            == "Buy $2,000 when price < $90 and shares > 5")
+    assert card_words.rule_sentence("sell all", "price <") is None
     assert rule_words("pnl_pct > 35") == "you are up more than 35% on it"
     assert "8%" in rule_words("pnl_pct < -8")
 

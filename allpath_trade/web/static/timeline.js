@@ -20,10 +20,10 @@
     var last = g.steps[g.steps.length - 1];
     return h("li", null, tm(g), h("div", null,
       h("div", { class: "ti" }, title(g), h("span", { class: "out" + (g.outcome === "waiting" ? " wait" : ""), text: V.OUTCOME[g.outcome] || g.outcome || "" })),
-      last.step === "filled" && last.title !== g.title ? h("div", { class: "de", text: last.title }) : null,
+      g.outcome_note ? h("div", { class: "de", text: V.cap(g.outcome_note) + "." }) : last.step === "filled" && g.steps.length > 1 ? h("div", { class: "de", text: V.eventTitle(last) }) : null,
       g.detail ? h("div", { class: "de", text: g.detail }) : null,
       g.steps.length > 1 ? h("details", null, h("summary", { text: g.steps.length + " steps" }), h("ul", null, g.steps.map(function (s) {
-        return h("li", null, V.eventTitle(s), h("span", { class: "s mute", text: " · " + V.day(s.ts) + ", " + V.clock(s.ts) }));
+        return h("li", null, V.eventTitle(s), h("span", { class: "s mute", style: "margin-left:8px", text: V.day(s.ts) + ", " + V.clock(s.ts) }));
       }))) : null));
   }
   function rows(evts) {

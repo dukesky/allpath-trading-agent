@@ -107,7 +107,6 @@ label.check, .check { display:flex; align-items:flex-start; gap:10px; font-weigh
 .count:empty { display:none; }
 /* states and labels are plain text; .chip only sets the size */
 .chip, .badge, .bias-chip { font-size:12px; color:var(--ink-3); white-space:nowrap; }
-.dotsep > * + *::before { content:"·"; margin:0 7px; color:var(--ink-3); font-weight:400; }
 
 .flash-ok, .flash-err, .notice { display:block; margin:0 0 16px; padding:11px 14px; border-radius:var(--r-m); background:var(--raised);
   color:var(--ink); }
@@ -164,6 +163,25 @@ td.num { white-space:nowrap; }
 .acts form { display:contents; }
 .acts .btn, .acts button { width:100%; }
 .acts .reason-fold { grid-column:1/-1; margin-top:4px; } .acts .reason-fold > div { display:grid; gap:8px; }
+.ask-plain { grid-column:1/-1; }
+/* with JavaScript: Reject opens its reason field where the buttons were (ask.js) */
+.js .acts:not(.rejecting) .reason-fold, .js .reason-fold > summary, .acts.rejecting > .btn, .acts.rejecting > form:not([data-reject]) { display:none; }
+.acts.rejecting .reason-fold { order:-1; margin:0; } .acts.rejecting .reason-fold > div { margin-top:0; }
+.held .acts .btn { opacity:.55; }
+.result { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); } .card .result p { margin-top:2px; color:var(--ink); }
+.result.bad { border-top-color:var(--down); } .result:focus-visible { outline-offset:4px; border-radius:4px; }
+.card.done h3 { color:var(--ink-2); }
+.card table.ledger { margin-top:10px; }
+
+/* one confirmation for everything that asks twice (ask.js) */
+dialog.confirm { width:min(440px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; margin:auto; padding:22px; border:0; border-radius:var(--r-l); background:var(--sheet); color:var(--ink);
+  box-shadow:0 0 0 1px var(--line), 0 24px 60px rgb(0 0 0 / .35); }
+dialog.confirm::backdrop { background:rgb(0 0 0 / .5); }
+dialog.confirm h2 { font-size:20px; font-weight:500; letter-spacing:-.02em; } dialog.confirm p { margin-top:10px; color:var(--ink-2); overflow-wrap:anywhere; }
+dialog.confirm .acts { margin-top:20px; }
+.skip { position:fixed; top:8px; left:8px; z-index:50; padding:10px 14px; border-radius:var(--r-m); background:var(--sheet); color:var(--ink); box-shadow:0 0 0 1px var(--field); transform:translateY(-200%); }
+.skip:focus { transform:none; }
+[tabindex="-1"]:focus-visible:not(.result) { outline:0; }
 .review-reason { color:var(--ink-2); }
 
 .pre { white-space:pre-wrap; }

@@ -22,6 +22,11 @@ templates.env.filters["rule_words"] = rule_words
 templates.env.globals["rule_sentence"] = card_words.rule_sentence
 templates.env.filters["label"] = card_words.label
 templates.env.globals["card_headline"] = card_words.headline
+templates.env.globals["ledger_rows"] = card_words.ledger_rows
+templates.env.globals["say_card"] = {"auto": card_words.AUTO, "unwatched": card_words.UNWATCHED,
+                                     "stale": card_words.STALE,
+                                     "stale_ledger": card_words.STALE_LEDGER,
+                                     "draft": card_words.DRAFT_NOTE}
 
 
 def _long_date(day: str | None) -> str:

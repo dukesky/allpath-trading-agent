@@ -1,0 +1,10 @@
+{# A form that asks once more before it acts. `asks` gives the form's
+   attributes: static/ask.js shows the dialog; the browser's own box covers
+   the moment before that file has loaded. `asks_plain` goes inside the form:
+   without JavaScript the browser will not send it until the box is ticked. #}
+{% macro asks(title, text, yes) -%}
+onsubmit='return confirm({{ (title ~ "\n\n" ~ text) | tojson }})' data-ask="{{ title }}" data-ask-text="{{ text }}" data-ask-yes="{{ yes }}"
+{%- endmacro %}
+{% macro asks_plain(text) -%}
+<noscript><label class="check ask-plain"><input type="checkbox" required> <span>{{ text }}</span></label></noscript>
+{%- endmacro %}

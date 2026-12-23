@@ -32,7 +32,8 @@ def test_audit_trail_is_shown(client):
     c = client.app.state.holder.get()
     c.memory.apply("profile", None, "add", text="likes semis")
     # Audit trail is on the changes tab
-    assert "add" in client.get("/memory?tab=changes").text
+    changes = client.get("/memory?tab=changes").text
+    assert "likes semis" in changes and "about you" in changes
 
 
 def test_memory_page_is_english_only(client):
@@ -193,7 +194,7 @@ def test_tab_changes_shows_audit_trail(client):
     c.memory.apply("profile", None, "add", text="profile content")
     body = client.get("/memory?tab=changes").text
     # Audit trail should be shown
-    assert "add" in body
+    assert "profile content" in body and "about you" in body
     # Layer sections should not be shown (no h2 title for Profile layer)
     # The content may appear in the audit log, but not as a separate section
     lines = body.split('\n')

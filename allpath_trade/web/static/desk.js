@@ -6,7 +6,8 @@
 (function () {
   "use strict";
   var V = window.V2, h = V.h;
-  var S = { ticker: null, strategy: null, days: 180, snap: null, strategies: [], detail: null, open: null, done: [],
+  var S = { ticker: null, strategy: null, days: 180, snap: null, strategies: [], detail: null,
+            open: null, auto: true, order: [], done: {}, nodes: {}, deciding: null, layout: "", whoErr: {},
             reviews: [], paused: [], pendingIds: "", live: null, busy: false, ctxOn: true, ctxShare: false, prompts: [], ret: null, all: {} };
   var $ = function (id) { return document.getElementById(id); };
   var phone = window.matchMedia("(max-width: 860px)");
@@ -33,10 +34,10 @@
   }
   function select(ticker, strategy) {
     var changed = ticker !== S.ticker || (strategy || null) !== S.strategy;
-    S.ticker = ticker; S.strategy = strategy || null; S.open = null;
+    S.ticker = ticker; S.strategy = strategy || null;
     if (isPhone() && $("desk").getAttribute("data-tab") !== "chart") setTab("chart", true);
     if (!changed) return;
-    writeHash(true); show();
+    writeHash(true); fresh(); show();
     if (isPhone()) window.scrollTo(0, 0); else $("sheet").scrollTop = 0;
   }
   /* "chart" is the page itself with the waiting cards beside it; "pending"
@@ -52,10 +53,14 @@
     if (chat) scrollChat();
     else if (tab === "pending" && isPhone()) $("queue-panel").scrollIntoView();
   }
-  /* On a phone the waiting cards belong in the page, above the charts. The
+  /* On a phone the waiting cards belong in the page: above the charts on the
+     Desk, under the chart for one stock (with a line above it). The
      node itself moves, so reading and focus order match what is on screen. */
   function place() {
     var q = $("queue-panel"), home = isPhone() ? $(S.ticker ? "slot-asset" : "slot-port") : document.querySelector(".rail");
+    /* on a phone the price and its chart come before the figures */
+    var facts = $("focus-facts"), after = isPhone() ? $("slot-asset") : $("focus-head");
+    if (facts.previousElementSibling !== after) after.after(facts);
     if (q.parentNode === home) return;
     if (isPhone()) home.appendChild(q); else home.insertBefore(q, $("agent"));
     q.hidden = !isPhone() && $("desk").getAttribute("data-tab") === "chat";
@@ -108,6 +113,7 @@
       err.appendChild(document.createTextNode(p.broker_error + " "));
       if (p.broker_unconfigured) err.appendChild(h("a", { href: "/setup?step=2", text: "Connect an account" }));
     }
+    $("hold-note").textContent = p.day_pl_note ? "Today: " + p.day_pl_note.charAt(0).toLowerCase() + p.day_pl_note.slice(1) + "." : "";
     $("s-sentinel").className = p.sentinel && p.sentinel.warn ? "warn" : "s mute";
     $("s-sentinel").textContent = (p.sentinel ? p.sentinel.text.replace(/[.\s]+$/, "") + ". " : "") + (p.market_open ? "Market open." : "Market closed.");
   }
@@ -171,7 +177,7 @@
     items().forEach(function (it) {
       it.strats.forEach(function (s) {
         if (s.status === "proposed") return;
-        var price = quoteFor(it).price, lv = V.levels((s.rules || []).filter(function (r) { return r.state !== "disabled"; }), it.pos && it.pos.avg_entry_price);
+        var price = quoteFor(it).price, lv = V.levels((s.rules || []).filter(function (r) { return r.state !== "disabled"; }), V.cost(it.pos));
         var d = price && lv.length ? Math.min.apply(null, lv.map(function (l) { return Math.abs(l.price / price - 1); })) : 9;
         rows.push({ it: it, s: s, price: price, lv: lv, d: d });
       });
@@ -184,7 +190,7 @@
       var ok = r.price && r.lv.length;
       root.appendChild(h("button", { type: "button", class: "track", onclick: function () { select(r.it.ticker, r.s.id); } },
         h("span", null, h("span", { class: "t", text: r.it.ticker }), r.s.status !== "active" ? h("span", { class: "s mute", text: " " + r.s.status }) : null),
-        ok ? V.lane(r.lv, r.price) : h("span", { class: "lane txt", text: !(r.s.rules || []).length ? "No rules yet" : !r.price ? "No price right now" : "No rule depends on the price" }),
+        ok ? V.lane(r.lv, r.price) : h("span", { class: "lane txt", text: !(r.s.rules || []).length ? "No rules yet" : !r.price ? "No price right now" : r.s.rules.some(function (x) { return x.uses_price; }) ? "Its rules use the price, but not one fixed level" : "No rule depends on the price" }),
         h("span", { class: "rr" }, h("span", { class: "near", text: V.price(r.price) }), h("span", { class: "s mute", style: "display:block", text: V.nearest(r.lv, r.price) }))));
     });
     document.querySelector("#tracks-sec .scale").hidden = !rows.some(function (r) { return r.price && r.lv.length; });
@@ -218,18 +224,18 @@
     if (!S.ticker) return;
     var t = S.ticker, st = S.strategy;
     if (!st) { var own = S.strategies.concat(S.drafts || []).filter(function (x) { return x.ticker === t && x.status !== "archived"; })[0]; if (own) st = S.strategy = own.id; }
-    if (S.shown !== t + "/" + st) { S.shown = t + "/" + st; S.detail = S.chartData = null; $("chart")._plot = null; V.clear($("chart")); V.clear($("rules")); V.clear($("who")); V.clear($("legend")); $("thesis").hidden = $("recent").hidden = true; }
+    if (S.shown !== t + "/" + st) { S.shown = t + "/" + st; S.detailError = null; S.detail = S.chartData = null; $("chart")._plot = null; V.clear($("chart")); V.clear($("rules")); V.clear($("who")); V.clear($("legend")); $("thesis").hidden = $("recent").hidden = true; }
     renderHead();
     var chart = V.api("/chart/" + encodeURIComponent(t) + "?days=" + S.days + (st ? "&strategy_id=" + encodeURIComponent(st) : ""))
       .catch(function (e) { if (t === S.ticker) { $("chart")._plot = null; V.clear($("chart")).appendChild(h("p", { class: "empty", text: "Chart unavailable: " + e.message })); } return null; });
-    var detail = st ? V.api("/strategies/" + encodeURIComponent(st)).catch(function () { return null; }) : Promise.resolve(null);
+    var detail = st ? V.api("/strategies/" + encodeURIComponent(st)).catch(function (e) { return e.status === 404 ? null : { error: e.message }; }) : Promise.resolve(null);
     Promise.all([chart, detail]).then(function (x) {
       if (t !== S.ticker || st !== S.strategy) return;
-      S.chartData = x[0]; S.detail = x[1]; if (S.detail) S.detail.who_error = S.whoError; S.whoError = null;
+      S.detailError = x[1] && x[1].error || null; if (S.detailError) x[1] = null;
+      S.chartData = x[0]; S.detail = x[1]; if (S.detail) S.detail.who_error = S.whoErr[S.detail.id];
       renderHead(); renderRules(); loadRecent();
       if (x[0]) {
-        var avg = x[0].position && x[0].position.avg_entry_price;
-        V.chart($("chart"), x[0], V.levels(x[1] ? x[1].rules : [], avg)); V.legend($("legend"), x[0]);
+        V.chart($("chart"), x[0], V.levels(x[1] ? x[1].rules : [], V.cost(x[0].position))); V.legend($("legend"), x[0]);
       }
     });
   }
@@ -238,14 +244,17 @@
     var q = quoteFor(it), c = S.chartData, price = (c && c.price) || q.price, pc = c && c.previous_close, pos = position(S.ticker);
     var pct = price && pc ? (price - pc) / pc * 100 : q.pct;
     root.appendChild(h("div", { class: "asset-head" }, h("h1", { text: S.ticker }), h("span", { class: "px", text: V.price(price) }), h("span", null, V.delta(null, pct), " today")));
+    renderBar();
     root.appendChild(h("p", { class: "asset-name", text: d ? V.cap(shortName(d)) + ". " + (d.waiting_review_id ? "A draft waiting for your answer" : V.cap(d.status)) + "." : S.strategy ? "" : "You have no strategy for " + S.ticker + "." }));
+    if (d && !pos) $("focus-head").lastChild.appendChild(document.createTextNode(" You do not hold it."));
     var facts = [];
     if (pos) {
       facts.push(["Shares", V.qty(pos.qty)], ["Average cost", pos.cost_known === false ? "Not known" : V.price(pos.avg_entry_price)], ["Value", V.money(pos.market_value)], ["Total gain", totalGain(pos)]);
       var tw = d && d.position_plan.target_weight; facts.push(["Weight", V.pct(pos.weight_pct) + (tw ? " of " + V.pct(tw * 100) + " target" : "")]);
     }
-    if (d) facts.push(["Nearest rule", V.nearest(V.levels(d.rules, pos && pos.avg_entry_price), price) || "None on price"]);
-    root.appendChild(h("dl", { class: "facts" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
+    if (d) facts.push(["Nearest rule", V.nearest(V.levels(d.rules, V.cost(pos)), price) || "None on price"]);
+    root = V.clear($("focus-facts"));
+    if (facts.length) root.appendChild(h("dl", { class: "facts" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
     if (isPhone()) root.appendChild(h("button", { type: "button", class: "btn small phone", text: "Ask about " + S.ticker, onclick: function () { setTab("chat"); $("chat-input").focus(); } }));
     var draft = d && d.waiting_review_id;
     $("ws-link").href = draft ? "/reviews#review-" + draft : d ? "/strategies/" + encodeURIComponent(d.id) : "/strategies";
@@ -254,7 +263,11 @@
   function renderRules() {
     var root = V.clear($("rules")), d = S.detail, th = V.clear($("thesis"));
     th.hidden = !d || !d.thesis; V.clear($("who"));
-    if (d) $("who").appendChild(V.whoDecides(d, function (err) { S.whoError = err; loadStrategies(); loadFocus(); loadQueue(); }));
+    if (d) $("who").appendChild(V.whoDecides(d, function (err) { S.whoErr = {}; if (err) S.whoErr[d.id] = err; loadStrategies(); loadFocus(); loadQueue(); }));
+    if (S.detailError) {
+      root.appendChild(h("p", { class: "flash-err", role: "alert" }, "Could not load the strategy for " + S.ticker + ": " + S.detailError + ". ", h("button", { type: "button", class: "link", text: "Try again", onclick: loadFocus })));
+      return;
+    }
     if (!d) {
       root.appendChild(h("p", { class: "empty" }, "No strategy for " + S.ticker + " yet. ",
         h("button", { type: "button", class: "link", text: "Ask the agent to draft one", onclick: function () { fillChat("Draft a strategy for " + S.ticker + "."); } })));
@@ -263,9 +276,9 @@
     if (!d.rules.length) root.appendChild(h("p", { class: "empty", text: "This strategy has no rules yet." }));
     else root.appendChild(h("ul", { class: "rows" }, d.rules.map(function (r) {
       return h("li", null,
-        h("div", null, V.sentence(r), r.sentence ? h("details", null, h("summary", { text: r.type === "hard" ? "Acts directly" : "The agent reviews it first" }),
-          h("p", null, "Exact rule, " + r.id + ": ", h("code", { text: r.condition }), " → " + r.action)) : h("p", { class: "s mute", text: r.type === "hard" ? "Acts directly" : "The agent reviews it first" })),
-        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.cap(r.state) }), r.last_fire ? h("div", { class: "s mute", text: "Last triggered" + " " + V.when(r.last_fire) }) : null));
+        h("div", null, V.sentence(r), r.sentence ? h("details", null, h("summary", { text: V.ruleHow(d, r) }),
+          h("p", null, "Exact rule, " + r.id + ": ", h("code", { text: r.condition }), " → " + r.action)) : h("p", { class: "s mute", text: V.ruleHow(d, r) })),
+        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.ruleState(d, r) }), r.last_fire ? h("div", { class: "s mute", text: "Last triggered" + " " + V.when(r.last_fire) }) : null));
     })));
     if (d.thesis) {
       var inv = d.review && d.review.invalidation;
@@ -284,11 +297,14 @@
       box.appendChild(h("div", { class: "sech" }, h("h2", { text: "Recent events" }), h("span", { class: "grow" }), h("a", { class: "s", href: "/timeline?ticker=" + encodeURIComponent(t), text: "All " + t + " events" })));
       box.appendChild(h("ul", { class: "rows" }, mine.map(function (e) {
         var last = e.steps[e.steps.length - 1];
-        return h("li", null, h("div", null, h("div", null, V.eventTitle(e), e.outcome ? h("span", { class: "s mute", text: " · " + (V.OUTCOME[e.outcome] || e.outcome) }) : null),
-          e.outcome === "filled" && last.title !== e.title ? h("div", { class: "s mute", text: last.title }) : e.detail ? h("div", { class: "s mute", text: e.detail }) : null),
+        return h("li", null, h("div", null, h("div", null, V.eventTitle(e), e.outcome ? h("span", { class: "s mute", style: "margin-left:8px", text: V.OUTCOME[e.outcome] || V.cap(e.outcome) }) : null),
+          e.outcome_note ? h("div", { class: "s mute", text: V.cap(e.outcome_note) + "." }) : e.outcome === "filled" && e.steps.length > 1 ? h("div", { class: "s mute", text: V.eventTitle(last) }) : e.detail ? h("div", { class: "s mute", text: e.detail }) : null),
           h("a", { class: "s r", href: "/day/" + e.et_date, title: "What happened that day", text: V.when(e.ts) }));
       })));
-    }).catch(function () {});
+    }).catch(function (e) {
+      if (t !== S.ticker) return;
+      $("recent").hidden = false; V.clear($("recent")).appendChild(h("p", { class: "flash-err", text: "Could not load recent events: " + e.message }));
+    });
   }
 
   /* ---- action needed ------------------------------------------------------------------------- */
@@ -317,10 +333,10 @@
     var no = h("button", { type: "button", class: "btn", text: "Drop it" });
     function act(url, btn) {
       yes.disabled = no.disabled = true; btn.textContent = "Working…";
-      V.resolveReview(url).then(function (res) {
-        flash(res.error || COOLOFF_BAD[res.notice] ? "err" : "ok", COOLOFF_NOTICE[res.notice] || res.error || "Done.");
-        loadQueue(); loadPlan();
-      }).catch(function (e) { flash("err", "Could not reach the server: " + e.message); yes.disabled = no.disabled = false; });
+      decide("k" + k.id, what, c, V.resolveReview(url).then(function (res) {
+        var bad = !!(res.error || COOLOFF_BAD[res.notice]);
+        return { label: bad ? "Not done" : res.notice === "dropped" ? "Dropped" : "Done", bad: bad, text: COOLOFF_NOTICE[res.notice] || res.error || "Done." };
+      }));
     }
     /* ?from=desk: the chat note then says where the owner pressed it. */
     yes.addEventListener("click", function () { act(k.actions.confirm.url + "?from=desk", yes); });
@@ -329,11 +345,10 @@
     c.appendChild(h("p", { class: "note", text: "Confirming creates the order card; you still approve it." }));
     return c;
   }
-  var AUTO = "This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.";
   function whyOf(r) {
     var out = [], brief = r.decision_brief || [], a = r.agent_analysis && !r.analysis_unparseable ? r.agent_analysis : null, cc = r.compact;
     function line(label, text) { out.push(h("p", null, label ? h("strong", { text: label + ": " }) : null, text)); }
-    if (cc && (cc.effect || cc.why || cc.risk)) { if (cc.verdict) line(null, "Agent: " + cc.verdict); if (cc.effect) line("Effect now", cc.effect); if (cc.why) line("Why", cc.why); if (cc.risk) line("Risk", cc.risk); }
+    if (cc && (cc.effect || cc.why || cc.risk)) { if (cc.verdict) line(null, "Agent: " + cc.verdict); if (cc.effect) line("Effect now", cc.effect); if (cc.why) line("Why", cc.why); if (cc.risk) line("Risk", cc.risk); if (cc.plan) line("Plan", cc.plan); }
     else if (brief.length) brief.forEach(function (b) { line(b[0], b[1]); });
     else if (a) { line("Agent recommends", a.recommendation || "no recommendation"); if (a.reasoning) out.push(h("p", { class: "pre", text: a.reasoning })); }
     else if (r.kind === "strategy_revision" && r.snapshot && r.snapshot.rationale) out.push(h("p", { class: "pre", text: r.snapshot.rationale }));
@@ -342,16 +357,17 @@
     else if (!r.agent_analysis && r.source !== "chat" && (r.kind === "order" || r.kind === "option_order")) out.push(h("div", { class: "caution", text: "No agent analysis: LLM unavailable. Check this order yourself before approving." }));
     return out;
   }
-  function fill(pc) {
-    if (S.snap && S.snap.practice) return "At once";
-    return pc.market_open ? "Market open" : "Next open";
-  }
   function card(r) {
     var c = h("article", { class: "card", "aria-label": r.headline });
     c.appendChild(h("div", { class: "src", title: (KIND_WORD[r.kind] || "Item") + " " + r.id, text: (SOURCE[r.source] || r.source) + " · " + V.when(r.ts) }));
     c.appendChild(h("h3", { text: r.headline }));
     if (r.changes && r.changes.length > (r.is_new ? 0 : 1)) c.appendChild(h("ul", { class: "changes" }, r.changes.map(function (x) { return h("li", { text: x }); })));
     if (r.condition && r.kind === "order" && r.source !== "chat") c.appendChild(h("p", { class: "note" }, r.condition_words ? "Your rule: when " + r.condition_words + "." : ["Your rule: ", h("code", { text: r.condition })]));
+    if (r.ledger_rows) {
+      c.appendChild(h("table", { class: "ledger" }, h("thead", null, h("tr", null, h("th"), h("th", { text: "Before" }), h("th", { text: "After" }))),
+        h("tbody", null, r.ledger_rows.map(function (x) { return x[0] === "Sets" ? h("tr", null, h("td", { text: x[0] }), h("td", { colspan: 2, text: x[2] })) : h("tr", null, h("td", { text: x[0] }), h("td", { text: x[1] }), h("td", { text: x[2] })); }))));
+      c.appendChild(h("p", { class: "note", text: "Nothing changes in your ledger until you approve it." }));
+    }
     whyOf(r).forEach(function (x) { c.appendChild(x); });
     var pc = r.price_context;
     if (pc) {
@@ -359,47 +375,47 @@
       if (pc.current_price) f.push(["Price now", h("span", null, V.price(pc.current_price) + " ", V.delta(null, pc.day_change_pct))]);
       if (pc.trigger_price && (!pc.current_price || Math.abs(pc.deviation_pct || 0) >= .05)) f.push(["When it fired", V.price(pc.trigger_price)]);
       if (pc.est_shares) f.push(["About", V.qty(Math.round(pc.est_shares * 100) / 100) + " shares"]);
-      f.push(["Fills", fill(pc)]);
+      if (pc.fills) f.push(["Fills", h("span", { title: pc.fills.long, text: pc.fills.short })]);
       c.appendChild(h("dl", { class: "facts" }, f.map(function (x) { return h("div", null, h("dt", { text: x[0] }), h("dd", null, x[1])); })));
     }
     // Present only for an account with PLAN_PROFILE / IMPULSE_GUARD on.
     if (r.plan_check_line) c.appendChild(h("div", { class: "plan-line " + (r.plan_check_verdict || ""), text: r.plan_check_line }));
     if (r.cooloff_note) c.appendChild(h("p", { class: "note", text: r.cooloff_note }));
-    [[r.stop_warning, r.stop_warning], [r.auth_becomes_auto, AUTO],
-     [r.status_regresses, "This proposal takes the strategy out of active — the sentinel will stop monitoring it."],
-     [r.hold_reason, "Held for human: " + r.hold_reason],
-     [r.revision_diff && r.revision_diff.stale, "The strategy file has changed since this proposal — approving will fail safely; re-propose or reject."]]
-      .forEach(function (w) { if (w[0]) c.appendChild(h("div", { class: "caution", text: w[1] })); });
-    if (r.lands_as_draft) c.appendChild(h("p", { class: "note", text: "This strategy will be draft after approval — activate it on the strategy page to arm its rules." }));
+    [r.stop_warning].concat(r.cautions || []).forEach(function (x) { if (x) c.appendChild(h("div", { class: "caution", text: x })); });
+    if (r.draft_note) c.appendChild(h("p", { class: "note", text: r.draft_note }));
     /* The stored risk pre-check says the safety limits would stop it: say
        so before Approve, with the way forward (safety_words.py). */
     var sb = r.safety_block;
     if (sb) c.appendChild(h("div", { class: "caution safety-block" }, sb.text + " Approving would not place it. Make the order smaller (ask the agent), or ",
       h("a", { href: sb.settings_href, text: "see your safety limits in Settings" }), "."));
     if (r.actions) {
-      var note = h("input", { type: "text", id: "note-" + r.id, placeholder: "Reason (optional)", "aria-label": "Reason for rejecting", maxlength: 300 });
+      var note = h("input", { type: "text", name: "note", maxlength: 300, placeholder: "Reason (optional)", "aria-label": "Reason for rejecting (optional)", autocomplete: "off" });
       var ok = h("button", { type: "button", class: sb ? "btn" : "btn pri", text: sb ? "Approve anyway" : "Approve" });
-      var no = h("button", { type: "button", class: "btn", text: "Reject" });
+      var no = h("button", { type: "submit", class: "btn", text: "Reject" }), acts;
       var act = function (url, n, btn) {
-        ok.disabled = no.disabled = true; btn.textContent = "Working…";
-        V.resolveReview(url, n).then(function (res) { return settled(r, res, btn === no); })
-          .catch(function (e) { flash("err", "Could not reach the server: " + e.message); loadQueue(); });
+        acts.querySelectorAll("button").forEach(function (b) { b.disabled = true; }); btn.textContent = "Working…";
+        decide("r" + r.id, r.headline, c, V.resolveReview(url, n).then(function (res) { return V.settled(res, btn === no); }));
       };
-      ok.addEventListener("click", function () { if (!r.auth_becomes_auto || confirm(AUTO + " Approve anyway?")) act(r.actions.approve.url, undefined, ok); });
-      no.addEventListener("click", function () { act(r.actions.reject.url, note.value, no); });
-      c.appendChild(h("div", { class: "acts" }, ok, no));
-      c.appendChild(h("details", { class: "fold" }, h("summary", { text: "Add a reason for rejecting" }), h("div", null, note)));
+      ok.addEventListener("click", function () {
+        if (!r.auth_becomes_auto) { act(r.actions.approve.url, undefined, ok); return; }
+        window.Ask.ask({ title: "Approve and let it run by itself?", text: r.cautions[0], yes: "Approve" }).then(function (sure) { if (sure) act(r.actions.approve.url, undefined, ok); });
+      });
+      /* ask.js opens the reason field on the first press of Reject */
+      acts = h("div", { class: "acts" }, ok, h("form", { "data-reject": true, onsubmit: function (e) { e.preventDefault(); act(r.actions.reject.url, note.value, no); } },
+        no, h("details", { class: "fold reason-fold" }, h("summary", { text: "Add a reason" }), h("div", null, note))));
+      c.appendChild(acts);
     }
     var det = [];
-    if (r.strategy_id) det.push(h("p", null, "Strategy: ", h("a", { href: "/strategies/" + encodeURIComponent(r.strategy_id), text: r.strategy_id }), r.rule_id && r.kind === "order" ? ", rule " + r.rule_id : ""));
+    if (r.strategy_id) det.push(h("p", null, "Strategy: ", h("a", { href: "/strategies/" + encodeURIComponent(r.strategy_id), text: r.ticker ? r.ticker + " strategy" : r.strategy_id }), r.rule_id && r.kind === "order" ? ". Rule: " + V.words(r.rule_id) : ""));
     if (r.condition && r.condition_words && r.source !== "chat") det.push(h("p", null, "Exact rule: ", h("code", { text: r.condition })));
     if (r.source === "chat" && r.kind === "order" && r.action && (r.decision_brief || r.compact)) det.push(h("p", { class: "pre", text: r.action }));
+    if (r.kind === "strategy_revision" && (r.compact || r.decision_brief) && r.snapshot && r.snapshot.rationale) det.push(h("p", { class: "pre" }, h("b", { text: "Full reasoning: " }), r.snapshot.rationale));
     var a = r.agent_analysis;
     if (a && a.reasoning && (r.analysis_unparseable || r.compact || r.decision_brief)) det.push(h("p", { class: "pre" }, h("b", { text: r.analysis_unparseable ? "Raw agent reply: " : "Full analysis: " }), a.reasoning));
     if (a && a.sources && a.sources.length) det.push(h("p", null, "Sources: ", a.sources.map(function (x, i) { return [i ? ", " : "", /^https?:\/\//.test(x) ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer", text: x }) : x]; })));
+    if (r.revision_diff && r.revision_diff.rows) det.push(h("p", null, h("b", { text: "The exact change" })), h("div", { class: "diff" }, diffLines(r.revision_diff.rows)));
     det.push(h("p", { class: "mute", text: (KIND_WORD[r.kind] || "Item") + " " + r.id }));
     c.appendChild(h("details", { class: "fold" }, h("summary", { text: "Details" }), h("div", null, det)));
-    if (r.revision_diff && r.revision_diff.rows) c.appendChild(h("details", { class: "fold" }, h("summary", { text: "See the exact change" }), h("div", { class: "diff" }, diffLines(r.revision_diff.rows))));
     return c;
   }
   function diffLines(rows) {
@@ -413,71 +429,156 @@
     });
     return lines;
   }
-  /* After a decision: leave what really happened on the desk (filled at a
-     price, sent and not filled yet, or not placed and why) until dismissed. */
-  var SETTLED = { filled: "Done", applied: "Done", partially_filled: "Partly filled", queued: "Sent, not filled yet", refused: "Not placed",
-                  failed: "Something went wrong", left_pending: "Not done, still waiting", not_processed: "Not done", not_found: "Not done" };
-  function settled(r, res, rejected) {
-    var text = res.error || (rejected ? "Rejected. Nothing was placed or changed." : res.message || "Done.");
-    S.done = S.done.filter(function (d) { return d.id !== r.id; });
-    S.done.unshift({ id: r.id, title: r.headline, text: text, bad: !res.ok, outcome: res.outcome, label: SETTLED[res.outcome] || (res.ok ? "Done" : "Not done"),
-      /* A strategy draft just approved: the next step is its page (Activate). */
-      next: res.ok && res.next && /^\/strategies\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(res.next) ? res.next : null });
-    S.done = S.done.slice(0, 3); S.open = null;
-    loadQueue(); loadStrategies(); loadPortfolio(); loadReturn(); if (S.ticker) loadFocus(); loadChat(); loadCatchup();
+  /* ---- the list of waiting items ----
+     One card is open, the rest are a line each. After a decision, here or
+     elsewhere, the finished card stays where it is with its result and
+     nothing opens by itself, until the owner opens another item or moves to
+     another stock. For a second after the list changed its layout, presses on
+     decisions in it are ignored (ask.js): a second click cannot reach the
+     item that moved under it. */
+  function fresh() { settleDown(); S.open = null; S.auto = true; S.order = []; }
+  /* The owner moved on: finished cards shrink to what still matters. */
+  function settleDown() {
+    Object.keys(S.done).forEach(function (k) {
+      var d = S.done[k];
+      if (d.again || !(d.bad || d.next || d.outcome === "queued" || d.outcome === "partially_filled")) delete S.done[k];
+      else d.node = null;
+    });
+  }
+  function waitingItems() {
+    var list = S.paused.map(function (k) { return { key: "k" + k.id, ticker: k.ticker, title: "Paused: " + cooloffTitle(k), ts: k.ts, data: k, draw: function () { return cooloffCard(k); } }; })
+      .concat(S.reviews.map(function (r) { return { key: "r" + r.id, ticker: r.ticker, title: r.headline, ts: r.ts, data: r, draw: function () { return card(r); } }; }));
+    if (S.deciding && !list.some(function (x) { return x.key === S.deciding.key; })) list.push(S.deciding);
+    return list;
+  }
+  /* `answer` resolves to {label, text, bad, …} once the server has said what happened. */
+  function decide(key, title, node, answer) {
+    S.deciding = waitingItems().filter(function (x) { return x.key === key; })[0] || null;
+    answer.catch(function (e) { return { label: "Not known", bad: true, again: true, text: "Could not reach the server: " + e.message + ". It may or may not have gone through." }; })
+      .then(function (d) {
+        d.again = d.again || d.outcome === "left_pending" || (key.charAt(0) === "k" && d.bad);
+        S.deciding = null; finish(key, title, node, d, true);
+        loadQueue(); loadStrategies(); loadPortfolio(); loadReturn(); if (S.ticker) loadFocus(); loadChat(); loadCatchup(); loadPlan();
+      });
+  }
+  function finish(key, title, node, d, focus) {
+    d.key = key; d.id = +key.slice(1); d.title = title; d.node = node; S.done[key] = d;
+    if (S.open === key) S.open = null;
+    S.auto = false;
+    var acts = node.querySelector(".acts"); d.box = resultOf(d);
+    if (acts) { d.box.style.minHeight = acts.offsetHeight + "px"; acts.replaceWith(d.box); } else node.appendChild(d.box);
+    node.classList.add("done"); node.classList.toggle("bad", !!d.bad);
+    renderQueue();
+    if (focus) d.box.focus({ preventScroll: true });
+  }
+  function resultOf(d) {
+    var box = V.resultBox(d);
+    if (d.again) box.appendChild(h("button", { type: "button", class: "link", text: "Show it again", onclick: function () { delete S.done[d.key]; delete S.nodes[d.key]; S.open = d.key; loadQueue(); } }));
+    return box;
+  }
+  /* The open card was answered somewhere else: say so in its place. */
+  function decidedElsewhere(x, node) {
+    var d = { label: "Already decided", text: V.ELSEWHERE };
+    finish(x.key, x.title, node, d, node.contains(document.activeElement));
+    if (x.key.charAt(0) !== "r") return;
+    V.api("/reviews/" + d.id).then(function (r) {
+      var was = r.review.status;
+      if (was !== "superseded" && was !== "expired") return;
+      d.label = "Closed"; d.text = was === "expired" ? "It expired unanswered. Nothing was changed." : "A newer proposal replaced it.";
+      redo(d);
+    }).catch(function () {});
+  }
+  function redo(d) {
+    if (!d.node) { delete S.nodes[d.key]; renderQueue(); return; }
+    var had = d.box === document.activeElement, box = resultOf(d); box.style.minHeight = d.box.style.minHeight;
+    d.box.replaceWith(box); d.box = box; if (had) box.focus({ preventScroll: true });
   }
   /* an order that was sent may have filled since */
   function refreshDone() {
-    S.done.filter(function (d) { return d.outcome === "queued" || d.outcome === "partially_filled"; }).forEach(function (d) {
+    Object.keys(S.done).map(function (k) { return S.done[k]; }).filter(function (d) { return d.outcome === "queued" || d.outcome === "partially_filled"; }).forEach(function (d) {
       V.api("/reviews/" + d.id).then(function (x) {
         var o = x.result; if (!o || (o.outcome === d.outcome && o.message === d.text)) return;
-        d.outcome = o.outcome; d.text = o.message; d.label = SETTLED[o.outcome] || d.label; d.bad = o.outcome === "refused" || o.outcome === "failed";
-        renderQueue();
+        var now = V.settled({ ok: o.outcome !== "refused" && o.outcome !== "failed", outcome: o.outcome, message: o.message, error: o.outcome === "refused" || o.outcome === "failed" ? o.message : null });
+        d.outcome = now.outcome; d.text = now.text; d.label = now.label; d.bad = now.bad; redo(d);
       }).catch(function () {});
     });
   }
   function doneCard(d) {
-    return h("article", { class: "card done" + (d.bad ? " bad" : ""), role: d.bad ? "alert" : "status" },
-      h("div", { class: "src", text: d.label }), h("h3", { text: d.title }), h("p", { class: d.bad ? "error" : "", text: d.text }),
-      h("div", { class: "row", style: "margin-top:10px" }, d.next ? h("a", { href: d.next, text: "Open its strategy page to activate it" }) : null,
-        h("button", { type: "button", class: "link", text: "Dismiss", onclick: function () { S.done = S.done.filter(function (x) { return x !== d; }); renderQueue(); } })));
+    var c = h("article", { class: "card done" + (d.bad ? " bad" : ""), "aria-label": d.title }, h("h3", { text: d.title }), resultOf(d));
+    c.appendChild(h("button", { type: "button", class: "link", text: "Dismiss", onclick: function () { delete S.done[d.key]; renderQueue(); } }));
+    return c;
   }
-  function flash(kind, text) {
-    var f = V.clear($("q-flash"));
-    f.appendChild(h("div", { class: "flash-" + kind, role: "status", text: text }));
-    clearTimeout(flash._t); flash._t = setTimeout(function () { V.clear(f); }, 9000);
+  function rowFor(x) {
+    return h("button", { type: "button", class: "card-row", "aria-expanded": "false", onclick: function () {
+      settleDown(); S.open = x.key; S.auto = false; renderQueue();
+      var c = S.nodes[x.key] && S.nodes[x.key].el; if (c) { c.focus({ preventScroll: true }); c.scrollIntoView({ block: "nearest" }); }
+    } }, h("span", { class: "t", text: x.title }), h("span", { class: "w", text: V.when(x.ts) }));
   }
+  /* Draw again only what changed; a half-typed reason survives. */
+  function nodeFor(x, open) {
+    var old = S.nodes[x.key], sig = (open ? "open" : "row " + V.when(x.ts)) + JSON.stringify(x.data);
+    if (old && (old.sig === sig || (S.deciding && S.deciding.key === x.key))) return old.el;
+    var el = open ? x.draw() : rowFor(x), was = old && old.open && open ? old.el.querySelector(".rejecting input") : null;
+    if (open) el.setAttribute("tabindex", "-1");
+    if (was) { window.Ask.rejecting(el.querySelector("form[data-reject]"), true); el.querySelector(".rejecting input").value = was.value; }
+    S.nodes[x.key] = { sig: sig, el: el, open: open };
+    return el;
+  }
+  function ownFirst(list) { return S.ticker ? list.filter(own).concat(list.filter(function (x) { return !own(x); })) : list; }
+  function own(x) { return x.ticker === S.ticker; }
   function renderQueue() {
-    var root = V.clear($("queue")), list = S.paused.map(function (k) { return { key: "k" + k.id, ticker: k.ticker, title: "Paused: " + cooloffTitle(k), ts: k.ts, draw: function () { return cooloffCard(k); } }; })
-      .concat(S.reviews.map(function (r) { return { key: "r" + r.id, ticker: r.ticker, title: r.headline, ts: r.ts, draw: function () { return card(r); } }; }));
-    var n = list.length;
+    var root = $("queue"), list = waitingItems(), by = {}, focus = document.activeElement, typing = root.contains(focus) && focus.closest(".rejecting");
+    list.forEach(function (x) { by[x.key] = x; });
+    var n = list.filter(function (x) { return !S.done[x.key]; }).length;
     $("q-count").textContent = n ? String(n) : "";
-    S.done.forEach(function (d) { root.appendChild(doneCard(d)); });
-    if (!n) {
-      if (!S.done.length) root.appendChild(h("p", { class: "empty" }, h("b", { text: "Nothing needs you right now. " }), "When the agent proposes an order or a change to a strategy, it shows up here. Nothing happens until you approve it."));
-      place(); return;
+    // one stock on a phone: only what belongs to it
+    var only = isPhone() && S.ticker, shown = only ? list.filter(own) : list;
+    if (S.auto && S.loaded) {
+      var first = ownFirst(shown).filter(function (x) { return !S.ticker || own(x); })[0];
+      if (first) { S.open = first.key; S.auto = false; }
     }
-    // the chosen stock's cards come first; one card is open, the rest are a line each
-    if (S.ticker) list = list.filter(function (x) { return x.ticker === S.ticker; }).concat(list.filter(function (x) { return x.ticker !== S.ticker; }));
-    if (!list.some(function (x) { return x.key === S.open; })) S.open = list[0].key;
-    list.forEach(function (x) {
-      if (x.key === S.open) { var c = x.draw(); c.setAttribute("tabindex", "-1"); root.appendChild(c); return; }
-      root.appendChild(h("button", { type: "button", class: "card-row", "aria-expanded": "false", onclick: function () {
-        S.open = x.key; renderQueue();
-        var c = root.querySelector("article.card:not(.done)"); if (c) { c.focus({ preventScroll: true }); c.scrollIntoView({ block: "nearest" }); }
-      } }, h("span", { class: "t", text: x.title }), h("span", { class: "w", text: V.when(x.ts) })));
+    var known = S.order.filter(function (k) { return by[k] || S.done[k]; });
+    var keys = known.concat(ownFirst(shown).map(function (x) { return x.key; }).filter(function (k) { return known.indexOf(k) < 0; }));
+    keys = keys.concat(Object.keys(S.done).filter(function (k) { return keys.indexOf(k) < 0; }));
+    S.order = keys;
+    var parts = keys.map(function (k) { var d = S.done[k]; return k + (d ? d.node ? "=" : "-" : k === S.open ? "+" : ""); });
+    var nodes = keys.map(function (k) {
+      var d = S.done[k];
+      if (!d) return nodeFor(by[k], k === S.open);
+      if (d.node) return d.node;
+      var sig = "done " + d.text; if (!S.nodes[k] || S.nodes[k].sig !== sig) S.nodes[k] = { sig: sig, el: doneCard(d) };
+      return S.nodes[k].el;
     });
-    place();
+    if (!keys.length) nodes = [S.nodes.none = S.nodes.none || h("p", { class: "empty" }, h("b", { text: "Nothing needs you right now. " }), "When the agent proposes an order or a change to a strategy, it shows up here. Nothing happens until you approve it.")];
+    if (nodes.length !== root.childNodes.length || nodes.some(function (el, i) { return root.childNodes[i] !== el; })) {
+      var pane = $("queue-panel"), top = pane.scrollTop;
+      root.replaceChildren.apply(root, nodes); pane.scrollTop = top;
+      if (root.contains(focus) && document.activeElement !== focus) focus.focus({ preventScroll: true });
+      else if (typing && S.open) { var f = root.querySelector(".rejecting input"); if (f) f.focus({ preventScroll: true }); }
+    }
+    if (parts.join() !== S.layout) { S.layout = parts.join(); window.Ask.hold($("queue-panel")); }
+    $("queue-panel").classList.toggle("nothing", !keys.length);
+    place(); renderBar();
+  }
+  /* one stock on a phone: a line above the chart that leads to its card */
+  function renderBar() {
+    var bar = V.clear($("wait-bar")), n = S.ticker ? waitingItems().filter(own).filter(function (x) { return !S.done[x.key]; }).length : 0;
+    if (!n || !isPhone()) return;
+    bar.appendChild(h("button", { type: "button", class: "card-row", onclick: function () {
+      $("slot-asset").scrollIntoView({ block: "start" });
+      var c = $("queue").querySelector("article.card:not(.done), .card-row"); if (c) c.focus({ preventScroll: true });
+    } }, h("span", { class: "t", text: n + " waiting for your answer" }), h("span", { class: "w", text: "See it" })));
   }
   function loadQueue() {
     return V.api("/reviews").then(function (d) {
+      var was = waitingItems().filter(function (x) { return x.key === S.open; })[0];
       S.reviews = d.reviews; S.paused = d.cooloffs || [];
       S.pendingIds = d.reviews.map(function (r) { return r.id; }).join(",");
-      // keep a half-typed reason: leave the open card alone while its field has text
-      var typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#queue") && document.activeElement.value;
-      if (!typing) renderQueue();
+      if (S.queueError) { S.queueError = false; V.clear($("q-flash")); }
+      if (was && S.nodes[was.key] && !waitingItems().some(function (x) { return x.key === was.key; })) decidedElsewhere(was, S.nodes[was.key].el);
+      else renderQueue();
       renderBook(); renderPrompts();
-    }).catch(function (e) { V.clear($("queue")).appendChild(h("p", { class: "flash-err", text: "Could not load Action needed: " + e.message })); });
+    }).catch(function (e) { S.queueError = true; V.clear($("q-flash")).appendChild(h("p", { class: "flash-err", role: "alert", text: "Could not load Action needed: " + e.message })); });
   }
 
   /* ---- chat ------------------------------------------------------------------------------------- */
@@ -675,7 +776,7 @@
 
   /* ---- loading and live updates ------------------------------------------------------------------------ */
   function renderLists() { renderBook(); if (!S.ticker) { renderHoldings(); renderTracks(); } renderEmpty(); }
-  function loadStrategies() { return V.api("/strategies").then(function (d) { S.strategies = d.strategies; S.drafts = (d.waiting_drafts || []).map(function (x) { return { id: x.id, ticker: x.ticker, name: x.name, status: "proposed", rules: [], review_id: x.review_id }; }); if (S.loaded) renderLists(); }); }
+  function loadStrategies() { return V.api("/strategies").then(function (d) { S.strategies = d.strategies; S.drafts = (d.waiting_drafts || []).map(function (x) { return { id: x.id, ticker: x.ticker, name: x.name, status: "proposed", rules: [], review_id: x.review_id, price: x.price, day_change_pct: x.day_change_pct }; }); if (S.loaded) renderLists(); }); }
   function loadPortfolio() {
     return Promise.all([V.api("/positions"), V.api("/portfolio")]).then(function (x) { x[1].positions = x[0].positions; renderHero(x[1]); if (S.loaded) renderLists(); });
   }
@@ -709,13 +810,14 @@
     readHash(); place();
     document.addEventListener("visibilitychange", function () { if (!document.hidden) loadPlan(); });
     window.addEventListener("pageshow", function (e) { if (e.persisted) loadPlan(); });
-    function moved() { var t = S.ticker, st = S.strategy; readHash(); if (t !== S.ticker || st !== S.strategy) { S.open = null; show(); } }
+    function moved() { var t = S.ticker, st = S.strategy; readHash(); if (t !== S.ticker || st !== S.strategy) { fresh(); show(); } }
     window.addEventListener("hashchange", moved); window.addEventListener("popstate", moved);
-    phone.addEventListener("change", function () { place(); setTab($("desk").getAttribute("data-tab"), true); });
+    phone.addEventListener("change", function () { S.order = []; renderQueue(); renderHead(); setTab($("desk").getAttribute("data-tab"), true); });
     document.querySelectorAll("[data-tabbtn]").forEach(function (b, i, all) {
       b.addEventListener("click", function () { setTab(b.getAttribute("data-tabbtn")); });
       b.addEventListener("keydown", function (e) { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { var o = all[1 - i]; o.focus(); o.click(); } });
     });
+    document.querySelectorAll('.skip[href="#queue-panel"]').forEach(function (a) { a.addEventListener("click", function () { setTab("pending"); }); });
     $("back").addEventListener("click", function () { select(null, null); });
     $("chat-back").addEventListener("click", function () { setTab("chart"); });
     document.querySelectorAll("#range button").forEach(function (b) {
