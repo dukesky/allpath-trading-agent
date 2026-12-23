@@ -14,7 +14,7 @@
     <span class="grow"></span>
     <div id="ws-chips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
     {% for to, label in moves %}
-    <form method="post" action="/strategies/{{ strategy_id }}/status" onsubmit="return confirm({{ (label ~ ': ' ~ confirm_text[to]) | tojson }})">
+    <form method="post" action="/strategies/{{ strategy_id }}/status" onsubmit='return confirm({{ (label ~ ": " ~ confirm_text[to]) | tojson }})'>
       <input type="hidden" name="to" value="{{ to }}">
       <button class="v-btn small" type="submit">{{ label }}</button>
     </form>

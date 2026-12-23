@@ -48,3 +48,24 @@ def test_workspace_has_no_direct_strategy_write_path(demo_client):
 
 def test_demo_sentinel_line_is_friendly_on_the_classic_dashboard(demo_client):
     assert "The price watcher is off in the demo" in demo_client.get("/dashboard").text
+
+
+def test_status_buttons_carry_a_complete_confirmation(demo_client):
+    # `tojson` writes double quotes: inside a double-quoted attribute they end
+    # it early, the script never parses, and the click submits unasked.
+    from html.parser import HTMLParser
+
+    seen: list[str] = []
+
+    class Forms(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "form" and (a.get("action") or "").endswith("/status"):
+                seen.append(a.get("onsubmit") or "")
+
+    for sid in ("nvda-ai-infra", "msft-dip-buyer"):
+        Forms().feed(demo_client.get(f"/strategies/{sid}").text)
+    assert len(seen) >= 2
+    for code in seen:
+        assert code.startswith('return confirm("') and code.endswith('")'), code
+        assert len(code) > 60  # the consequence is spelled out, not just the verb
