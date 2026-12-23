@@ -39,6 +39,8 @@ _QUIET_OBSERVATION_SOURCES = {"sentinel", "sentinel_error"}
 
 _DETAIL_MAX = 400
 
+_MEMORY_WORDS = {"owner_edit": "You edited a memory", "owner_forget": "You removed a memory"}
+
 
 def parse_ts(raw: str | None) -> datetime | None:
     if not raw:
@@ -356,7 +358,7 @@ def events(conn: sqlite3.Connection, account: str, *, since: datetime | None = N
                               [account, *params, limit]):
             where = f"{r['layer']}/{r['key']}" if r["key"] else r["layer"]
             add({"id": f"memory:{r['id']}", "ts": r["ts"], "kind": "memory",
-                 "title": f"Memory {r['action']}: {where}",
+                 "title": f"{_MEMORY_WORDS.get(r['action'], 'Memory ' + r['action'])}: {where}",
                  "detail": memory_change(r["before"], r["after"]),
                  "link": "/memory"})
 

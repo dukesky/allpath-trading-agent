@@ -1,4 +1,7 @@
-"""Strategies (`/api/v1/strategies`, `/api/v1/strategies/{id}`) -- read-only.
+"""Strategies (`/api/v1/strategies`, `/api/v1/strategies/{id}`) -- read-only,
+except `POST /strategies/{id}/authorization`, where the signed-in owner sets
+who decides (allpath_trade/owner_controls.py). No endpoint changes a rule or
+a threshold.
 
 Reuses `dashboard.summarize_strategy` for the card-level fields so the Desk
 list and the classic pages agree, and adds what the Desk and the strategy
@@ -15,7 +18,9 @@ import re
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
 
+from allpath_trade import owner_controls
 from allpath_trade.scheduler import ET
 from allpath_trade.strategy.conditions import ConditionError, parse_condition
 from allpath_trade.strategy.loader import (
@@ -242,7 +247,8 @@ def list_strategies(request: Request) -> dict:
     b.strategies.load_all(status=None, errors=errors)
     return {"account": account, "strategies": strategy_list(c, b), "errors": errors,
             "waiting_drafts": [{"id": doc.id, "ticker": doc.position.ticker, "name": doc.name,
-                                "review_id": rid} for rid, doc, _text in waiting_drafts(b)]}
+                                "review_id": rid} for rid, doc, _text in waiting_drafts(b)],
+            "authorization_control": owner_controls.authorization_control(b)}
 
 
 @router.get("/strategies/{strategy_id}")
@@ -254,9 +260,34 @@ def get_strategy(request: Request, strategy_id: str) -> dict:
         # show and a card to answer. "proposed" is not a stored status.
         rid, doc, text = draft
         return {"account": account, **strategy_detail(c, b, doc), "status": "proposed",
-                "yaml": text, "waiting_review_id": rid}
+                "yaml": text, "waiting_review_id": rid,
+                "authorization_control": {
+                    **owner_controls.authorization_control(b), "editable": False,
+                    "locked_reason": "This is still a draft waiting for your answer. "
+                                     "Approve it first."}}
     doc = _find(b, strategy_id)
-    return {"account": account, **strategy_detail(c, b, doc)}
+    return {"account": account, **strategy_detail(c, b, doc),
+            "authorization_control": owner_controls.authorization_control(b)}
+
+
+class _WhoDecides(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # nothing else about a strategy can be sent
+
+    authorization: str
+    confirm: str = ""
+    expected: str = ""
+
+
+@router.post("/strategies/{strategy_id}/authorization")
+def set_authorization(request: Request, strategy_id: str, body: _WhoDecides) -> dict:
+    account, _c, b = api_bundle(request)
+    _find(b, strategy_id)
+    try:
+        done = owner_controls.set_authorization(
+            b, strategy_id, body.authorization, confirm=body.confirm, expected=body.expected)
+    except owner_controls.OwnerControlError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return {"account": account, "strategy_id": strategy_id, **done}
 
 
 @router.get("/strategies/{strategy_id}/versions/{version_row}")

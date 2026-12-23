@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -20,6 +22,34 @@ TRUNCATION_MARKER = "\n…(truncated — use session_search)"
 
 class MemoryStoreError(Exception):
     """Raised for invalid layers, keys, actions, or budget overruns."""
+
+
+class StaleEntryError(MemoryStoreError):
+    """The entry an owner's edit names is no longer in the file as it was."""
+
+
+# Every write reads the file, changes it and writes it back. One lock for the
+# process, so the nightly consolidation and an owner's edit cannot overwrite
+# each other.
+_WRITE_LOCK = threading.RLock()
+
+
+def _blocks(text: str) -> list[str]:
+    return [b.strip() for b in text.split("\n\n")]
+
+
+def entry_ids(text: str) -> list[tuple[str, str]]:
+    """`(id, entry)` for every entry of one memory file, in order. The id is
+    a hash of the entry's exact text (and which copy it is, when the same
+    text is there twice), so it stops matching once the entry changes."""
+    seen: dict[str, int] = {}
+    out = []
+    for block in _blocks(text):
+        if not block.startswith("- "):
+            continue
+        n = seen[block] = seen.get(block, 0) + 1
+        out.append((hashlib.sha256(f"{n}\n{block}".encode()).hexdigest()[:20], block))
+    return out
 
 
 class MemoryStore:
@@ -86,8 +116,53 @@ class MemoryStore:
         blocks = [b.strip() for b in self.read(layer, key).split("\n\n")]
         return [b for b in blocks if b.startswith("- ")]
 
+    def own_text(self, layer: str, key: str | None = None) -> str:
+        """The text of the one file this account writes for `layer`/`key`
+        (`read` also folds in the shared profile)."""
+        return self._own(layer, key)
+
     def apply(self, layer: str, key: str | None, action: str,
               text: str | None = None, match: str | None = None) -> str:
+        with _WRITE_LOCK:
+            return self._apply(layer, key, action, text, match)
+
+    def owner_change(self, layer: str, key: str | None, entry_id: str,
+                     text: str | None) -> str | None:
+        """The owner replaces (`text`) or removes (None) one entry, named by
+        its `entry_ids` id. Same screening and audit log as `apply`; logged
+        as `owner_edit` / `owner_forget`. Returns the new entry's id, or
+        None after a removal. Raises StaleEntryError, writing nothing, when
+        no entry has that id any more. Never called by the agent."""
+        with _WRITE_LOCK:
+            path = self.path_for(layer, key)
+            before = self._own(layer, key)
+            blocks = before.split("\n\n")
+            ids = {i: n for n, (i, _b) in enumerate(entry_ids(before))}
+            if entry_id not in ids:
+                raise StaleEntryError(f"no entry has the id {entry_id!r}")
+            at = [i for i, b in enumerate(blocks) if b.strip().startswith("- ")][ids[entry_id]]
+            if text is None:
+                del blocks[at]
+            else:
+                body = text.replace("\r\n", "\n").strip().removeprefix("- ").strip()
+                if not body:
+                    raise MemoryStoreError("an entry cannot be empty; forget it instead")
+                if re.search(r"\n\s*\n", body):
+                    raise MemoryStoreError("an entry cannot contain an empty line")
+                scan_entry(body)
+                blocks[at] = f"- {body}"
+            after = "\n\n".join(b for b in blocks if b.strip()) + "\n"
+            if text is not None and blocks[at] == dict(entry_ids(before))[entry_id]:
+                return entry_id  # nothing changed: nothing to log
+            self._write(path, layer, key, "owner_forget" if text is None else "owner_edit",
+                        before, after)
+            if text is None:
+                return None
+            nth = sum(1 for b in blocks[:at] if b.strip().startswith("- "))
+            return entry_ids(after)[nth][0]
+
+    def _apply(self, layer: str, key: str | None, action: str,
+               text: str | None, match: str | None) -> str:
         if action in ("add", "replace") and text is not None:
             scan_entry(text)
         path = self.path_for(layer, key)
@@ -130,6 +205,12 @@ class MemoryStore:
         else:
             raise MemoryStoreError(f"unknown action: {action!r}")
 
+        self._write(path, layer, key, action, before, after)
+        rel = path.relative_to(self.root)
+        return f"{action} ok: {rel}"
+
+    def _write(self, path: Path, layer: str, key: str | None, action: str,
+               before: str, after: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(after)
         self._conn.execute(
@@ -138,8 +219,6 @@ class MemoryStore:
             (self.account, datetime.now(UTC).isoformat(), layer, key, action,
              before, after))
         self._conn.commit()
-        rel = path.relative_to(self.root)
-        return f"{action} ok: {rel}"
 
     def recent_log(self, limit: int = 30) -> list[sqlite3.Row]:
         """The change-audit trail the web memory page renders. Kept behind

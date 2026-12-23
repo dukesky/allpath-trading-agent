@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from allpath_trade import owner_controls
 from allpath_trade.scheduler import today_et_date
 from allpath_trade.web.routes.dashboard import nav_context
 from allpath_trade.web.templating import templates
@@ -128,6 +129,8 @@ def workspace(request: Request, strategy_id: str) -> HTMLResponse:
     return templates.TemplateResponse(request, "workspace.html", {
         "page": "strategies", "strategy_id": doc.id, "name": doc.name,
         "status": doc.status.value, "notify_email": doc.notify_email, "moves": moves,
+        "authorization": doc.authorization.value,
+        "authorization_control": owner_controls.authorization_control(b),
         "error": request.query_params.get("error"), **nav_context(request)})
 
 
