@@ -272,3 +272,13 @@ def test_a_ledger_change_shows_both_values():
     rows = card_words.ledger_rows({"qty": "10", "avg_cost": "150"}, {"qty": "12", "avg_cost": "152.5"},
                                   "set_position")
     assert rows == [("Shares", "10", "12"), ("Average cost", "$150.00", "$152.50")]
+
+
+@pytest.mark.parametrize(("condition", "words"), [
+    ("price < avg_entry_price and pnl_pct < -8",
+     "the price is below your average cost and you are down more than 8% on it"),
+    ("price < 90 and not (price < 80)",
+     "the price is below $90 and it is not true that the price is below $80"),
+])
+def test_joined_conditions_read_as_sentences(condition, words):
+    assert card_words.condition_words(condition) == words

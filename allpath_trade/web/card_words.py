@@ -8,6 +8,7 @@ stored, evaluated, or sent to the model or Telegram.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -47,14 +48,31 @@ _AGAINST_COST = re.compile(r"\s*price\s*(<=|>=|<|>)\s*avg_entry_price\s*")
 _COST_WORDS = {"<": "below", "<=": "at or below", ">": "above", ">=": "at or above"}
 
 
+def _part_words(node: ast.AST) -> str | None:
+    """One comparison, alone or under a `not`, in words."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        inner = None if isinstance(node.operand, ast.BoolOp) else _part_words(node.operand)
+        return None if inner is None else f"it is not true that {inner}"
+    text = ast.unparse(node)
+    if (m := _AGAINST_COST.fullmatch(text)) is not None:
+        return f"the price is {_COST_WORDS[m[1]]} your average cost"
+    return None if isinstance(node, ast.BoolOp) else rule_words(text)
+
+
 def condition_words(condition: object) -> str | None:
     """A rule's condition in words, in short form (`price < $215 and weight
     < 12%`) when there is no sentence for it; None when it cannot be read."""
     text = str(condition or "").strip()
     if (words := rule_words(text)) is not None:
         return words
-    if (m := _AGAINST_COST.fullmatch(text)) is not None:
-        return f"the price is {_COST_WORDS[m[1]]} your average cost"
+    try:
+        body = ast.parse(text, mode="eval").body
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    parts = [_part_words(n) for n in (body.values if isinstance(body, ast.BoolOp) else [body])]
+    if all(parts):
+        return (" and " if isinstance(getattr(body, "op", None), ast.And) else " or ").join(
+            p for p in parts if p)
     short = plain_condition(text)
     return short if short != text else None
 
