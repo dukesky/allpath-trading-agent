@@ -3,8 +3,8 @@
 `price < 215 and position_weight < 0.12` reads "the price is below $215 and
 your position is under 12% of the portfolio". Only the common shapes are
 read: the price above or below a level, the position's share of the
-portfolio above or below a level, "you hold shares" / "you hold none", and
-those joined by one kind of "and" / "or". Anything else returns None and the
+portfolio above or below a level, "you hold shares" / "you hold none", a
+gain or a loss on the position past a percentage, and those joined by one kind of "and" / "or". Anything else returns None and the
 page shows the exact rule instead. Nothing here is stored, evaluated, or
 sent to the model or Telegram."""
 
@@ -24,6 +24,9 @@ _WEIGHT = {ast.Lt: "your position is under {n} of the portfolio",
 
 
 def _number(node: ast.AST) -> Decimal | None:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _number(node.operand)
+        return None if inner is None else -inner
     if not isinstance(node, ast.Constant) or isinstance(node.value, bool) \
             or not isinstance(node.value, (int, float)):
         return None
@@ -39,7 +42,16 @@ def _term(node: ast.AST) -> str | None:
             and isinstance(node.left, ast.Name)):
         return None
     var, op, n = node.left.id, type(node.ops[0]), _number(node.comparators[0])
-    if n is None or n < 0:
+    if n is None:
+        return None
+    if var == "pnl_pct":  # in percent of the average cost (sentinel.py)
+        size = f"{abs(n).normalize():f}%"
+        if n < 0 and op in (ast.Lt, ast.LtE):
+            return f"you are down {'more than' if op is ast.Lt else 'at least'} {size} on it"
+        if n > 0 and op in (ast.Gt, ast.GtE):
+            return f"you are up {'more than' if op is ast.Gt else 'at least'} {size} on it"
+        return None
+    if n < 0:
         return None
     if var == "price" and op in _PRICE and n > 0:
         return _PRICE[op].format(n=money(n))

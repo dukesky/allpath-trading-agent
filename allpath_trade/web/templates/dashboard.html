@@ -1,25 +1,20 @@
 {% extends "base_v2.html" %}
-{% block title %}Dashboard · AllPath Trade{% endblock %}
-{% block head %}<script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
+{% block title %}Account details · AllPath Trade{% endblock %}
 {% block content %}
-<main class="page cl dash-page">
-<div class="page-head">
-  <h1>Dashboard</h1>{% include "_account_chip.html" %}
-  <span class="grow"></span>
-  <a class="v-btn small ghost" href="/">Back to the Desk</a>
-</div>
+<main class="page dash-page">
+<a class="crumb" href="/">Desk</a>
+<div class="page-head"><h1>Account details</h1>{% include "_account_chip.html" %}</div>
 {% include "_regime_banner.html" %}
 {% if catchup %}
 {# V2 Track A "since you last looked": shown after a gap of more than 36h,
    summarised from the event feed (web/timeline.py). #}
-<div class="card catchup-card">
-  <p><strong>While you were away ({{ catchup.away_hours|round|int }}h):</strong> {{ catchup.sentence }}.{% if catchup.pending_now %} {{ catchup.pending_now }} pending now.{% endif %}</p>
-  {% if catchup.headlines %}<ul>{% for e in catchup.headlines %}<li>{{ e.title }}</li>{% endfor %}</ul>{% endif %}
-  <p class="muted"><a href="/timeline">Open the timeline</a></p>
+<div class="notice catchup-card">
+  <p><strong>While you were away ({{ catchup.away_hours|round|int }}h):</strong> {{ catchup.sentence }}.{% if catchup.pending_now %} {{ catchup.pending_now }} pending now.{% endif %} <a href="/timeline">Open the timeline</a></p>
+  {% if catchup.headlines %}<ul class="s mute plain">{% for e in catchup.headlines %}<li>{{ e.title }}</li>{% endfor %}</ul>{% endif %}
 </div>
 {% endif %}
 <div class="dash-status">
-<p class="{{ 'warn' if sentinel_status.warn else 'muted' }}">{{ sentinel_status.text }} <span class="chip market-pill {{ 'open' if market_open else 'closed' }}"><span class="dot">●</span> Market {{ 'open' if market_open else 'closed' }}</span></p>
+<p class="s mute">{{ sentinel_status.text }} <span class="chip market-pill {{ 'open' if market_open else 'closed' }}"><span class="dot">●</span> Market {{ 'open' if market_open else 'closed' }}</span></p>
 </div>
 
 {% if breaker_tripped %}
@@ -28,37 +23,35 @@
    -- the only other place this app renders a full-width strip. Shown only
    for the account currently on screen (dashboard.py's `b.account`), never
    the other account's own tripped state. #}
-<p class="setup-banner error">Trading halted — drawdown breaker tripped at {{ breaker_tripped }}. Auto strategies were demoted to confirm; run <code>allpath-trade breaker reset</code> after reviewing.</p>
+<p class="flash-err">Trading halted — drawdown breaker tripped at {{ breaker_tripped }}. Auto strategies were demoted to confirm; run <code>allpath-trade breaker reset</code> after reviewing.</p>
 {% endif %}
 
 {% if broker_error %}
-<p class="error">{{ broker_error }}</p>
+<p class="flash-err">{{ broker_error }}</p>
 {% if broker_unconfigured %}
 {# setup-wizard T4: "not configured" is a setup step, not an outage --
    the generic error line above is still shown (it's the same slot every
    other broker failure uses), but this account specifically also gets a
    pointer at exactly what to do next. #}
-<div class="card">
+<div class="notice">
   <p>No account is connected yet. Choose the built-in practice account (no sign-up) or an Alpaca paper account → <a href="/setup?step=2">Setup step 2</a></p>
 </div>
 {% endif %}
 {% endif %}
 {% if account %}
-<div class="strip wide metrics">
-  <div class="metric"><div class="k label">{{ 'Practice equity' if practice_mode and current_account == 'paper' else 'Equity' }}</div><div class="v v-num value">{{ account.equity | money }}</div></div>
-  <div class="metric"><div class="k label">Cash</div><div class="v v-num value">{{ account.cash | money }}</div></div>
-  <div class="metric"><div class="k label">Buying power</div><div class="v v-num value">{{ account.buying_power | money }}</div></div>
-  {% if equity_change_str %}<div class="metric"><div class="k label">Over the range</div><div class="v v-num value {{ 'up' if equity_up else 'down' }}">{{ equity_change_pct_str }}</div></div>{% endif %}
-</div>
+<dl class="facts metrics">
+  <div><dt>{{ 'Practice equity' if practice_mode and current_account == 'paper' else 'Equity' }}</dt><dd>{{ account.equity | money }}</dd></div>
+  <div><dt>Cash</dt><dd>{{ account.cash | money }}</dd></div>
+  <div><dt>Buying power</dt><dd>{{ account.buying_power | money }}</dd></div>
+  {% if equity_change_str %}<div><dt>Over the range</dt><dd class="{{ 'up' if equity_up else 'down' }}">{{ equity_change_pct_str }}</dd></div>{% endif %}
+</dl>
 {% endif %}
 
-<div class="page-grid">
-<div class="stack">
-<section class="v-panel dash-equity">
-<div class="v-h"><h2>Equity history</h2></div>
-<div class="tabs">
+<section class="sec">
+<div class="sech"><h2>Equity history</h2></div>
+<div class="seg" style="margin:12px 0 4px">
   {% for key, label in range_labels.items() %}
-  <a href="/dashboard?range={{ key }}" class="tab-link{% if range == key %} on{% endif %}">{{ label }}</a>
+  <a href="/dashboard?range={{ key }}" class="{% if range == key %}on{% endif %}">{{ label }}</a>
   {% endfor %}
 </div>
 {# Index comparison (web/api/benchmarks.py, static/benchmarks.js): the
@@ -81,21 +74,21 @@
 <div class="equity-head">
 {% if equity_current is not none %}
 <p>
-  <span style="font-family:var(--mono); font-size:23px; font-weight:500">{{ equity_current | money }}</span>
+  <span class="bigfig">{{ equity_current | money }}</span>
   {% if equity_change_str %}<span class="{{ 'up' if equity_up else 'down' }}"> {{ equity_change_str }} ({{ equity_change_pct_str }})</span>{% endif %}
 </p>
 {% endif %}
 <div class="bench-summary" id="bench-summary" hidden></div>
 </div>
-<div class="card equity-card">{{ equity_svg_markup | svg }}<div class="bench-chart" id="bench-chart" hidden></div></div>
+<div class="equity-card">{{ equity_svg_markup | svg }}<div class="bench-chart" id="bench-chart" hidden></div></div>
 <p class="bench-readout muted" id="bench-readout" hidden></p>
-{% if equity_since %}<p class="muted" style="font-size:12.5px; margin-top:6px">{{ equity_since }}</p>{% endif %}
+{% if equity_since %}<p class="s mute" style="margin-top:6px">{{ equity_since }}</p>{% endif %}
 <div class="bench-notes muted" id="bench-notes" hidden></div>
 <script src="/static/benchmarks.js?v={{ benchmarks_js_v }}" defer></script>
 </section>
 
-<section class="v-panel">
-<div class="v-h"><h2>Positions</h2>{% if positions %}<span class="aside">{{ positions | length }}</span>{% endif %}<span class="grow"></span><span class="aside">Open a ticker on the Desk for its chart and rules</span></div>
+<section class="sec">
+<div class="sech"><h2>Positions</h2>{% if positions %}<span class="s mute">{{ positions | length }}</span>{% endif %}<span class="grow"></span></div>
 <div class="table-scroll">
 {% if positions %}
 <table>
@@ -118,7 +111,7 @@
   {% endfor %}
 </table>
 {% elif current_account == 'shadow' %}
-<div class="card">
+<div class="empty">
   <p>Your shadow ledger has no positions yet.</p>
   <p class="muted">Import your positions — tell the agent in <a href="/chat">Chat</a>, upload a CSV in <a href="/settings">Settings</a>, or attach a screenshot in Chat.</p>
 </div>
@@ -126,10 +119,10 @@
 
 </div>
 </section>
-{% if option_rows %}<section class="v-panel"><div class="table-scroll">
+{% if option_rows %}<section class="sec"><div class="table-scroll">
 {% if option_rows %}
-<div class="v-h"><h2>Options held</h2></div>
-<p class="muted" style="font-size:12.5px">Holdings only. Valued at the last price you supplied (or at cost); the app has no option quotes and never trades these.</p>
+<div class="sech"><h2>Options held</h2></div>
+<p class="s mute">Holdings only. Valued at the last price you supplied (or at cost); the app has no option quotes and never trades these.</p>
 <table>
   <tr><th>Contract</th><th class="num">Contracts</th><th class="num">Avg cost</th><th class="num">Mark</th><th class="num">Value</th><th class="num">P/L</th><th>Status</th></tr>
   {% for o in option_rows %}
@@ -152,8 +145,8 @@
    brokerage, and the timestamp is when it was RECORDED, not when an order
    went out. The per-row `status`/"fill pending" wording below is the shadow
    ledger's own state machine and reads correctly for both accounts. #}
-<section class="v-panel">
-<div class="v-h"><h2>{{ 'Recent ledger entries' if current_account == 'shadow' else 'Recent trades' }}</h2></div>
+<section class="sec">
+<div class="sech"><h2>{{ 'Recent ledger entries' if current_account == 'shadow' else 'Recent trades' }}</h2></div>
 <div class="table-scroll">
 {% if trades %}
 <table>
@@ -165,67 +158,8 @@
 {% else %}<p class="muted">No trades recorded yet.</p>{% endif %}
 </div>
 </section>
-</div>
 
-<aside class="side stack">
-<section class="v-panel dash-strats">
-<div class="v-h"><h2>Strategies</h2><span class="grow"></span><a class="aside" href="/strategies">All strategies</a></div>
-{% for s in strategy_cards %}
-<a class="card strategy-card" href="/strategies/{{ s.id }}">
-  <div class="strategy-card-head">
-    <div class="strategy-card-title">
-      <span class="strategy-ticker">{{ s.ticker }}</span>
-      <span class="muted">{{ s.name }}</span>
-    </div>
-    <div class="strategy-card-price">
-      {# Two decimals, and nothing at all once it rounds to zero -- one
-         decimal renders +-0.04% as a coloured "+0.0%"/"-0.0%", and a
-         truly flat quote as a signed "+0.0%", both of which read as a
-         real (if tiny) move that isn't there. price_class (up/down/
-         neutral) is untouched by this -- flat already computes "" there;
-         this only hides the percentage text itself. #}
-      {% set day_change_rounded = s.day_change_pct | round(2) if s.day_change_pct is not none else none %}
-      <span class="{{ s.price_class }}">{{ s.price | money }}{% if day_change_rounded %} {{ "%+.2f"|format(s.day_change_pct) }}%{% endif %}</span>
-    </div>
-  </div>
-  <div class="strategy-card-meta">
-    <span class="chip">{{ s.status }}</span>
-    {% if s.status != 'active' %}<span class="badge">not monitored</span>{% endif %}
-    <span class="muted" style="font-size:12px">{{ s.auth }}</span>
-    <span class="strategy-weight">
-      {% if s.current_weight_pct is not none %}{{ "%.1f"|format(s.current_weight_pct) }}%{% else %}—{% endif %}
-      {% if s.target_weight_pct is not none %}<span class="muted"> of {{ "%.1f"|format(s.target_weight_pct) }}% target</span>{% endif %}
-    </span>
-  </div>
-  {% if s.target_weight_pct and s.current_weight_pct is not none %}
-  {% set ratio = (s.current_weight_pct / s.target_weight_pct * 100) %}
-  {# A short position gives current_weight_pct a negative sign, so ratio
-     can go negative too -- an unclamped negative width is invalid CSS
-     (silently dropped, but still wrong to emit) rather than the empty bar
-     a weight of zero-or-below should render as. #}
-  {% set capped = 100 if ratio > 100 else (0 if ratio < 0 else ratio) %}
-  <div class="weight-bar"><div class="weight-bar-fill{% if ratio > 100 %} over{% endif %}" style="width:{{ '%.1f'|format(capped) }}%"></div></div>
-  {% endif %}
-  {% if s.key_levels %}
-  <div class="levels">
-    {% for lvl in s.key_levels %}<span class="level-chip{% if lvl.startswith('stop') %} stop{% elif lvl.startswith('target') %} target{% elif lvl.startswith('add zone') %} add{% endif %}">{{ lvl }}</span>{% endfor %}
-  </div>
-  {% endif %}
-  {% if s.alerts %}
-  <div class="strategy-alerts">
-    {% for a in s.alerts %}<span class="alert-chip">{{ a }}</span>{% endfor %}
-  </div>
-  {% endif %}
-</a>
-{% else %}<p class="muted">No strategies yet. Tell the agent which stock you are thinking about in <a href="/chat">Chat</a> — its plan lands under Action needed for your approval and starts as a draft until you activate it.</p>{% endfor %}
-{% for e in strategy_errors %}<p class="error">{{ e }}</p>{% endfor %}
-
-</section>
-<div class="v-panel" data-side="pending">
-  <div class="v-h"><h2>Action needed</h2><span class="aside" data-side-count></span><span class="grow"></span><a class="aside" href="/reviews">Full page</a></div>
-  <ul class="side-list" data-side-list><li class="v-empty">Loading…</li></ul>
-</div>
-</aside>
-</div>
+{% if strategy_cards or strategy_errors %}<p class="hint" style="margin-top:24px"><a href="/strategies">All strategies</a>, with their rules and weights.</p>{% endif %}
+{% for e in strategy_errors %}<p class="flash-err">{{ e }}</p>{% endfor %}
 </main>
 {% endblock %}

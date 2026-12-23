@@ -1,51 +1,39 @@
 {% extends "base_v2.html" %}
 {% block title %}Reports · AllPath Trade{% endblock %}
 {% block content %}
-<main class="page cl reports-page">
-<div class="page-head">
-  <div>
-    <div class="mute" style="font-size:12.5px"><a href="/timeline">Timeline</a> · Nightly reports</div>
-    <h1>Reports</h1>
+<main class="page narrow reports-page">
+<a class="crumb" href="/timeline">Timeline</a>
+<div class="page-head"><h1>Nightly reports</h1>{% include "_account_chip.html" %}</div>
+<p class="lead">After each trading day the agent looks back at what happened, writes down what it thinks, and proposes changes for you to approve.</p>
+{% include "_regime_banner.html" %}
+{% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
+<div class="filters">
+  <div class="seg">
+    <a href="/reports" class="{% if not date_filter and not from_filter and not to_filter %}on{% endif %}">All</a>
+    <a href="/reports?date={{ today }}" class="{% if date_filter == today %}on{% endif %}">Today</a>
+    <a href="/reports?from={{ week_start }}&amp;to={{ today }}" class="{% if from_filter == week_start and to_filter == today %}on{% endif %}">This week</a>
+    <a href="/reports?from={{ month_start }}&amp;to={{ today }}" class="{% if from_filter == month_start and to_filter == today %}on{% endif %}">This month</a>
   </div>
-  {% include "_account_chip.html" %}
   <span class="grow"></span>
-  <form method="get" action="/reports" class="row report-date" style="gap:6px">
+  <form method="get" action="/reports" class="row report-date">
     <input type="date" name="date" value="{{ date_filter }}" style="width:auto" aria-label="Report date">
     <button type="submit">Go</button>
   </form>
 </div>
-{% include "_regime_banner.html" %}
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<div class="tabs">
-  <a href="/reports?date={{ today }}" class="tab-link{% if date_filter == today %} on{% endif %}">Today</a>
-  <a href="/reports?from={{ week_start }}&amp;to={{ today }}" class="tab-link{% if from_filter == week_start and to_filter == today %} on{% endif %}">This week</a>
-  <a href="/reports?from={{ month_start }}&amp;to={{ today }}" class="tab-link{% if from_filter == month_start and to_filter == today %} on{% endif %}">This month</a>
-  <a href="/reports" class="tab-link{% if not date_filter and not from_filter and not to_filter %} on{% endif %}">All</a>
-</div>
-{% if notice %}<p class="muted">{{ notice }}</p>{% endif %}
-
+{% if notice %}<p class="mute">{{ notice }}</p>{% endif %}
 {% if reports %}
-<div class="v-panel">
-<ul class="rlist">
+<ul class="rows rlist">
 {% for r in reports %}
-<li><a class="card report-card" href="/reports/{{ r['date'] }}">
-  <div class="row">
-    <strong>{{ r['date'] }}</strong>
-    {% if r['status'] == 'failed' %}<span class="chip">failed</span>{% endif %}
-    {% set count = proposal_counts.get(r['date'], 0) %}
-    {% if count %}<span class="badge">{{ count }} proposal{{ 's' if count != 1 }}</span>{% endif %}
-  </div>
-  {% if summaries.get(r['date']) %}
-  <p class="muted" style="margin:8px 0 0">{{ summaries[r['date']] }}</p>
-  {% endif %}
-</a></li>
+{% set count = proposal_counts.get(r['date'], 0) %}
+<li>
+  <div><a class="report-card" href="/reports/{{ r['date'] }}"><b>{{ r['date'] | long_date }}</b></a>
+  {% if summaries.get(r['date']) %}<p class="ink2">{{ summaries[r['date']] }}</p>{% endif %}</div>
+  <div class="r s mute">{% if r['status'] == 'failed' %}<span class="down">failed</span>{% endif %}{% if count %} <span class="badge">{{ count }} proposal{{ 's' if count != 1 }}</span>{% endif %}</div>
+</li>
 {% endfor %}
 </ul>
-</div>
-{% else %}
-{% if not notice %}
-<p class="muted">No reports yet — the nightly review runs after market close on trading days.</p>
-{% endif %}
+{% elif not notice %}
+<p class="empty">No reports yet — the nightly review runs after market close on trading days.</p>
 {% endif %}
 </main>
 {% endblock %}

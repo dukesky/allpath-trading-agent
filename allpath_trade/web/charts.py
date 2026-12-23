@@ -31,7 +31,7 @@ def _placeholder_svg(width: int, height: int) -> str:
         f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}" '
         f'role="img" aria-label="{_PLACEHOLDER_TEXT}" class="equity-svg empty">'
         f'<text x="{width / 2:.1f}" y="{height / 2:.1f}" text-anchor="middle" '
-        f'font-size="13" font-family="var(--mono)">{_PLACEHOLDER_TEXT}</text>'
+        f'font-size="13" font-family="var(--font)">{_PLACEHOLDER_TEXT}</text>'
         f"</svg>"
     )
 
@@ -124,9 +124,9 @@ def equity_svg(points: list[tuple[datetime, Decimal]], width: int = _WIDTH,
 
     labels = (
         f'<text x="{coords[0][0]:.1f}" y="{height - 6}" text-anchor="start" '
-        f'font-size="11" font-family="var(--mono)">{first_label}</text>'
+        f'font-size="11" font-family="var(--font)">{first_label}</text>'
         f'<text x="{coords[-1][0]:.1f}" y="12" text-anchor="end" '
-        f'font-size="11" font-family="var(--mono)">{last_label}</text>'
+        f'font-size="11" font-family="var(--font)">{last_label}</text>'
     )
     # An 11px mono glyph is about 6.7px wide. A hi/lo label that would run
     # into the last/first label on the same line is dropped rather than drawn
@@ -144,10 +144,10 @@ def equity_svg(points: list[tuple[datetime, Decimal]], width: int = _WIDTH,
         show_lo = lx - _w(lo_label) / 2 - 8 > coords[0][0] + _w(first_label)
     if show_hi:
         labels += (f'<text x="{hx:.1f}" y="12" text-anchor="middle" '
-                   f'font-size="11" font-family="var(--mono)">{hi_label}</text>')
+                   f'font-size="11" font-family="var(--font)">{hi_label}</text>')
     if show_lo:
         labels += (f'<text x="{lx:.1f}" y="{height - 6}" text-anchor="middle" '
-                   f'font-size="11" font-family="var(--mono)">{lo_label}</text>')
+                   f'font-size="11" font-family="var(--font)">{lo_label}</text>')
 
     return (
         f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}" '

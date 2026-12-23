@@ -7,6 +7,7 @@ from markupsafe import Markup
 
 from allpath_trade.llm.health import friendly_llm_notice
 from allpath_trade.rule_words import rule_words
+from allpath_trade.web import card_words
 from allpath_trade.web import format as fmt
 from allpath_trade.web.markdown import render_markdown
 
@@ -18,6 +19,24 @@ templates.env.filters["is_recent_submission"] = fmt.is_recent_submission
 templates.env.filters["horizon_label"] = fmt.horizon_label
 templates.env.filters["thesis_excerpt"] = fmt.thesis_excerpt
 templates.env.filters["rule_words"] = rule_words
+templates.env.globals["rule_sentence"] = card_words.rule_sentence
+templates.env.filters["label"] = card_words.label
+templates.env.globals["card_headline"] = card_words.headline
+
+
+def _long_date(day: str | None) -> str:
+    """`2026-12-22` as `Tuesday, December 22`; anything else unchanged."""
+    from datetime import date
+
+    try:
+        d = date.fromisoformat(str(day or ""))
+    except ValueError:
+        return str(day or "")
+    year = "" if d.year == date.today().year else f", {d.year}"
+    return f"{d:%A}, {d:%B} {d.day}{year}"
+
+
+templates.env.filters["long_date"] = _long_date
 
 
 def _local_date(ts: str | None) -> str:

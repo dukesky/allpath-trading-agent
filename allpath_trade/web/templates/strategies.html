@@ -1,95 +1,49 @@
 {% extends "base_v2.html" %}
 {% block title %}Strategies · AllPath Trade{% endblock %}
 {% block head %}<script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
-{% set auth_words = {'confirm': 'You approve each order', 'auto': 'Orders run without asking', 'notify': 'Alerts only, no orders'} %}
-{% set level_words = {'stop': 'Stop', 'exit': 'Exit', 'target': 'Target', 'add': 'Add zone', 'entry': 'Entry', 'trigger': 'Level'} %}
 {% block content %}
 {% from "_term.html" import term %}
-<main class="page cl" id="strategies-page">
+{% set auth_words = {'confirm': 'You approve each order', 'auto': 'Orders run without asking', 'notify': 'Alerts only, no orders'} %}
+<main class="page" id="strategies-page">
   <div class="page-head">
     <h1>Strategies</h1>{% include "_account_chip.html" %}
     <span class="grow"></span>
-    <a class="v-btn small ghost" href="/#tab=chat">Ask the agent for a new one</a>
+    <a class="btn" href="/#tab=chat">Ask the agent for a new one</a>
   </div>
-  <p class="hint legend">A {{ term('strategy') }} is a written plan for one stock.
-  <strong>draft</strong>: saved, not switched on · <strong>active</strong>: the {{ term('sentinel') }} checks its rules while the market is open ·
-  <strong>paused</strong>: switched off for now · <strong>archived</strong>: kept for reference.
-  <a class="words-link" href="/help/words">What do these words mean?</a></p>
-  {% if error %}<p class="v-flash err" role="alert">{{ error }}</p>{% endif %}
-
+  {% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
   {% if docs %}
   {% set waiting = pending_by_id.values() | sum %}
-  <div class="strip wide" aria-label="Summary">
-    <div><div class="k">Active</div><div class="v v-num">{{ by_status.get('active', 0) }}</div></div>
-    <div><div class="k">Paused</div><div class="v v-num">{{ by_status.get('paused', 0) }}</div></div>
-    <div><div class="k">Draft</div><div class="v v-num">{{ by_status.get('draft', 0) }}</div></div>
-    <div><div class="k">Held</div><div class="v v-num" id="sl-held">—</div></div>
-    <div><div class="k">Action needed</div><div class="v v-num">{% if waiting %}<a href="/reviews" class="you-ink">{{ waiting }}</a>{% else %}0{% endif %}</div></div>
-  </div>
-
-  <div class="v-panel slist-panel">
-    <div class="slist-head" aria-hidden="true">
-      <span>Strategy</span><span>Who decides</span><span class="r">Price · today</span><span>Weight vs target</span><span>Nearest level</span><span>Last fire</span><span class="r">Waiting</span>
-    </div>
-    <ul class="slist" id="slist">
+  <p class="lead">A {{ term('strategy') }} is a written plan for one stock.
+  You have {{ by_status.get('active', 0) }} active{% if by_status.get('paused') %}, {{ by_status['paused'] }} paused{% endif %}{% if by_status.get('draft') %}, {{ by_status['draft'] }} draft{% endif %}{% if by_status.get('archived') %}, {{ by_status['archived'] }} archived{% endif %}.
+  {% if waiting %}<a href="/reviews">{{ waiting }} {{ 'change or order waits' if waiting == 1 else 'changes or orders wait' }} for you.</a>{% endif %}
+  <a class="words-link" href="/help/words">What do these words mean?</a></p>
+  <ul class="sl" id="slist">
     {% for d in docs %}
-    {% set card = cards[d.id] %}
-    {% set lvl = nearest[d.id] %}
-    {% set lf = last_fire.get(d.id) %}
-    {% set waiting_n = pending_by_id.get(d.id, 0) %}
-    <li class="srow s-{{ d.status.value }}" data-ticker="{{ d.position.ticker }}" data-target="{{ card.target_weight_pct if card.target_weight_pct is not none else '' }}">
-      <div class="c-name">
-        <a class="strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a>
-        <a class="sname" href="/strategies/{{ d.id }}">{{ d.name }}</a>
-        <div class="strategy-card-meta">
-          <span class="chip">{{ d.status.value }}</span>
-          {% if d.horizon %}<span class="chip">{{ d.horizon.value | horizon_label }}</span>{% endif %}
-          {% if d.bias %}<span class="bias-chip {{ d.bias.value }}">{{ d.bias.value }}</span>{% endif %}
-          {% if d.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}
-          {% for chip in chips[d.id] %}<span class="badge">{{ chip }}</span>{% endfor %}
-        </div>
-        {% if d.thesis %}<p class="muted strategy-thesis">{{ d.thesis | thesis_excerpt }}</p>{% endif %}
-        {% if d.status.value == 'draft' %}
-        <p class="hint">This is a draft: nothing is watching it yet. Open it and press Activate to switch it on.</p>
-        {% elif d.status.value == 'paused' %}
-        <p class="hint">Paused: nothing is watching it. Open it and press Resume to switch it back on.</p>
-        {% endif %}
-      </div>
-      <div class="c-auth"><span class="k">Who decides</span><span class="v-chip{{ ' you' if d.authorization.value == 'auto' }}">{{ auth_words.get(d.authorization.value, d.authorization.value) }}</span></div>
-      <div class="c-price r"><span class="k">Price</span>
-        {# Same two-decimal-and-suppress-when-zero rule as the dashboard card
-           (dashboard.html) -- this page reuses summarize_strategy's own
-           output, so the presentation must match exactly. #}
-        {% set day_change_rounded = card.day_change_pct | round(2) if card.day_change_pct is not none else none %}
-        <span class="v-num {{ card.price_class }}">{{ card.price | money }}{% if day_change_rounded %} {{ "%+.2f"|format(card.day_change_pct) }}%{% endif %}</span>
-      </div>
-      <div class="c-weight"><span class="k">Weight</span>
-        <span class="wtext v-num" data-weight>{% if card.target_weight_pct is not none %}<span class="mute">target {{ "%.1f"|format(card.target_weight_pct) }}%</span>{% else %}<span class="mute">no target</span>{% endif %}</span>
-        {% if card.target_weight_pct %}<span class="weightbar" data-weightbar><i style="width:0%"></i></span>{% endif %}
-      </div>
-      <div class="c-level"><span class="k">Nearest level</span>
-        {% if lvl %}<span class="lvl lvl-{{ lvl.kind }}" title="{{ lvl.rule_id }}: price {{ lvl.op }} {{ '%g'|format(lvl.price) }}">{{ level_words.get(lvl.kind, 'Level') }} {{ lvl.price | money }}</span>
-        <span class="v-num mute">{{ "%+.1f"|format(lvl.dist_pct) }}%</span>{% else %}<span class="mute">—</span>{% endif %}
-      </div>
-      <div class="c-fire"><span class="k">Last fire</span>
-        {% if lf %}<span title="{{ lf.ts }}">{{ lf.rule_id }} · {{ lf.ts | ago }}</span>{% else %}<span class="mute">never</span>{% endif %}
-      </div>
-      <div class="c-wait r"><span class="k">Waiting</span>
-        {% if waiting_n %}<a class="v-chip you" href="/reviews" title="{{ waiting_n }} waiting under Action needed">{{ waiting_n }}</a>{% else %}<span class="mute">0</span>{% endif %}
-      </div>
+    {% set card = cards[d.id] %}{% set lf = last_fire.get(d.id) %}{% set waiting_n = pending_by_id.get(d.id, 0) %}
+    <li class="srow s-{{ d.status.value }}" data-id="{{ d.id }}" data-ticker="{{ d.position.ticker }}">
+      <div><a class="tkr strategy-ticker" href="/strategies/{{ d.id }}">{{ d.position.ticker }}</a><span class="nm">{{ d.name | replace(d.position.ticker ~ ' - ', '') }}</span></div>
+      {% set day_change_rounded = card.day_change_pct | round(2) if card.day_change_pct is not none else none %}
+      <div class="px"><b>{{ card.price | money }}</b>{% if day_change_rounded %} <span class="{{ card.price_class }}">{{ '▲' if card.day_change_pct > 0 else '▼' }} {{ "%.2f"|format(card.day_change_pct | abs) }}%</span>{% endif %}</div>
+      <div class="meta dotsep"><span class="chip">{{ d.status.value | capitalize }}</span>{% if d.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}<span>{{ auth_words.get(d.authorization.value, d.authorization.value) }}</span><span data-weight>{% if card.target_weight_pct is not none %}Target {{ "%.1f"|format(card.target_weight_pct) }}%{% else %}No target weight{% endif %}</span>{% if d.horizon %}<span class="chip">{{ d.horizon.value | horizon_label }}</span>{% endif %}{% if d.bias %}<span class="bias-chip {{ d.bias.value }}">{{ d.bias.value }}</span>{% endif %}{% if lf %}<span title="{{ lf.ts }}">{{ lf.rule_id | label }} fired {{ lf.ts | ago }}</span>{% endif %}{% for chip in chips[d.id] %}<span class="badge">{{ chip }}</span>{% endfor %}{% if waiting_n %}<a class="wait" href="/reviews" title="{{ waiting_n }} waiting under Action needed">{{ waiting_n }} waiting for you</a>{% endif %}</div>
+      <div class="lane-wrap" data-lane></div>
+      {% if d.thesis %}<p class="th mute strategy-thesis">{{ d.thesis | thesis_excerpt }}</p>{% endif %}
+      {% if d.status.value == 'draft' %}
+      <p class="meta">This is a draft: nothing is watching it yet. Open it and press Activate to switch it on.</p>
+      {% elif d.status.value == 'paused' %}
+      <p class="meta">Paused: nothing is watching it. Open it and press Resume to switch it back on.</p>
+      {% endif %}
     </li>
     {% endfor %}
-    </ul>
-  </div>
+  </ul>
   {% else %}
-  <div class="v-panel empty-state" style="padding:14px 16px">
-    <p><strong>No strategies yet.</strong></p>
-    <p class="muted">Tell the agent which stock you are thinking about and why, in your own words, for example
+  <div class="empty empty-state">
+    <p><b>No strategies yet.</b></p>
+    <p>Tell the agent which stock you are thinking about and why, in your own words, for example
     "I think Microsoft will keep growing; help me buy a little on dips." It writes the plan, you read it and approve it,
-    and then you switch it on.</p>
-    <p><a class="v-btn" href="/#tab=chat">Talk to the agent</a></p>
+    and then you switch it on. <a class="words-link" href="/help/words">What do these words mean?</a></p>
+    <p style="margin-top:14px"><a class="btn pri" href="/#tab=chat">Talk to the agent</a></p>
   </div>
   {% endif %}
-  {% for e in errors %}<p class="v-flash err">{{ e }}</p>{% endfor %}
+  {% for e in errors %}<p class="flash-err">{{ e }}</p>{% endfor %}
 </main>
 {% endblock %}

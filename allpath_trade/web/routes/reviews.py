@@ -15,6 +15,7 @@ from allpath_trade.agent.review import analysis_is_unparseable
 from allpath_trade.config import account_flag
 from allpath_trade.execution import ExecutionError
 from allpath_trade.store.reviews import ReviewError, RevisionValidationError
+from allpath_trade.web import card_words
 from allpath_trade.web.account_ctx import bundle, bundle_for
 from allpath_trade.web.deps import components
 from allpath_trade.web.routes import dashboard as dashboard_route
@@ -374,6 +375,7 @@ def _attach_revision_diffs(c, items: list[dict]) -> None:
                 "stale": False,
                 "left_label": left_label, "right_label": "Proposed",
             }
+    card_words.attach(items)
 
 
 def _attach_compact(b, settings: object, items: list[dict]) -> None:

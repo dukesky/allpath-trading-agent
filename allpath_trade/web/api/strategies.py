@@ -22,6 +22,7 @@ from allpath_trade.strategy.loader import is_valid_strategy_id
 from allpath_trade.strategy.model import RuleType, StrategyDoc
 from allpath_trade.web.api.common import api_bundle, jsonable, num
 from allpath_trade.web.api.portfolio import portfolio_snapshot
+from allpath_trade.web.card_words import rule_sentence
 from allpath_trade.web.routes import dashboard as dashboard_route
 from allpath_trade.web.routes.dashboard import summarize_strategy
 
@@ -125,6 +126,7 @@ def _rule_rows(doc: StrategyDoc, fires: list[dict]) -> list[dict]:
         rows.append({
             "id": rule.id, "type": rule.type.value, "condition": rule.condition,
             "action": rule.action, "state": rule.state.value,
+            "sentence": rule_sentence(rule.action, rule.condition),
             "rearm_minutes": rule.rearm, "max_fires_per_day": rule.max_fires_per_day,
             "key_level": dashboard_route._key_level(rule),
             "thresholds": [{k: v for k, v in t.items() if k != "col"}
@@ -167,6 +169,13 @@ def strategy_list(c, b) -> list[dict]:
             "pending_count": pending_count.get(doc.id, 0),
             "triggered_rules": [r.id for r in doc.rules if r.state.value == "triggered"],
             "rule_count": len(doc.rules),
+            # What the Desk needs to place each rule next to the price.
+            "rules": [{"id": r.id, "type": r.type.value, "action": r.action,
+                       "state": r.state.value, "condition": r.condition,
+                       "sentence": rule_sentence(r.action, r.condition),
+                       "thresholds": [{k: v for k, v in t.items() if k != "col"}
+                                      for t in thresholds(r.condition)]}
+                      for r in doc.rules],
             "horizon": doc.horizon.value if doc.horizon else None,
             "bias": doc.bias.value if doc.bias else None,
             "version": doc.version,

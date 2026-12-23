@@ -2,18 +2,16 @@
 {% block title %}Timeline · AllPath Trade{% endblock %}
 {% block head %}<script src="/static/timeline.js?v={{ timeline_js_v }}" defer></script>{% endblock %}
 {% block content %}
-<main class="page" id="timeline">
+<main class="page" id="timeline" style="--w:860px">
   <div class="page-head">
-    <h1>Timeline</h1>
-    <span class="grow"></span>
-    {% if weekly_latest %}<a class="v-btn small ghost" id="tl-weekly" href="/review/week/{{ weekly_latest }}">Weekly review, week ending {{ weekly_latest }}</a>{% elif weekly_on %}<span class="mute" id="tl-weekly" style="font-size:12.5px">Your first weekly review comes after Friday's close.</span>{% endif %}
-    <div class="v-seg" role="group" aria-label="Show">
-      <button type="button" data-filter="" class="on">Everything</button>
-      <button type="button" data-filter="rule_fire,review_created,review_resolved,order,fill,plan_edit">Trading</button>
-      <button type="button" data-filter="report,memory,strategy_version,observation">Agent</button>
-    </div>
+    <h1>Timeline</h1><span class="grow"></span>
+    <a href="/reports">Nightly reports</a>
+    {% if weekly_latest %}<a id="tl-weekly" href="/review/week/{{ weekly_latest }}">Weekly review, week ending {{ weekly_latest }}</a>{% elif weekly_on %}<span class="s mute" id="tl-weekly">Your first weekly review comes after Friday's close.</span>{% endif %}
   </div>
-  <div id="tl-body" class="v-panel"><p class="v-empty">Loading…</p></div>
-  <p style="text-align:center;margin-top:12px"><button type="button" class="v-btn ghost" id="tl-more">Show the two weeks before</button></p>
+  <div class="filters"><div class="seg" role="group" aria-label="Show">
+    <button type="button" data-filter="" aria-pressed="true">Everything</button><button type="button" data-filter="rule_fire,review_created,review_resolved,order,fill,plan_edit" aria-pressed="false">Trading</button><button type="button" data-filter="report,memory,strategy_version,observation" aria-pressed="false">Agent</button>
+  </div></div>
+  <div id="tl-body"><p class="empty">Loading…</p></div>
+  <p style="margin-top:28px"><button type="button" class="btn" id="tl-more">Show the two weeks before</button></p>
 </main>
 {% endblock %}

@@ -5,106 +5,62 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>Review #{{ review_id }} · AllPath Trade</title>
   <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
 </head>
 <body class="centered">
-  <div class="card" style="max-width:420px;width:100%">
-    <h1>Review #{{ review_id }}</h1>
-    <p class="row" style="margin:0 0 6px">
-      <span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span>
-    </p>
-    <p><strong>{{ side }} {{ ticker }}</strong>{% if amount_label %} · {{ amount_label }}{% endif %}</p>
-    {% if condition %}<div class="muted" style="font-size:13px;margin:0 0 1em">{% with cond=condition, lead='Rule: when', raw_lead='Rule:' %}{% include "_rule_condition.html" %}{% endwith %}</div>{% endif %}{% if brief %}
-    {# Decision brief (CARD_REASON_BRIEF): why / risk / plan, from the stored review. #}
-    <div class="decision-brief" style="border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:8px 0;font-size:14px">
-      {% for label, text in brief %}<p style="margin:2px 0"><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}
-    </div>{% endif %}
-    {# Ops 2026-11-06: the review agent's verdict, or a loud note that there is none. #}
-    {% if no_analysis %}<p class="warn" style="font-size:13px;font-weight:600">⚠ No agent analysis: {{ no_analysis_reason }}. Check this order yourself before approving.</p>{% endif %}
-    {% if agent_recommendation %}<p class="muted" style="font-size:13px">Agent recommends: <strong>{{ agent_recommendation }}</strong></p>{% endif %}
-
-    {% if kind == "shadow_edit" %}
-    <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-      {{ shadow_before_after(shadow_before, shadow_after, shadow_op) }}
-      {% if stale %}
-      {# M4: same staleness compare `apply_shadow_edit_factory` itself runs
-         at approval time (web/routes/approve.py's `current_shadow_state`
-         call) -- an unauthenticated one-click confirm page is, if
-         anything, the MORE important place to warn: a visitor here may
-         never have seen the in-app /reviews card at all. #}
-      <p class="warn" style="font-size:13px;margin:8px 0 0">The ledger has changed since this proposal — approving will fail safely; re-propose or reject.</p>
+  {% include "_icons.html" %}
+  {# The decision card for someone who followed an approve link, often on a
+     phone and signed out. Same order and words as the card in the app
+     (_review_card.html); the reason always comes before the buttons. #}
+  <main class="solo">
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-logo"/></svg>allpath trade</div>
+    <article class="card">
+      <div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> <span>· Review #{{ review_id }}{% if kind == 'strategy_revision' %} · {{ proposer or '?' }}{% if is_new %} · New strategy{% endif %}{% endif %}</span></div>
+      <h1>{{ headline }}</h1>
+      {% if kind == 'strategy_revision' and changes and (changes | length > 1 or is_new) %}<ul class="changes">{% for c in changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+      {% if kind == 'option_order' and amount_label %}<p class="note">{{ side }} {{ ticker }} · {{ amount_label }}</p>{% endif %}
+      {% if condition and source != 'chat' %}<div class="note">{% with cond=condition, lead='Your rule: when', raw_lead='Your rule:' %}{% include "_rule_condition.html" %}{% endwith %}</div>{% endif %}
+      {% if brief %}<div class="decision-brief">{% for label, text in brief %}<p><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}</div>{% endif %}
+      {% if no_analysis %}<div class="caution">No agent analysis: {{ no_analysis_reason }}. Check this order yourself before approving.</div>{% endif %}
+      {% if agent_recommendation %}<p>Agent recommends: <strong>{{ agent_recommendation }}</strong></p>{% if agent_reasoning and not brief %}<p class="pre">{{ agent_reasoning }}</p>{% endif %}{% endif %}
+      {% if reason_text and not brief %}<p class="review-reason pre">{{ reason_text }}</p>{% endif %}
+      {% if kind == 'strategy_revision' %}<p class="pre">{{ rationale }}</p>{% endif %}
+      {% if kind == 'shadow_edit' %}{{ shadow_before_after(shadow_before, shadow_after, shadow_op) }}{% endif %}
+      {% if kind == 'order' %}
+      <dl class="facts">
+        {% if current_price is not none %}<div><dt>Price now</dt><dd>{{ current_price | money }}{% if day_change_pct is not none %} <span class="{{ price_class }}">{{ '▲' if day_change_pct > 0 else '▼' if day_change_pct < 0 }} {{ "%.2f"|format(day_change_pct | abs) }}%</span>{% endif %}</dd></div>{% endif %}
+        {% if trigger_price is not none and deviation_pct is not none and (deviation_pct | abs) >= 0.05 %}<div><dt>When it fired</dt><dd>{{ trigger_price | money }}</dd></div>{% endif %}
+        {% if est_shares is not none %}<div><dt>About</dt><dd>{{ "%.2f"|format(est_shares) }} shares</dd></div>{% endif %}
+        <div><dt>Fills</dt><dd class="review-market-note" title="{{ 'Market open — fills near current price' if market_open else 'Market closed — fills at next open' }}">{{ 'Market open' if market_open else 'Next open' }}</dd></div>
+      </dl>
       {% endif %}
-    </div>
-    {% endif %}
-    {% if kind == "order" %}
-    <div class="review-price-context" style="margin:10px 0">
-      {% if trigger_price is not none %}<span class="muted">Triggered at {{ trigger_price | money }}</span>{% endif %}
-      {% if current_price is not none %}
-      <span class="{{ price_class }}">Now {{ current_price | money }}{% if day_change_pct is not none %} ({{ "%+.1f"|format(day_change_pct) }}% today){% endif %}</span>
-      {% endif %}
-      {% if deviation_pct is not none %}<span class="muted">{{ "%+.1f"|format(deviation_pct) }}% since trigger</span>{% endif %}
-      {% if est_shares is not none %}<span class="muted">&asymp; {{ "%.2f"|format(est_shares) }} shares at current price</span>{% endif %}
-      <span class="muted review-market-note">{{ 'Market open — fills near current price' if market_open else 'Market closed — fills at next open' }}</span>
-    </div>
-    {% endif %}
-    {% if kind == "strategy_revision" %}
-    <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-      <div class="row" style="margin:4px 0 10px">
-        {# Minor 6: same as the in-app card -- render the row's own source
-           verbatim rather than collapsing every non-'chat' value to the
-           literal string "reflection". #}
-        <span class="chip">{{ proposer or '?' }}</span>
-        {% if is_new %}<span class="badge">New strategy</span>{% endif %}
+      {% if auth_becomes_auto %}<div class="caution">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</div>{% endif %}
+      {% if status_regresses %}<div class="caution">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</div>{% endif %}
+      {% if stale and kind == 'shadow_edit' %}<div class="caution">The ledger has changed since this proposal — approving will fail safely; re-propose or reject.</div>
+      {% elif stale %}<div class="caution">The strategy file has changed since this proposal — approving will fail safely; re-propose or reject.</div>{% endif %}
+      {% if lands_as_draft %}<p class="note">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>{% endif %}
+      <div class="acts">
+        {# This page is one click away from an email: the confirm() is the
+           only friction before hard rules could trade unattended. #}
+        <form method="post" action="/a/{{ review_id }}/approve"{% if auth_becomes_auto %} onsubmit="return confirm('This proposal sets authorization: auto — once approved, hard rules can place orders without asking you. Approve anyway?')"{% endif %}>
+          <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
+          <button class="btn pri" type="submit">Approve</button>
+        </form>
+        <form method="post" action="/a/{{ review_id }}/reject">
+          <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
+          <button class="btn" type="submit">Reject</button>{% if reject_reasons %}
+          <details class="fold reason-fold"><summary>Add a reason for rejecting</summary><div>
+            {% for code, label in reject_reasons.items() %}
+            <label class="check"><input type="radio" name="reason" value="{{ code }}"> {{ label }}</label>
+            {% endfor %}
+            <input type="text" name="note" maxlength="300" placeholder="A note for the agent (optional)" aria-label="A note for the agent" autocomplete="off">
+          </div></details>{% endif %}
+        </form>
       </div>
-      <p style="font-size:13px;margin:0 0 8px"><strong>Rationale:</strong> {{ rationale }}</p>
-      {# This unauthenticated one-click link is, if anything, MORE
-         important to warn on than the in-app card -- a visitor here may
-         act without ever having seen /reviews at all. Same flags,
-         reviews.py's revision_view, so the two surfaces never disagree
-         about when to show them. #}
-      {% if auth_becomes_auto %}
-      <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</p>
-      {% endif %}
-      {% if status_regresses %}
-      <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</p>
-      {% endif %}
-      {% if stale %}
-      {# Minor 4: the route now computes this the same way the in-app
-         card's live diff does (reviews.py's current_strategy_yaml) --
-         previously this page never told a link visitor their approval
-         was about to fail re-validation. #}
-      <p class="warn" style="font-size:13px;margin:0 0 8px">The strategy file has changed since this proposal — approving will fail safely; re-propose or reject.</p>
-      {% endif %}
-      {% if lands_as_draft %}
-      <p class="muted" style="font-size:13px;margin:0 0 8px">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>
-      {% endif %}
-      {{ split_diff(diff_rows, diff_left_label, "Proposed") }}
-    </div>
-    {% endif %}
-
-    <div class="row" style="margin-top:16px">
-      {# Minor 3: same interaction weight as the in-app card's Approve
-         button (and strategy_detail.html's Activate) for an auto-flipping
-         proposal -- this link is a one-click page, so the confirm()
-         dialog is the only friction standing between a click and hard
-         rules trading unattended. #}
-      <form method="post" action="/a/{{ review_id }}/approve"{% if auth_becomes_auto %} onsubmit="return confirm('This proposal sets authorization: auto — once approved, hard rules can place orders without asking you. Approve anyway?')"{% endif %}>
-        <input type="hidden" name="k" value="{{ token }}" autocomplete="off">
-        <button class="primary" type="submit">Confirm approve</button>
-      </form>
-      <form method="post" action="/a/{{ review_id }}/reject">
-        <input type="hidden" name="k" value="{{ token }}" autocomplete="off">{% if reject_reasons %}
-        <fieldset style="border:0;padding:0;margin:0 0 8px">
-          <legend class="muted" style="font-size:13px">Why reject? (optional)</legend>
-          {% for code, label in reject_reasons.items() %}
-          <label style="margin-right:10px"><input type="radio" name="reason" value="{{ code }}"> {{ label }}</label>
-          {% endfor %}
-          <input type="text" name="note" maxlength="300" placeholder="A note for the agent (optional)" autocomplete="off" style="display:block;margin-top:6px;width:100%">
-        </fieldset>{% endif %}
-        <button class="danger" type="submit">Reject</button>
-      </form>
-    </div>
-  </div>
+      {% if kind == 'strategy_revision' %}<details class="fold"><summary>See the exact change</summary>{{ split_diff(diff_rows, diff_left_label, "Proposed") }}</details>{% endif %}
+    </article>
+  </main>
 </body>
 </html>

@@ -1,0 +1,5 @@
+{% if demo_mode %}
+<p class="v-banner">Demo mode: sample data and simulated fills. Nothing reaches a broker.<span class="wide"> Run <code>allpath-trade start</code> to set up your own.</span></p>
+{% elif setup_banner %}
+<p class="v-banner">Setup is not finished: {{ setup_missing_plain | join(' and ') }} still needed. <a href="/setup">Finish setup</a></p>
+{% endif %}

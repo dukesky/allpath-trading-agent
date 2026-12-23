@@ -1,28 +1,18 @@
 {% extends "base_v2.html" %}
 {% block title %}Reasoning · {{ report['date'] }} · AllPath Trade{% endblock %}
 {% block content %}
-<main class="page cl transcript-page">
-<div class="page-head">
-  <div>
-    <div class="mute" style="font-size:12.5px"><a href="/reports">Reports</a> · <a href="/reports/{{ report['date'] }}">{{ report['date'] }}</a></div>
-    <h1>Reasoning — {{ report['date'] }}</h1>
-  </div>
-  {% include "_account_chip.html" %}
-</div>
-<p class="muted"><a href="/reports/{{ report['date'] }}">&larr; Back to report</a></p>
-
-<div class="transcript v-panel">
+<main class="page narrow transcript-page">
+<a class="crumb" href="/reports/{{ report['date'] }}">&larr; Back to report</a>
+<div class="page-head"><h1>Reasoning</h1><span class="mute">{{ report['date'] | long_date }}</span>{% include "_account_chip.html" %}</div>
+<div class="transcript">
 {% for t in turns %}
   {% if t['kind'] == 'text' %}
-  <div class="turn turn-{{ t['role'] }}">
-    <span class="turn-role">{{ t['role'] }}</span>
-    <div class="turn-text">{{ t['text'] }}</div>
-  </div>
+  <div class="turn turn-{{ t['role'] }}"><span class="turn-role">{{ t['role'] }}</span><div class="turn-text">{{ t['text'] }}</div></div>
   {% else %}
   <div class="turn-line">{{ t['text'] }}</div>
   {% endif %}
 {% else %}
-<p class="muted">No transcript recorded for this report.</p>
+<p class="empty">No transcript recorded for this report.</p>
 {% endfor %}
 </div>
 </main>

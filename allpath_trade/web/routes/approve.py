@@ -18,6 +18,7 @@ from allpath_trade.store.reviews import (
     ReviewError,
     RevisionValidationError,
 )
+from allpath_trade.web import card_words
 from allpath_trade.web.account_ctx import bundle_for
 from allpath_trade.web.deps import components
 from allpath_trade.web.routes.dashboard import order_price_context
@@ -120,7 +121,7 @@ def _confirm_context(c, row) -> dict:
         "day_change_pct": None, "deviation_pct": None, "est_shares": None,
         "market_open": False, "rationale": "", "diff_rows": [],
         "stale": False, "shadow_before": None, "shadow_after": None,
-        "agent_recommendation": "", "no_analysis": False,
+        "agent_recommendation": "", "agent_reasoning": "", "no_analysis": False,
         "no_analysis_reason": "LLM unavailable",
     }
     if kind in ("order", "option_order") and row["source"] != "chat":
@@ -137,6 +138,7 @@ def _confirm_context(c, row) -> dict:
             ctx["no_analysis_reason"] = "the agent's reply could not be parsed"
         elif recommendation:
             ctx["agent_recommendation"] = str(recommendation)
+            ctx["agent_reasoning"] = str(analysis.get("reasoning") or "")
         else:
             ctx["no_analysis"] = True
     if kind == "shadow_edit":
@@ -292,6 +294,15 @@ def confirm(request: Request, review_id: str, k: str = "") -> HTMLResponse:
     if row is None:
         return _invalid_page(request)
     context = _confirm_context(b, row)
+    card = {**dict(row), "is_new": context.get("is_new")}
+    if row["kind"] == "strategy_revision":
+        snap = json.loads(row["snapshot"]) if row["snapshot"] else {}
+        card["changes"] = context["changes"] = card_words.change_lines(
+            snap.get("old_yaml", ""), snap.get("new_yaml", ""), is_new=bool(context.get("is_new")))
+    context["headline"] = card_words.headline(card)
+    context["source"] = row["source"]
+    context["reason_text"] = (row["action"] if row["source"] == "chat"
+                              and row["kind"] in ("order", "option_order") else "")
     context["token"] = k
     context["account"] = row["account"]
     # Decision brief (CARD_REASON_BRIEF): empty unless the flag is on for
@@ -447,8 +458,11 @@ def _resolve(request: Request, review_id: str, token: str, *, reject: bool,
             request, ok=True, account=b.account,
             message=("Order recorded in your shadow ledger — place it in "
                      "your brokerage now."))
+    # What the broker said, read back from the stored result.
+    done = card_words.result_line(dict(b.queue.get(review_id)),
+                                  market_open=market_hours.is_us_market_open())
     return _result_page(request, ok=True, account=b.account,
-                        message="Order submitted.")
+                        message=done or "Order submitted.")
 
 
 @router.post(PREFIX + "/{review_id}/approve", response_class=HTMLResponse)

@@ -155,6 +155,7 @@ def compare(account_points, closes: dict[str, list[tuple[date, float]] | None]) 
     result["account"] = {
         "points": [{"date": d.isoformat(), "pct": _round(p)} for d, p in zip(dates, acct_pcts)],
         "change_pct": _round(acct_pcts[-1]),
+        "start_value": _round(base), "end_value": _round(values[-1]),
     }
     for sym, series in closes.items():
         result["benchmarks"].append(_one(sym, series, dates, values))

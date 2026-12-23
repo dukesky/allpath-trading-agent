@@ -1,39 +1,39 @@
 {# V2 track D: "Your plan". A self-contained, read-only fragment: the plan
    in plain lines, the lessons the owner accepted, and what is waiting for
    them. Include it, or fetch GET /partials/plan. Buttons live on /plan. #}
-<section class="v-panel your-plan" id="your-plan" data-account="{{ plan_account }}">
-  <div class="v-h">Your plan <span class="mute">· {{ plan_account_label or plan_account }}</span></div>
+<section class="your-plan" id="your-plan" data-account="{{ plan_account }}">
+  <h2>Your plan <span class="s mute">{{ plan_account_label or plan_account }}</span></h2>
   {% if plan is not none %}
     {% if plan.exists %}
       <ul class="plan-lines">
         {% for line in plan.lines %}<li>{{ line }}</li>{% endfor %}
       </ul>
-      {% if safety_note %}<p class="mute safety-note">{{ safety_note }} <a href="/settings#brokerage">Safety limits</a></p>{% endif %}
-      {% if plan.updated_ts %}<p class="mute">Last changed {{ plan.updated_ts|local_date }} (version {{ plan.version }}). Only you can change it.</p>{% endif %}
+      {% if safety_note %}<p class="s mute safety-note">{{ safety_note }} <a href="/settings#brokerage">Safety limits</a></p>{% endif %}
+      {% if plan.updated_ts %}<p class="s mute">Last changed {{ plan.updated_ts|local_date }} (version {{ plan.version }}). Only you can change it.</p>{% endif %}
     {% else %}
-      <p class="v-empty">No plan yet. Tell the agent how long you are investing for, how big one position may get, how much cash you keep and what loss you can stand; it will write it down for you to confirm.</p>
+      <p class="empty">No plan yet. Tell the agent how long you are investing for, how big one position may get, how much cash you keep and what loss you can stand; it will write it down for you to confirm.</p>
     {% endif %}
     {% if plan.pending_edits %}
-      <p class="warnline">{{ plan.pending_edits|length }} proposed change{{ 's' if plan.pending_edits|length != 1 }} to your plan {{ 'are' if plan.pending_edits|length != 1 else 'is' }} waiting for you. <a href="/plan#plan-edits">Review</a></p>
+      <p class="waitline">{{ plan.pending_edits|length }} proposed change{{ 's' if plan.pending_edits|length != 1 }} to your plan {{ 'are' if plan.pending_edits|length != 1 else 'is' }} waiting for you. <a href="/plan#plan-edits">Review</a></p>
     {% endif %}
   {% endif %}
   {% if lessons is not none %}
-    <div class="v-h">Lessons you accepted</div>
+    <h2 style="margin-top:20px">Lessons you accepted</h2>
     {% if lessons.active %}
       <ul class="plan-lines">
-        {% for l in lessons.active %}<li>{{ l.text }} <span class="mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></li>{% endfor %}
+        {% for l in lessons.active %}<li>{{ l.text }} <span class="s mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></li>{% endfor %}
       </ul>
     {% else %}
-      <p class="v-empty">No lessons yet. They are saved only when you accept one.</p>
+      <p class="empty">No lessons yet. They are saved only when you accept one.</p>
     {% endif %}
     {% if lessons.proposed %}
-      <p class="warnline">{{ lessons.proposed|length }} proposed lesson{{ 's' if lessons.proposed|length != 1 }} waiting for you. <a href="/plan#plan-lessons">Review</a></p>
+      <p class="waitline">{{ lessons.proposed|length }} proposed lesson{{ 's' if lessons.proposed|length != 1 }} waiting for you. <a href="/plan#plan-lessons">Review</a></p>
     {% endif %}
   {% endif %}
   {% if cooloffs %}
-    <p class="warnline">{{ cooloffs|length }} order{{ 's' if cooloffs|length != 1 }} paused because {{ 'they conflict' if cooloffs|length != 1 else 'it conflicts' }} with your plan. <a href="/plan#plan-cooloffs">Review</a></p>
+    <p class="waitline">{{ cooloffs|length }} order{{ 's' if cooloffs|length != 1 }} paused because {{ 'they conflict' if cooloffs|length != 1 else 'it conflicts' }} with your plan. <a href="/plan#plan-cooloffs">Review</a></p>
   {% endif %}
   {% if weekly %}
-    <p class="mute">Latest weekly review: <a href="/review/week/{{ weekly[0].week_end }}">week ending {{ weekly[0].week_end }}</a></p>
+    <p class="s mute">Latest weekly review: <a href="/review/week/{{ weekly[0].week_end }}">week ending {{ weekly[0].week_end }}</a></p>
   {% endif %}
 </section>

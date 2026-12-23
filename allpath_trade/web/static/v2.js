@@ -106,7 +106,7 @@
     if (!liveEl) return;
     liveEl.className = "v-live " + state;
     var label = liveEl.querySelector("span");
-    if (label) label.textContent = state === "on" ? "Live" : state === "off" ? "Reconnecting" : "Connecting";
+    if (label) label.textContent = state === "on" ? "Live updates on" : state === "off" ? "Reconnecting" : "Connecting";
   }
   var TYPES = ["hello", "tick", "reviews", "activity", "chat.start", "chat.thinking", "chat.tool",
                "chat.delta", "chat.done", "chat.error", "chat.note", "plan"];
@@ -139,181 +139,243 @@
     });
   });
 
-  /* ---- chart ------------------------------------------------------------ */
+  /* ---- words and marks shared by the pages ------------------------------- */
+  /* A gain or a loss: an arrow, the size, and the colour. Never colour alone. */
+  function delta(amount, percent) {
+    var v = amount !== null && amount !== undefined ? amount : percent;
+    if (v === null || v === undefined || isNaN(v)) return h("span", { class: "mute", text: "—" });
+    var pc = percent === null || percent === undefined || isNaN(percent) ? null : Math.abs(percent).toFixed(Math.abs(percent) < 10 ? 2 : 1) + "%";
+    var both = amount !== null && amount !== undefined;
+    return h("span", { class: "nowrap " + (v > 0 ? "up" : v < 0 ? "down" : "mute") }, (v > 0 ? "▲ " : v < 0 ? "▼ " : "") + (both ? money(Math.abs(amount)) : pc),
+      both && pc ? h("span", { class: "pc", text: " (" + pc + ")" }) : null);
+  }
+  function cap(t) { t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1); }
+  /* A rule as a sentence; the exact rule when it cannot be put into words. */
+  function sentence(r) {
+    if (r.sentence) return document.createTextNode(r.sentence + ".");
+    return h("span", null, cap(r.action) + " when ", h("code", { text: r.condition }));
+  }
+  /* The price levels in a strategy's rules. A gain or loss rule becomes a
+     price through the average cost, when there is one. */
+  function levels(rules, avg) {
+    var out = [];
+    (rules || []).forEach(function (r) {
+      (r.thresholds || []).forEach(function (t) {
+        var price = t.var === "price" ? t.value : t.var === "pnl_pct" && avg ? avg * (1 + t.value / 100) : null;
+        if (!(price > 0) || t.op === "==") return;
+        var below = t.op.charAt(0) === "<", act = String(r.action).toLowerCase();
+        var kind = act.indexOf("sell") === 0 ? (below ? "stop" : "take") : act.indexOf("buy") === 0 ? "buy" : "note";
+        var name = kind === "stop" ? "Stop" : kind === "take" ? "Take profit" : kind === "buy" ? (below ? "Buy below" : "Buy above") : (below ? "Below" : "Above");
+        out.push({ kind: kind, below: below, price: price, name: name, rule: r.id, state: r.state });
+      });
+    });
+    return out;
+  }
+  function short(v) { return v >= 1000 ? Math.round(v).toLocaleString("en-US") : String(+v.toFixed(v < 10 ? 2 : v % 1 ? (v < 100 ? 2 : 0) : 0)); }
+  function met(l, price) { return l.below ? price < l.price : price > l.price; }
+  /* "Stop 20.0% away", for the level nearest to the price. */
+  function nearest(lv, price) {
+    if (!lv.length || !price) return "";
+    var hit = lv.filter(function (l) { return l.state !== "disabled" && met(l, price); })[0];
+    if (hit) return hit.name + " " + short(hit.price) + ": reached";
+    var l = lv.slice().sort(function (a, b) { return Math.abs(a.price - price) - Math.abs(b.price - price); })[0];
+    return l.name + " " + (Math.abs(l.price / price - 1) * 100).toFixed(1) + "% away";
+  }
+  /* One stock's rules on a scale of 25% either side of today's price. */
+  function lane(lv, price) {
+    var RANGE = 25, box = h("span", { class: "lane" }), bed = h("span", { class: "bed" });
+    function at(v) { return Math.max(0, Math.min(100, ((v / price - 1) * 100 + RANGE) / (2 * RANGE) * 100)); }
+    box.appendChild(bed);
+    lv.forEach(function (l) {
+      var x = at(l.price);
+      bed.appendChild(h("i", { class: "z " + l.kind + " " + (l.below ? "below" : "above"), style: "width:" + (l.below ? x : 100 - x).toFixed(2) + "%" }));
+    });
+    box.appendChild(h("i", { class: "now" }));
+    var last = -100;
+    lv.slice().sort(function (a, b) { return a.price - b.price; }).forEach(function (l) {
+      var x = at(l.price), off = Math.abs(l.price / price - 1) * 100 > RANGE;
+      var edge = x < 14 ? "a0" : x > 84 ? "a1" : "", pos = edge === "a0" ? 0 : edge === "a1" ? 100 : x;
+      if (pos - last < 17) return;  // a label that would sit on the one before it; the list below has every rule
+      last = pos;
+      box.appendChild(h("span", { class: "lb " + edge, style: "left:" + pos + "%", text: (off && x < 50 ? "← " : "") + l.name + " " + short(l.price) + (off && x > 50 ? " →" : "") }));
+    });
+    return box;
+  }
+
+  /* An event's title without the raw ids some of them carry. */
+  function eventTitle(e) {
+    if (e.kind === "rule_fire") return "Rule fired: " + words(e.rule_id) + (e.ticker ? ", " + e.ticker : e.strategy_id ? ", " + words(e.strategy_id) : "");
+    if (e.kind === "strategy_version") return words(e.strategy_id) + String(e.title).replace(e.strategy_id, "").replace(/ saved as v(\d+)$/, ": saved as version $1");
+    if (e.kind === "memory") return String(e.title).replace(/^Memory (\w+): (.*)$/, function (_, a, w) { return "Memory: " + w.replace(/[\/_-]+/g, " ") + (a === "write" || a === "update" ? " updated" : " " + a); });
+    return e.title;
+  }
+
+  /* ---- charts -------------------------------------------------------------
+     One drawing routine for every line chart: round ticks in the left gutter,
+     names at the line ends or level words on the right, never on each other. */
   var NS = "http://www.w3.org/2000/svg";
   function s(tag, attrs, parent) {
     var el = document.createElementNS(NS, tag);
-    for (var k in attrs) el.setAttribute(k, attrs[k]);
+    for (var k in attrs) if (attrs[k] !== null && attrs[k] !== undefined) el.setAttribute(k, attrs[k]);
     if (parent) parent.appendChild(el);
     return el;
   }
-  var LEVEL_STYLE = {
-    stop: { cls: "down", dash: "5 4" }, exit: { cls: "down", dash: "2 4" },
-    target: { cls: "up", dash: "5 4" }, add: { cls: "you", dash: "5 4" },
-    entry: { cls: "you", dash: "2 4" }, trigger: { cls: "mute", dash: "2 4" }
-  };
-  function cssVar(name) { return getComputedStyle(document.body).getPropertyValue(name).trim(); }
+  function ticks(lo, hi, n) {
+    var raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var m = [1, 2, 2.5, 5, 10].filter(function (k) { return k * p >= raw; })[0] * p, out = [];
+    for (var v = Math.ceil(lo / m) * m; v <= hi + m * 1e-6; v += m) out.push(+v.toFixed(8));
+    return out;
+  }
+  var pen = null;
+  function width(text) {
+    pen = pen || document.createElement("canvas").getContext("2d");
+    pen.font = "500 12px " + (getComputedStyle(document.body).fontFamily || "sans-serif");
+    return pen.measureText(text).width;
+  }
+  function dayLabel(t, year) {
+    var o = { month: "short", day: "numeric", timeZone: "America/New_York" }; if (year) o.year = "numeric";
+    return new Date(t).toLocaleDateString("en-US", o);
+  }
+  /* o: series [{name, color, dash, points:[[ms, value]], end}], pct, levels
+     [{value, text, brief, color}], quiet (a dotted level), marks [{t, value,
+     text, kind}], label, fill, endColor. Redraws itself when its box changes. */
+  function plot(el, o) {
+    el._plot = o;
+    if (!el._ro && window.ResizeObserver) {
+      el._w = el.clientWidth;
+      el._ro = new ResizeObserver(function () { if (el._plot && el.clientWidth && Math.abs(el.clientWidth - el._w) > 2) plot(el, el._plot); });
+      el._ro.observe(el);
+    }
+    var W = el.clientWidth, H = el.clientHeight; el._w = W;
+    if (!W || !H) return;
+    clear(el);
+    var main = o.series[0].points, t0 = main[0][0], t1 = main[main.length - 1][0], top = 10, bottom = 24;
+    var vals = [];
+    o.series.forEach(function (x) { x.points.forEach(function (p) { vals.push(p[1]); }); });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), span = (hi - lo) || Math.abs(hi) * .05 || 1;
+    /* a level far outside the price range would flatten the line: name it at the edge instead */
+    var lv = (o.levels || []).map(function (l) { return { v: l.value, text: l.text, brief: l.brief, color: l.color, dots: l.dots, far: l.value < lo - span * .9 || l.value > hi + span * .9 }; });
+    lv.forEach(function (l) { if (!l.far) { lo = Math.min(lo, l.v); hi = Math.max(hi, l.v); } });
+    var pad = ((hi - lo) || 1) * .07; lo -= pad; hi += pad;
+    var tk = ticks(lo, hi, H < 210 ? 3 : 4).filter(function (v) { return v >= lo && v <= hi; });
+    function num(v) { return o.pct ? (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%" : o.money ? "$" + v.toLocaleString("en-US") : v.toLocaleString("en-US"); }
+    var L = Math.ceil(Math.max.apply(null, tk.map(function (v) { return width(num(v)); }).concat([20]))) + 12;
+    var labs = lv.map(function (l) { return { l: l, text: l.text, brief: l.brief || l.text }; })
+      .concat(o.series.filter(function (x) { return x.end; }).map(function (x, i) { return { s: x, text: x.end, brief: x.brief || x.end, hi: !i }; }));
+    var R = Math.max.apply(null, labs.map(function (x) { return width(x.text); }).concat([0]));
+    if (R > W * .3) { labs.forEach(function (x) { x.text = x.brief; }); R = Math.max.apply(null, labs.map(function (x) { return width(x.text); }).concat([0])); }
+    R = R ? Math.ceil(R) + 14 : 10;
+    function X(t) { return L + (W - R - L) * ((t - t0) / ((t1 - t0) || 1)); }
+    function Y(v) { return top + (H - top - bottom) * (1 - (v - lo) / (hi - lo)); }
+    var svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": o.label, tabindex: 0 });
+    tk.forEach(function (v) {
+      s("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "var(--line)" }, svg);
+      s("text", { x: 0, y: Y(v) + 4 }, svg).textContent = num(v);
+    });
+    var n = W - L - R < 300 ? 2 : W < 560 ? 3 : 5;
+    for (var i = 0; i <= n; i++) {
+      var tt = t0 + (t1 - t0) * i / n;
+      s("text", { x: X(tt), y: H - 4, "text-anchor": i === 0 ? "start" : i === n ? "end" : "middle" }, svg).textContent = dayLabel(tt);
+    }
+    lv.forEach(function (l) {
+      if (!l.far) s("line", { x1: L, x2: W - R, y1: Y(l.v), y2: Y(l.v), stroke: "var(" + l.color + ")", "stroke-width": 1.5,
+        "stroke-linecap": "round", "stroke-dasharray": l.dots ? "1 4" : "6 4" }, svg);
+    });
+    o.series.slice().reverse().forEach(function (x) {
+      var d = x.points.map(function (p, j) { return (j ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1); }).join("");
+      if (o.fill && x === o.series[0]) s("path", { d: d + "L" + X(t1) + " " + (H - bottom) + "L" + L + " " + (H - bottom) + "Z", fill: "var(--ink)", opacity: .05 }, svg);
+      s("path", { d: d, fill: "none", stroke: "var(" + x.color + ")", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": x.dash ? "5 4" : null }, svg);
+    });
+    (o.marks || []).forEach(function (m) {
+      if (m.t < t0 || m.t > t1 + 3 * 864e5) return;
+      var cx = Math.min(X(m.t), W - R), cy = Y(m.value), g;
+      if (m.kind === "fire") g = s("path", { d: "M" + cx + " " + (cy - 6) + "l6 6l-6 6l-6-6z", fill: "var(--ink)", stroke: "var(--sheet)", "stroke-width": 1.5 }, svg);
+      else g = s("circle", { cx: cx, cy: cy, r: 5, fill: m.kind === "buy" ? "var(--sheet)" : "var(--ink)", stroke: "var(--ink)", "stroke-width": 2 }, svg);
+      s("title", {}, g).textContent = m.text;
+    });
+    labs.forEach(function (x) { x.y = x.l ? (x.l.far ? (x.l.v < lo ? H - bottom : top) : Y(x.l.v)) : Y(x.s.points[x.s.points.length - 1][1]); });
+    labs.sort(function (a, b) { return a.y - b.y; });
+    for (i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 17) labs[i].y = labs[i - 1].y + 17;
+    if (labs.length && labs[labs.length - 1].y > H - bottom + 4) {
+      labs[labs.length - 1].y = H - bottom + 4;
+      for (i = labs.length - 2; i >= 0; i--) labs[i].y = Math.min(labs[i].y, labs[i + 1].y - 17);
+    }
+    labs.forEach(function (x) { s("text", { x: W - R + 10, y: x.y + 4, "class": x.l ? (x.l.dots ? "" : "hi") : x.hi ? "hi" : "" }, svg).textContent = x.text + (x.l && x.l.far ? (x.l.v < lo ? " ↓" : " ↑") : ""); });
 
-  function chart(wrap, data, opts) {
-    opts = opts || {};
-    clear(wrap);
-    var bars = (data && data.bars) || [];
-    var tip = h("div", { class: "chart-tip", role: "status" });
-    if (bars.length < 2) {
-      wrap.appendChild(h("div", { class: "v-empty", text: "No price history for this ticker." }));
-      return;
-    }
-    var W = wrap.clientWidth || 600, H = wrap.clientHeight || 300;
-    var padL = 8, padR = 74, padT = 12, padB = 22;
-    var col = { line: cssVar("--v-ink"), grid: cssVar("--v-line-2"), mute: cssVar("--v-mute"),
-      up: cssVar("--v-up"), down: cssVar("--v-down"), you: cssVar("--v-you"), agent: cssVar("--v-agent"),
-      panel: cssVar("--v-panel") };
-    var closes = bars.map(function (b) { return b.c; });
-    var lo = Math.min.apply(null, bars.map(function (b) { return b.l; }));
-    var hi = Math.max.apply(null, bars.map(function (b) { return b.h; }));
-    var span = hi - lo || hi * 0.05;
-    var levels = (data.levels || []).filter(function (l) { return l.price > 0; });
-    var near = levels.filter(function (l) { return l.price >= lo - span * 0.6 && l.price <= hi + span * 0.6; });
-    near.forEach(function (l) { lo = Math.min(lo, l.price); hi = Math.max(hi, l.price); });
-    var avg = data.position && data.position.avg_entry_price;
-    if (avg && avg >= lo - span && avg <= hi + span) { lo = Math.min(lo, avg); hi = Math.max(hi, avg); }
-    var pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
-    var t0 = new Date(bars[0].t).getTime(), t1 = new Date(bars[bars.length - 1].t).getTime();
-    function x(t) { return padL + (W - padL - padR) * ((t - t0) / ((t1 - t0) || 1)); }
-    function y(p) { return padT + (H - padT - padB) * (1 - (p - lo) / ((hi - lo) || 1)); }
-
-    var svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
-      "aria-label": (data.ticker || "") + " price chart with strategy levels" });
-    /* grid + axis */
-    var ticks = 4;
-    for (var i = 0; i <= ticks; i++) {
-      var p = lo + (hi - lo) * i / ticks, yy = y(p);
-      s("line", { x1: padL, x2: W - padR, y1: yy, y2: yy, stroke: col.grid, "stroke-width": 1 }, svg);
-      var tx = s("text", { x: W - padR + 6, y: yy + 4, fill: col.mute, "font-size": 11 }, svg);
-      tx.textContent = p >= 1000 ? p.toFixed(0) : p.toFixed(2);
-    }
-    var months = {};
-    bars.forEach(function (b) {
-      var d = new Date(b.t), key = d.getFullYear() + "-" + d.getMonth();
-      if (!months[key]) {
-        months[key] = 1;
-        var xx = x(d.getTime());
-        if (xx > padL + 20 && xx < W - padR - 20) {
-          var mt = s("text", { x: xx, y: H - 6, fill: col.mute, "font-size": 11, "text-anchor": "middle" }, svg);
-          mt.textContent = d.toLocaleDateString("en-US", { month: "short" });
-        }
-      }
-    });
-    /* price area + line */
-    var path = bars.map(function (b, i) { return (i ? "L" : "M") + x(new Date(b.t).getTime()).toFixed(1) + " " + y(b.c).toFixed(1); }).join(" ");
-    var up = closes[closes.length - 1] >= closes[0];
-    var gid = "g" + Math.random().toString(36).slice(2, 8);
-    var defs = s("defs", {}, svg), grad = s("linearGradient", { id: gid, x1: 0, x2: 0, y1: 0, y2: 1 }, defs);
-    s("stop", { offset: "0%", "stop-color": up ? col.up : col.down, "stop-opacity": 0.16 }, grad);
-    s("stop", { offset: "100%", "stop-color": up ? col.up : col.down, "stop-opacity": 0 }, grad);
-    s("path", { d: path + " L" + x(t1) + " " + (H - padB) + " L" + x(t0) + " " + (H - padB) + " Z", fill: "url(#" + gid + ")" }, svg);
-    s("path", { d: path, fill: "none", stroke: col.line, "stroke-width": 1.6, "stroke-linejoin": "round" }, svg);
-
-    /* levels */
-    var labelYs = [];
-    function placeLabel(yy) {
-      for (var k = 0; k < 8; k++) {
-        var clash = labelYs.some(function (v) { return Math.abs(v - yy) < 14; });
-        if (!clash) break; yy += 14;
-      }
-      labelYs.push(yy); return yy;
-    }
-    levels.forEach(function (l) {
-      var st = LEVEL_STYLE[l.kind] || LEVEL_STYLE.trigger;
-      var c = st.cls === "up" ? col.up : st.cls === "down" ? col.down : st.cls === "you" ? col.you : col.mute;
-      var off = l.price < lo || l.price > hi;
-      var yy = off ? (l.price < lo ? H - padB - 2 : padT + 2) : y(l.price);
-      if (!off) s("line", { x1: padL, x2: W - padR, y1: yy, y2: yy, stroke: c, "stroke-width": l.state === "triggered" ? 1.8 : 1.2,
-        "stroke-dasharray": st.dash, opacity: l.state === "disabled" ? 0.35 : 0.95 }, svg);
-      var ly = placeLabel(yy);
-      var g = s("g", {}, svg);
-      s("rect", { x: W - padR + 2, y: ly - 9, width: padR - 4, height: 17, rx: 3, fill: col.panel, stroke: c, "stroke-width": 1 }, g);
-      var lt = s("text", { x: W - padR + 6, y: ly + 4, fill: c, "font-size": 10.5, "font-weight": 600 }, g);
-      lt.textContent = (off ? (l.price < lo ? "↓ " : "↑ ") : "") + l.kind + " " + (l.price >= 1000 ? l.price.toFixed(0) : l.price.toFixed(l.price % 1 ? 2 : 0));
-      var tt = s("title", {}, g); tt.textContent = (l.strategy_id ? l.strategy_id + " / " : "") + l.rule_id + ": price " + l.op + " " + l.price + (l.state !== "armed" ? " (" + l.state + ")" : "");
-    });
-    if (avg && avg >= lo && avg <= hi) {
-      s("line", { x1: padL, x2: W - padR, y1: y(avg), y2: y(avg), stroke: col.agent, "stroke-width": 1, "stroke-dasharray": "1 3" }, svg);
-    }
-    /* markers */
-    function nearestClose(t) {
-      var best = bars[0], bd = Infinity;
-      bars.forEach(function (b) { var d = Math.abs(new Date(b.t).getTime() - t); if (d < bd) { bd = d; best = b; } });
-      return best.c;
-    }
-    var marks = [];
-    (data.fills || []).forEach(function (f) {
-      var t = new Date(f.t).getTime(); if (isNaN(t) || t < t0 - 864e5 || t > t1 + 864e5 * 3) return;
-      var xx = Math.min(x(t), W - padR - 4), yy = y(f.price), buy = (f.side || "").toLowerCase() === "buy";
-      s("path", { d: buy ? "M" + xx + " " + (yy - 1) + " l-5 9 h10 z" : "M" + xx + " " + (yy + 1) + " l-5 -9 h10 z",
-        fill: buy ? col.up : col.down, stroke: col.panel, "stroke-width": 1 }, svg);
-      marks.push({ t: t, text: (buy ? "Bought " : "Sold ") + qty(f.qty) + " at " + price(f.price) });
-    });
-    (data.fires || []).forEach(function (f) {
-      var t = new Date(f.t).getTime(); if (isNaN(t) || t < t0 - 864e5 || t > t1 + 864e5 * 3) return;
-      var p = f.price || nearestClose(t), xx = Math.min(x(t), W - padR - 5), yy = y(p);
-      s("path", { d: "M" + xx + " " + (yy - 6) + " l6 6 l-6 6 l-6 -6 z", fill: col.you, stroke: col.panel, "stroke-width": 1.2 }, svg);
-      marks.push({ t: t, text: "Rule fired: " + f.rule_id + (f.price ? " at " + price(f.price) : "") });
-    });
-    /* hover */
-    var cross = s("line", { x1: 0, x2: 0, y1: padT, y2: H - padB, stroke: col.mute, "stroke-width": 1, opacity: 0 }, svg);
-    var dot = s("circle", { r: 3.5, fill: col.line, opacity: 0 }, svg);
-    var hit = s("rect", { x: padL, y: padT, width: W - padL - padR, height: H - padT - padB, fill: "transparent" }, svg);
-    function move(clientX) {
-      var r = svg.getBoundingClientRect(), px = (clientX - r.left) * (W / r.width);
-      var t = t0 + (t1 - t0) * ((px - padL) / (W - padL - padR));
-      var bi = 0, bd = Infinity;
-      bars.forEach(function (b, i) { var d = Math.abs(new Date(b.t).getTime() - t); if (d < bd) { bd = d; bi = i; } });
-      var b = bars[bi], bx = x(new Date(b.t).getTime());
-      cross.setAttribute("x1", bx); cross.setAttribute("x2", bx); cross.setAttribute("opacity", 0.5);
-      dot.setAttribute("cx", bx); dot.setAttribute("cy", y(b.c)); dot.setAttribute("opacity", 1);
-      var dayMs = 864e5, here = marks.filter(function (m) { return Math.abs(m.t - new Date(b.t).getTime()) < dayMs * 0.75; });
-      clear(tip);
-      tip.appendChild(h("div", null, h("b", { text: day(b.t) }), "  ", price(b.c)));
-      tip.appendChild(h("div", { class: "mute", text: "H " + price(b.h) + "  L " + price(b.l) }));
-      here.forEach(function (m) { tip.appendChild(h("div", { text: m.text })); });
-      tip.style.display = "block";
-      var left = bx * (r.width / W) + 12;
-      if (left + tip.offsetWidth > r.width) left = bx * (r.width / W) - tip.offsetWidth - 12;
-      tip.style.left = Math.max(0, left) + "px"; tip.style.top = "8px";
-    }
-    hit.addEventListener("mousemove", function (e) { move(e.clientX); });
-    hit.addEventListener("touchmove", function (e) { if (e.touches[0]) move(e.touches[0].clientX); }, { passive: true });
-    hit.addEventListener("mouseleave", function () { tip.style.display = "none"; cross.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); });
-    wrap.appendChild(svg); wrap.appendChild(tip);
-    if (!wrap._ro && window.ResizeObserver) {
-      var last = W;
-      wrap._ro = new ResizeObserver(function () {
-        if (Math.abs((wrap.clientWidth || 0) - last) > 4 && wrap._data) { last = wrap.clientWidth; chart(wrap, wrap._data, wrap._opts); }
+    var cross = s("line", { y1: top, y2: H - bottom, stroke: "var(--ink-3)", opacity: 0 }, svg);
+    var tip = h("div", { class: "tip", role: "status" }), at = main.length - 1;
+    function hide() { tip.style.display = "none"; cross.setAttribute("opacity", 0); }
+    function show(k) {
+      at = Math.max(0, Math.min(main.length - 1, k));
+      var t = main[at][0], x = X(t);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("opacity", 1);
+      clear(tip).appendChild(h("div", { class: "mute", text: dayLabel(t, true) }));
+      o.series.forEach(function (q) {
+        var p = q.points === main ? main[at] : q.points.filter(function (z) { return z[0] === t; })[0];
+        if (p) tip.appendChild(h("div", null, q.name + " ", h("b", { text: o.pct ? (p[1] < 0 ? "−" : "+") + Math.abs(p[1]).toFixed(2) + "%" : money(p[1]) })));
       });
-      wrap._ro.observe(wrap);
+      (o.marks || []).forEach(function (m) { if (Math.abs(m.t - t) < 864e5 * .75) tip.appendChild(h("div", { text: m.text })); });
+      tip.style.display = "block";
+      tip.style.left = Math.max(0, x + 12 + tip.offsetWidth > W ? x - 12 - tip.offsetWidth : x + 12) + "px";
     }
-    wrap._data = data; wrap._opts = opts;
+    function from(e) {
+      var px = e.clientX - svg.getBoundingClientRect().left;
+      if (px > W - R + 6) { hide(); return; }
+      var t = t0 + (t1 - t0) * (px - L) / (W - R - L), best = 0, bd = Infinity;
+      main.forEach(function (p, j) { var d = Math.abs(p[0] - t); if (d < bd) { bd = d; best = j; } });
+      show(best);
+    }
+    svg.style.touchAction = "pan-y";
+    svg.addEventListener("pointermove", from); svg.addEventListener("pointerdown", from);
+    svg.addEventListener("pointerleave", hide); svg.addEventListener("blur", hide);
+    svg.addEventListener("keydown", function (e) {
+      var k = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: main.length - 1 }[e.key];
+      if (k !== undefined) { e.preventDefault(); show(k); }
+    });
+    el.appendChild(svg); el.appendChild(tip);
   }
 
+  /* A stock's price with its rule levels, your cost, and what you bought.
+     `data` is /api/v1/chart/{ticker}; `lv` comes from levels(). */
+  var COLOR = { stop: "--down", take: "--up", buy: "--series", note: "--ink-3" };
+  function chart(el, data, lv) {
+    var bars = (data && data.bars) || [], avg = data && data.position && data.position.avg_entry_price;
+    if (bars.length < 2) { el._plot = null; clear(el).appendChild(h("p", { class: "empty", text: "No price history for this ticker yet." })); return; }
+    var pts = bars.map(function (b) { return [new Date(b.t).getTime(), b.c]; });
+    function close(t) { return pts.reduce(function (a, b) { return Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a; })[1]; }
+    var marks = (data.fills || []).map(function (f) {
+      var buy = String(f.side).toLowerCase() === "buy";
+      return { t: new Date(f.t).getTime(), value: f.price, kind: buy ? "buy" : "sell", text: (buy ? "Bought " : "Sold ") + qty(f.qty) + " at " + price(f.price) };
+    }).concat((data.fires || []).map(function (f) {
+      var t = new Date(f.t).getTime();
+      return { t: t, value: f.price || close(t), kind: "fire", text: "Rule fired: " + words(f.rule_id) + (f.price ? " at " + price(f.price) : "") };
+    }));
+    var lines = (lv || []).map(function (l) { return { value: l.price, text: l.name + " " + short(l.price), color: COLOR[l.kind] }; });
+    if (avg) lines.push({ value: avg, text: "Your cost " + short(avg), color: "--ink-3", dots: true });
+    plot(el, { series: [{ name: data.ticker, color: "--ink", points: pts }], levels: lines, marks: marks, fill: true,
+      label: data.ticker + " price, " + dayLabel(pts[0][0], true) + " to " + dayLabel(pts[pts.length - 1][0], true) + ", from " + price(pts[0][1]) + " to " + price(pts[pts.length - 1][1]) +
+        (lines.length ? ". Levels: " + lines.map(function (l) { return l.text; }).join(", ") : "") + ". Use the left and right arrow keys to read each day." });
+  }
+  function words(id) { return cap(String(id || "").replace(/[-_]+/g, " ")); }
+  /* What the marks on a price chart mean; only the ones it has. */
   function legend(el, data) {
     clear(el);
-    var kinds = {};
-    (data.levels || []).forEach(function (l) { kinds[l.kind] = 1; });
-    var names = { stop: ["down", "Stop"], exit: ["down", "Exit"], target: ["up", "Target"], add: ["you", "Add zone"], entry: ["you", "Entry"], trigger: ["mute", "Trigger"] };
-    var vars = { up: "--v-up", down: "--v-down", you: "--v-you", mute: "--v-mute" };
-    Object.keys(kinds).forEach(function (k) {
-      var n = names[k] || names.trigger;
-      el.appendChild(h("span", null, h("i", { class: "dash", style: "border-color:var(" + vars[n[0]] + ")" }), n[1]));
-    });
-    if ((data.fires || []).length) el.appendChild(h("span", null, h("i", { class: "dot", style: "background:var(--v-you)" }), "Rule fired"));
-    if ((data.fills || []).length) el.appendChild(h("span", null, h("i", { class: "dot", style: "background:var(--v-up)" }), "Fill"));
-    if (data.position && data.position.avg_entry_price) el.appendChild(h("span", null, h("i", { class: "dash", style: "border-color:var(--v-agent);border-top-style:dotted" }), "Your average cost " + price(data.position.avg_entry_price)));
+    function key(kind, text) {
+      var g = s("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" });
+      if (kind === "fire") s("path", { d: "M6 0l6 6l-6 6l-6-6z", fill: "var(--ink)" }, g);
+      else s("circle", { cx: 6, cy: 6, r: 4.5, fill: kind === "buy" ? "none" : "var(--ink)", stroke: "var(--ink)", "stroke-width": 2 }, g);
+      el.appendChild(h("span", null, g, text));
+    }
+    var sides = {}; (data.fills || []).forEach(function (f) { sides[String(f.side).toLowerCase()] = 1; });
+    if (sides.buy) key("buy", "You bought");
+    if (sides.sell) key("sell", "You sold");
+    if ((data.fires || []).length) key("fire", "A rule fired");
   }
 
   window.V2 = { h: h, clear: clear, money: money, signedMoney: signedMoney, pct: pct, price: price,
     tone: tone, qty: qty, when: when, clock: clock, day: day, api: api, resolveReview: resolveReview,
-    on: on, connect: connect, chart: chart, legend: legend, account: account };
+    on: on, connect: connect, chart: chart, legend: legend, account: account, plot: plot, delta: delta,
+    sentence: sentence, levels: levels, nearest: nearest, lane: lane, words: words, cap: cap, eventTitle: eventTitle };
   document.addEventListener("DOMContentLoaded", function () {
     if (document.body.getAttribute("data-live") !== "off") connect();
   });

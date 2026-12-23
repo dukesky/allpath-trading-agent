@@ -1,195 +1,111 @@
+{# The decision card, server-rendered: Action needed, and the resolved list
+   under it. Same order, words and buttons as the Desk's card (desk.js):
+   sentence, the rule, the agent's reason, warnings, buttons, then detail.
+   COMPACT_CARDS (`item['compact']`) shortens the reason to a sentence and
+   moves the full analysis under Details. LLM prose goes through |md or
+   plain autoescaping, never raw. #}
 {% from "_split_diff.html" import split_diff %}
 {% from "_shadow_diff.html" import shadow_before_after %}
-<div class="card" id="review-{{ item['id'] }}" style="margin-bottom:12px">
-  <div class="row">
-    {# A chat-sourced row's `action` is the LLM's free-text reason (see
-       web/order_sink.py's QueueingOrderSink.propose), not a short label --
-       rendering it here as this bold headline is what produced the
-       oversized-bold-text card the "reason" text was meant to be quiet
-       context, not a title (Part C, item 8). The full text still renders,
-       just below at body size -- see the .review-reason block. #}
-    {# Minor 2: a strategy_revision row's own `action` column is always the
-       fixed sentinel "revise strategy" (store/reviews.py's
-       add_strategy_revision writes it verbatim for every row, new or
-       not) -- rendering it here as-is mislabelled a brand-new-strategy
-       proposal "revise strategy · TICKER". The headline for a revision
-       row is now derived from the row's own `is_new` flag instead of
-       echoing that sentinel. #}
-    {# shadow_edit's own `action` IS the human title (store/reviews.py's
-       add_shadow_edit, built by agent/shadow_tools.py) -- rendered
-       verbatim, same as an order row's free-text reason, and WITHOUT a
-       trailing "· TICKER" (a bulk import/reset has no single ticker). #}
-    <strong>
-    {%- if item['kind'] == 'shadow_edit' -%}
-    {{ item['action'] }}
-    {%- else -%}
-    {% if item['kind'] == 'strategy_revision' %}{{ 'new strategy' if item['is_new'] else 'revise strategy' }}{% elif item['source'] == 'chat' %}Proposed trade{% else %}{{ item['action'] }}{% endif %} · {{ item['ticker'] }}
-    {%- endif -%}
-    </strong>
-    <span class="muted">{{ kind_words.get(item['kind'], 'item') }} {{ item['id'] }}</span>
-    <span style="margin-left:auto" class="muted">{{ item['ts'] | ago }}</span>
-  </div>
+{% set pending = item['status'] == 'pending' %}
+{% set cc = item.get('compact') or {} %}
+{% set analysis = item['agent_analysis'] if item['agent_analysis'] and not item['analysis_unparseable'] else none %}
+{% set revision = item['kind'] == 'strategy_revision' %}
+{% set is_order = item['kind'] in ('order', 'option_order') %}
+{% set from_rule = item['source'] != 'chat' and is_order %}
+<{{ 'article' if pending else 'details' }} class="card{{ '' if pending else ' done' }}" id="review-{{ item['id'] }}">
+  {% if not pending %}<summary><span class="t">{{ item['headline'] }}</span> <span class="w">{% include "_review_outcome.html" %}</span></summary>{% endif %}
+  <div class="src" title="{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}"><span>{{ source_words.get(item['source'], item['source']) or '?' }} · {{ item['ts'] | ago }}</span></div>
+  <h3>{{ item['headline'] }}</h3>
+  {% if revision and item.get('changes') and (item['changes'] | length > 1 or item['is_new']) %}
+  <ul class="changes">{% for c in item['changes'] %}<li>{{ c }}</li>{% endfor %}</ul>
+  {% endif %}
   {% if item['kind'] == 'shadow_edit' %}
-  <p class="muted" style="font-size:13px;margin:6px 0">Shadow ledger edit from your chat.</p>
-  <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-    {{ shadow_before_after(item['snapshot']['before'], item['snapshot']['after'], item['snapshot'].get('op', '')) }}
-  </div>
+  <p class="note">Shadow ledger edit from your chat.</p>
+  {{ shadow_before_after(item['snapshot']['before'], item['snapshot']['after'], item['snapshot'].get('op', '')) }}
   {% endif %}
-  {% if item['kind'] == 'strategy_revision' %}
-  {# Proposer chip + New-strategy badge: who made this proposal, and
-     whether it's a brand-new strategy (spec §②) rather than a revision of
-     an existing one -- both apply to pending AND resolved rows alike (a
-     superseded/rejected chat draft is still worth labelling as such in
-     history). #}
-  <div class="row" style="margin:4px 0">
-    {# Minor 6: renders the row's own `source` verbatim -- collapsing
-       everything non-'chat' to the literal string "reflection" would
-       mislabel any future/unexpected source value as reflection instead
-       of surfacing it. `'?'` only covers a genuinely missing/empty value,
-       never a substitute for an unrecognized-but-present one. #}
-    <span class="chip">{{ source_words.get(item['source'], item['source']) or '?' }}</span>
-    {% if item['is_new'] %}<span class="badge">New strategy</span>{% endif %}
-  </div>
-  {% endif %}
-  {# M1: shadow_edit already got its own "Shadow ledger edit from your
-     chat." line + before/after table above -- this block's "From chat —
-     triggered on <code>{op name}</code>" would just be a second, more
-     confusing copy of the exact same fact (item['condition'] IS the op
-     name for a shadow_edit row, see add_shadow_edit), so it's skipped
-     here entirely rather than gated per-branch. #}
-  {% if item['kind'] != 'shadow_edit' %}
-  <div class="muted" style="font-size:13px;margin:6px 0">
-    {% if item['kind'] == 'strategy_revision' %}
-    {% if item['source'] == 'chat' %}
-    Strategy draft from your chat for {{ item['strategy_id'] }}
-    {% else %}
-    Strategy change proposed by the nightly review for {{ item['strategy_id'] }}
-    {% endif %}
-    {% elif item['source'] == 'chat' %}
-    Proposed by the agent in your conversation
-    {% else %}
-    {{ item['strategy_id'] }}/{{ item['rule_id'] }} — {% with cond=item['condition'], lead='triggered when', raw_lead='triggered on' %}{% include "_rule_condition.html" %}{% endwith %}
-    {% endif %}
-  </div>
-  {% endif %}
-  {# Minor 2: a strategy_revision row's `action` is the fixed "revise
-     strategy" sentinel, not free-text worth echoing as a reason -- the
-     revision block below already shows the real rationale
-     (item['snapshot']['rationale']). Only an order-kind chat proposal's
-     `action` (the LLM's free-text reason, order_sink.py) belongs here.
-     M1: a shadow_edit row's `action` is ALSO excluded -- it's already the
-     card's own headline (the `<strong>` block above), so echoing it again
-     here would be the same duplicate-copy problem. #}
-  {% if item['source'] == 'chat' and item['kind'] not in ('strategy_revision', 'shadow_edit') and item['action'] %}
-  <p class="review-reason">{{ item['action'] }}</p>
+  {% if from_rule and item['condition'] %}
+  {% set words = item['condition'] | rule_words %}
+  <p class="note">Your rule: {% if words %}when {{ words }}.{% else %}<code>{{ item['condition'] }}</code>{% endif %}</p>
   {% endif %}
   {% if item['kind'] == 'option_order' and item['intent'] %}
-  {% set oi = item['intent'] %}
-  {% set pv = item['snapshot'].get('preview') if item['snapshot'] is mapping else none %}
-  <p style="font-family:var(--mono);font-size:14px;margin:6px 0">
-    {% if oi['op'] == 'buy' %}
-    buy {{ oi['right'] }} · {{ oi['underlying'] }} · budget {{ oi['budget'] | money }}
-    {% if pv %}<br><span class="muted">At trigger: {{ pv['qty'] }}x {{ pv['occ_symbol'] }} ≈ {{ pv['est_premium'] | money }} — re-priced at approval</span>{% endif %}
-    {% else %}
-    close options · {{ oi['underlying'] }}
-    <br><span class="muted">At trigger: {% for p in oi['positions_at_trigger'] %}{{ p['occ_symbol'] }} x{{ p['qty'] }}{% if not loop.last %}, {% endif %}{% endfor %} — re-checked at approval</span>
-    {% endif %}
-  </p>
-  {% elif item['intent'] %}
-  <p style="font-family:var(--mono);font-size:14px;margin:6px 0">
-    {{ item['intent']['side'] }}
-    {% if item['intent']['qty'] %}{{ item['intent']['qty'] }} shares{% else %}{{ item['intent']['notional'] | money }}{% endif %}
-    {{ item['intent']['ticker'] }}
-  </p>
-  {% endif %}{% if item['decision_brief'] %}
-  {# Decision brief (CARD_REASON_BRIEF): why / risk / plan from the stored
-     review, right under the action line. The full analysis stays below. #}
-  <div class="decision-brief" style="border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:8px 0;font-size:14px">
-    {% for label, text in item['decision_brief'] %}<p style="margin:2px 0"><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}
-  </div>{% endif %}
-  {% if item['stop_warning'] %}
-  {# Ops 2026-11-06 item 6: the strategy's one-shot stop is already spent. #}
-  <p class="warn" style="font-size:13px;margin:8px 0 0;font-weight:600">⚠ {{ item['stop_warning'] }}</p>
+  {% set oi = item['intent'] %}{% set pv = item['snapshot'].get('preview') if item['snapshot'] is mapping else none %}
+  <p class="note">At trigger: {% if oi['op'] == 'buy' %}{% if pv %}{{ pv['qty'] }}x {{ pv['occ_symbol'] }} ≈ {{ pv['est_premium'] | money }} — re-priced at approval{% else %}budget {{ oi['budget'] | money }}{% endif %}{% else %}{% for p in oi['positions_at_trigger'] %}{{ p['occ_symbol'] }} x{{ p['qty'] }}{% if not loop.last %}, {% endif %}{% endfor %} — re-checked at approval{% endif %}</p>
+  {% endif %}
+  {# why #}
+  {% if item['decision_brief'] %}
+  <div class="decision-brief">{% for label, text in item['decision_brief'] %}<p><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}</div>
+  {% elif cc %}
+  {% if cc.get('verdict') and analysis %}<p><strong>Agent: {{ cc['verdict'] }}</strong></p>{% endif %}
+  {% if cc.get('effect') %}<p><strong>Effect now:</strong> {{ cc['effect'] }}</p>{% endif %}
+  {% if cc.get('why') %}<p><strong>Why:</strong> {{ cc['why'] }}</p>{% endif %}
+  {% if cc.get('risk') %}<p><strong>Risk:</strong> {{ cc['risk'] }}</p>{% endif %}
+  {% elif analysis %}
+  <p><strong>Agent recommends:</strong> {{ analysis.get('recommendation', 'no recommendation') }}</p>
+  <div class="why md">{{ analysis.get('reasoning', '') | md }}</div>
+  {% elif revision %}
+  <p class="pre">{{ item['snapshot']['rationale'] }}</p>
+  {% elif item['source'] == 'chat' and is_order and item['action'] %}
+  <p class="review-reason pre">{{ item['action'] }}</p>
+  {% endif %}
+  {% if item['agent_analysis'] and item['analysis_unparseable'] %}
+  {# The agent replied with no usable verdict: its stored "skip" is a
+     placeholder, not a decision (TDSC red-team F6). #}
+  <div class="caution">No agent analysis: the agent's reply could not be parsed. Check this order yourself before approving.</div>
+  {% elif from_rule and not item['agent_analysis'] %}
+  {# A rule's order always goes through the review agent, so an empty
+     analysis means the model failed. Say so, loudly. #}
+  <div class="caution">No agent analysis: LLM unavailable. Check this order yourself before approving.</div>
   {% endif %}
   {% if item['price_context'] %}
   {% set pc = item['price_context'] %}
-  <div class="review-price-context">
-    {% if pc.trigger_price is not none %}<span class="muted">Triggered at {{ pc.trigger_price | money }}</span>{% endif %}
-    {% if pc.current_price is not none %}
-    <span class="{{ pc.price_class }}">Now {{ pc.current_price | money }}{% if pc.day_change_pct is not none %} ({{ "%+.1f"|format(pc.day_change_pct) }}% today){% endif %}</span>
-    {% endif %}
-    {% if pc.deviation_pct is not none %}<span class="muted">{{ "%+.1f"|format(pc.deviation_pct) }}% since trigger</span>{% endif %}
-    {% if pc.est_shares is not none %}<span class="muted">&asymp; {{ "%.2f"|format(pc.est_shares) }} shares at current price</span>{% endif %}
-    <span class="muted review-market-note">{{ 'Practice account — fills at once at the latest price' if practice_mode and current_account == 'paper' else 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}</span>
+  <dl class="facts">
+    {% if pc.current_price is not none %}<div><dt>Price now</dt><dd>{{ pc.current_price | money }}{% if pc.day_change_pct is not none %} <span class="{{ pc.price_class }}">{{ '▲' if pc.day_change_pct > 0 else '▼' if pc.day_change_pct < 0 }} {{ "%.2f"|format(pc.day_change_pct | abs) }}%</span>{% endif %}</dd></div>{% endif %}
+    {% if pc.trigger_price is not none and pc.deviation_pct is not none and (pc.deviation_pct | abs) >= 0.05 %}<div><dt>When it fired</dt><dd>{{ pc.trigger_price | money }}</dd></div>{% endif %}
+    {% if pc.est_shares is not none %}<div><dt>About</dt><dd>{{ "%.2f"|format(pc.est_shares) }} shares</dd></div>{% endif %}
+    <div><dt>Fills</dt><dd class="review-market-note" title="{{ 'Practice account — fills at once at the latest price' if practice_mode and current_account == 'paper' else 'Market open — fills near current price' if pc.market_open else 'Market closed — fills at next open' }}">{{ 'At once' if practice_mode and current_account == 'paper' else 'Market open' if pc.market_open else 'Next open' }}</dd></div>
+  </dl>
+  {% endif %}
+  {# warnings: never folded #}
+  {% if item.get('plan_check_line') %}<div class="plan-line {{ item['plan_check_verdict'] }}">{{ item['plan_check_line'] }}</div>{% endif %}
+  {% if item['stop_warning'] %}<div class="caution">{{ item['stop_warning'] }}</div>{% endif %}
+  {% if pending and item['auth_becomes_auto'] %}<div class="caution">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</div>{% endif %}
+  {% if pending and item['status_regresses'] %}<div class="caution">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</div>{% endif %}
+  {% if pending and item.get('hold_reason') %}<div class="caution">Held for human: {{ item['hold_reason'] }}</div>{% endif %}
+  {% if revision and item['revision_diff']['stale'] %}<div class="caution">The strategy file has changed since this proposal — approving will fail safely; re-propose or reject.</div>{% endif %}
+  {% if pending and item['lands_as_draft'] %}<p class="note">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>{% endif %}
+  {% if pending and item['safety_block'] %}
+  <div class="caution safety-block">{{ item['safety_block']['text'] }} Approving would not place it. Make the order smaller (ask the agent), or <a href="{{ item['safety_block']['settings_href'] }}">see your safety limits in Settings</a>.</div>
+  {% endif %}
+  {% if pending %}
+  <div class="acts">
+    {# Turning a strategy to auto asks once more, like Activate does. #}
+    <form method="post" action="/reviews/{{ item['id'] }}/approve"{% if item['auth_becomes_auto'] %} onsubmit="return confirm('This proposal sets authorization: auto — once approved, hard rules can place orders without asking you. Approve anyway?')"{% endif %}><button class="btn{{ '' if item['safety_block'] else ' pri' }}" type="submit">{{ 'Approve anyway' if item['safety_block'] else 'Approve' }}</button></form>
+    <form method="post" action="/reviews/{{ item['id'] }}/reject">
+      <button class="btn" type="submit">Reject</button>
+      <details class="fold reason-fold"><summary>Add a reason for rejecting</summary><div><input type="text" name="note" maxlength="300" placeholder="Reason (optional)" aria-label="Reason for rejecting"></div></details>
+    </form>
   </div>
   {% endif %}
-  {% if item['kind'] == 'strategy_revision' %}
-  <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-    <p style="font-size:13px;margin:0 0 8px"><strong>Rationale:</strong> {{ item['snapshot']['rationale'] }}</p>
-    {% if item['status'] == 'pending' and item['auth_becomes_auto'] %}
-    <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</p>
+  <details class="fold agent-analysis"><summary>Details</summary><div>
+    {% if item['strategy_id'] %}<p>Strategy: <a href="/strategies/{{ item['strategy_id'] }}">{{ item['strategy_id'] }}</a>{% if item['rule_id'] and is_order %}, rule {{ item['rule_id'] }}{% endif %}</p>{% endif %}
+    {% if from_rule and item['condition'] %}<p>Exact rule: <code>{{ item['condition'] }}</code></p>{% endif %}
+    {% if item['source'] == 'chat' and is_order and item['action'] and (item['decision_brief'] or cc) %}<p class="review-reason pre">{{ item['action'] }}</p>{% endif %}
+    {% if cc and cc.get('plan') %}<p><strong>Plan:</strong> {{ cc['plan'] }}</p>{% endif %}
+    {% if revision and (cc or item['decision_brief']) %}<p class="pre"><strong>Rationale:</strong> {{ item['snapshot']['rationale'] }}</p>{% endif %}
+    {% if item['agent_analysis'] %}
+    {% if item['analysis_unparseable'] or cc or item['decision_brief'] %}
+    <p><strong>{{ 'Raw agent reply' if item['analysis_unparseable'] else 'Full analysis' }}</strong></p>
+    <div class="md">{{ item['agent_analysis'].get('reasoning', '') | md }}</div>
     {% endif %}
-    {% if item['status'] == 'pending' and item['status_regresses'] %}
-    <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</p>
-    {% endif %}
-    {% if item['status'] == 'pending' and item.get('hold_reason') %}
-    {# TDSC red-team F1: the auto regime would have applied this revision
-       unattended, but its diff left the auto-apply allow-list
-       (strategy/auto_gate.py), so it waits here like a human-regime one. #}
-    <p class="warn" style="font-size:13px;margin:0 0 8px">Held for human: {{ item['hold_reason'] }}</p>
-    {% endif %}
-    {% if item['revision_diff']['stale'] %}
-    <p class="warn" style="font-size:13px;margin:0 0 8px">The strategy file has changed since this proposal — approving will fail safely; re-propose or reject.</p>
-    {% endif %}
-    {% if item['status'] == 'pending' and item['lands_as_draft'] %}
-    {# Minor 5 / spec §②: applies to a landing-as-draft proposal whether
-       it's brand-new or an existing strategy explicitly proposed into
-       draft -- either way approving alone won't arm it. #}
-    <p class="muted" style="font-size:13px;margin:0 0 8px">This strategy will be draft after approval — activate it on the strategy page to arm its rules.</p>
-    {% endif %}
-    {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}
-  </div>
-  {% endif %}
-  {% if item['agent_analysis'] and item['analysis_unparseable'] %}
-  {# TDSC red-team F6 (A4b): the agent replied, but with no usable verdict.
-     Its stored "skip" is a placeholder, not a decision, so this gets the
-     same loud warning as the empty case; the raw reply stays available
-     behind the disclosure (LLM output, so through |md as below). #}
-  <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-    <p class="warn" style="font-size:13px;margin:0 0 6px;font-weight:600">⚠ No agent analysis: the agent's reply could not be parsed. Check this order yourself before approving.</p>
-    <details class="agent-analysis">
-      <summary style="font-size:13px">Raw agent reply</summary>
-      <div class="muted" style="font-size:13px;margin-top:8px">{{ item['agent_analysis'].get('reasoning', '') | md }}</div>
-    </details>
-  </div>
-  {% elif item['agent_analysis'] %}
-  <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-    {# Full reasoning, never hard-truncated (agent/review.py no longer cuts
-       an unparseable LLM response at 300 chars) -- collapsed by default
-       behind <details> so a long analysis doesn't dominate the card; the
-       summary alone (the recommendation) is always visible. Reasoning is
-       LLM output, so it goes through the sanctioned |md filter, same as
-       chat replies -- never raw/unescaped text. #}
-    <details class="agent-analysis">
-      <summary style="font-size:13px"><strong>Agent recommends:</strong> {{ item['agent_analysis'].get('recommendation', 'no recommendation') }}</summary>
-      <div class="muted" style="font-size:13px;margin-top:8px">{{ item['agent_analysis'].get('reasoning', '') | md }}</div>
-    </details>
     {% for src in item['agent_analysis'].get('sources', []) %}
-    <p class="muted" style="font-size:12px;margin:2px 0">
-      {% if src.startswith('http://') or src.startswith('https://') %}
-      <a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a>
-      {% else %}
-      {{ src }}
-      {% endif %}
-    </p>
+    <p>{% if src.startswith('http://') or src.startswith('https://') %}<a href="{{ src }}" target="_blank" rel="noopener noreferrer">{{ src }}</a>{% else %}{{ src }}{% endif %}</p>
     {% endfor %}
-  </div>
-  {% elif item['kind'] in ('order', 'option_order') and item['source'] != 'chat' %}
-  {# Ops 2026-11-06: a rule-triggered order always goes through the review
-     agent, so an empty analysis means the LLM failed (credits ran out for a
-     week and 21 such cards were approved blind). Say so, loudly. A chat
-     proposal never had an agent review, so it gets no warning. #}
-  <p class="warn" style="font-size:13px;margin:10px 0 0;font-weight:600">⚠ No agent analysis: LLM unavailable. Check this order yourself before approving.</p>
+    {% endif %}
+    <p class="mute">{{ kind_words.get(item['kind'], 'item') | capitalize }} {{ item['id'] }}</p>
+  </div></details>
+  {% if revision %}
+  <details class="fold"><summary>See the exact change</summary>
+    {{ split_diff(item['revision_diff']['rows'], item['revision_diff']['left_label'], item['revision_diff']['right_label']) }}
+  </details>
   {% endif %}
-  {% include "_review_card_outcome.html" %}
-</div>
+</{{ 'article' if pending else 'details' }}>

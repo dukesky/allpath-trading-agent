@@ -3,16 +3,16 @@
    no turn recorded, the transcript below is unchanged). Lives INSIDE
    #messages so it arrives with the swapped fragment; the form's own
    `htmx:before-swap` hook is what lets a 400 swap at all. #}
-{% if notice %}<p class="error" id="chat-notice" role="alert">{{ notice }}</p>{% endif %}
+{% if notice %}<p class="flash-err" id="chat-notice" role="alert">{{ notice }}</p>{% endif %}
 {% if llm_error %}
-<div class="card" style="margin-bottom:12px">
+<div class="notice">
   <p><strong>The agent has no AI model to think with yet.</strong> Connect one in
   <a href="/setup?step=1">Setup, step 1</a> (one key is enough), or on the
   <a href="/settings">Settings</a> page, then reload this page.</p>
-  <p class="muted" style="font-size:13px;margin:6px 0 0">{{ llm_error }}</p>
+  <p class="s mute">{{ llm_error }}</p>
 </div>
 {% else %}
-{% if llm_problem_line %}<p class="error" role="status" id="llm-problem">{{ llm_problem_line }} <a href="/settings#model">Open Settings</a></p>{% endif %}
+{% if llm_problem_line %}<p class="flash-err" role="status" id="llm-problem">{{ llm_problem_line }} <a href="/settings#model">Open Settings</a></p>{% endif %}
 {% for m in messages %}
   {% if m['role'] == 'user' and m.get('kind') == 'system_note' %}
     {# An out-of-band event (approve/reject outcome), appended by
@@ -66,20 +66,18 @@
      staleness check, and confirm() dialog that only /reviews renders
      (_review_card.html). This card is a pointer to that surface, not a
      second, weaker way to approve the same row. #}
-  <div class="card" style="margin:12px 0">
-    <div class="row">
-      <strong>{{ 'new strategy' if item['is_new'] else 'revise strategy' }} · {{ item['ticker'] }}</strong>
-      <span style="margin-left:auto" class="muted">strategy draft {{ id }}</span>
-    </div>
-    <p class="muted" style="font-size:13px;margin:8px 0">
+  <div class="card">
+    <div class="src">strategy draft {{ id }}</div>
+    <h3>{{ 'New strategy' if item['is_new'] else 'Change to your strategy' }} · {{ item['ticker'] }}</h3>
+    <p>
       Strategy draft {{ id }} is waiting for your review —
       decide on it under <a href="/reviews">Action needed</a>.
     </p>
     {% if item['auth_becomes_auto'] %}
-    <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</p>
+    <p class="caution">This proposal sets authorization: auto — once approved, hard rules can place orders without asking you.</p>
     {% endif %}
     {% if item['status_regresses'] %}
-    <p class="warn" style="font-size:13px;margin:0 0 8px">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</p>
+    <p class="caution">This proposal takes the strategy out of active — the sentinel will stop monitoring it.</p>
     {% endif %}
   </div>
   {% elif item['source'] == 'chat' and item['kind'] == 'shadow_edit' %}
@@ -89,27 +87,23 @@
      before/after ledger diff and staleness check that only /reviews
      renders (_review_card.html), not a second, weaker inline Approve
      button with no evidence of WHAT is being approved. #}
-  <div class="card" style="margin:12px 0">
-    <div class="row">
-      <strong>{{ item['action'] }}</strong>
-      <span style="margin-left:auto" class="muted">ledger change {{ id }}</span>
-    </div>
-    <p class="muted" style="font-size:13px;margin:8px 0">
+  <div class="card">
+    <div class="src">ledger change {{ id }}</div>
+    <h3>{{ item['action'] }}</h3>
+    <p>
       Ledger change {{ id }} is waiting for your review —
       decide on it under <a href="/reviews">Action needed</a>.
     </p>
   </div>
   {% elif item['source'] == 'chat' and item['kind'] == 'order' %}
-  <div class="card" style="margin:12px 0">
-    <div class="row">
-      <strong>Waiting for your approval</strong>
-      <span style="margin-left:auto" class="muted">order card {{ id }}</span>
-    </div>
-    <p style="font-family:var(--mono);margin:8px 0">{{ item['action'] }} · {{ item['ticker'] }}</p>
-    <p class="muted" style="font-size:13px;margin:0">Risk pre-check: {{ item['risk_preview'] or 'not checked' }}</p>
-    <div class="row" style="margin-top:12px">
-      <form method="post" action="/reviews/{{ id }}/approve"><button class="primary" type="submit">Approve</button></form>
-      <form method="post" action="/reviews/{{ id }}/reject"><button class="danger" type="submit">Reject</button></form>
+  <div class="card">
+    <div class="src">order card {{ id }}</div>
+    <h3>{{ card_headline(item) }}</h3>
+    <p class="pre">{{ item['action'] }}</p>
+    <p class="note">Risk pre-check: {{ item['risk_preview'] or 'not checked' }}</p>
+    <div class="acts">
+      <form method="post" action="/reviews/{{ id }}/approve"><button class="btn pri" type="submit">Approve</button></form>
+      <form method="post" action="/reviews/{{ id }}/reject"><button class="btn" type="submit">Reject</button></form>
     </div>
   </div>
   {% elif item['source'] == 'chat' %}
@@ -119,12 +113,10 @@
      safe degrade for a kind this template doesn't know about yet, so the
      next new kind can't repeat the strategy_revision/shadow_edit mistake
      a third time. #}
-  <div class="card" style="margin:12px 0">
-    <div class="row">
-      <strong>Waiting for your review</strong>
-      <span style="margin-left:auto" class="muted">item {{ id }}</span>
-    </div>
-    <p class="muted" style="font-size:13px;margin:8px 0">
+  <div class="card">
+    <div class="src">item {{ id }}</div>
+    <h3>Waiting for your review</h3>
+    <p>
       Item {{ id }} is waiting for your review —
       <a href="/reviews">open Action needed</a>.
     </p>

@@ -5,17 +5,17 @@
    strategy is the workspace at /strategies/{id} (workspace.html), which
    links here as "Raw file". #}
 {% block content %}
-<main class="page cl" id="strategy-raw">
+<main class="page" id="strategy-raw">
   <div class="page-head">
     <div>
-      <div class="mute" style="font-size:12.5px"><a href="/strategies">Strategies</a> · <a href="/strategies/{{ doc.id }}">{{ doc.name }}</a> · Raw file</div>
+      <div class="crumb"><a href="/strategies">Strategies</a> · <a href="/strategies/{{ doc.id }}">{{ doc.name }}</a> · Raw file</div>
       <h1>{{ doc.name }}</h1>
     </div>
     {% include "_account_chip.html" %}
     <span class="grow"></span>
-    <a class="v-btn small" href="/strategies/{{ doc.id }}">Open the workspace</a>
+    <a class="btn" href="/strategies/{{ doc.id }}">Open the workspace</a>
   </div>
-  <p class="muted" style="margin:-4px 0 8px">{{ doc.id }} · v{{ doc.version }} · {{ doc.authorization.value }}</p>
+  <p class="mute" style="margin:-14px 0 12px">{{ doc.id }} · v{{ doc.version }} · {{ doc.authorization.value }}</p>
   <div class="row raw-status">
     <span class="chip">{{ doc.status.value }}</span>
     {% if doc.status.value != 'active' %}<span class="badge">not monitored</span>{% endif %}
@@ -40,22 +40,22 @@
     </form>
     {% endif %}
   </div>
-  {% if error %}<p class="v-flash err" role="alert">{{ error }}</p>{% endif %}
+  {% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
   {% for pr in pending_revisions %}
   <p class="hint">Strategy draft {{ pr.id }} ({% if pr.source == 'chat' %}from chat{% else %}from the nightly review{% endif %}) is awaiting your approval — <a href="/reviews">Action needed</a></p>
   {% endfor %}
 
-  <div class="ws-grid">
-    <div class="stack">
-      <div class="v-panel">
-        <div class="v-h"><h2>Rules</h2><span class="aside">{{ doc.rules | length }}</span></div>
+  <div class="two">
+    <div>
+      <div class="sec">
+        <div class="sech"><h2>Rules</h2><span class="s mute">{{ doc.rules | length }}</span></div>
         <div class="table-scroll">
-        <table class="v-table">
+        <table>
           <tr><th>Rule</th><th>Type</th><th>Condition</th><th>Action</th><th>State</th><th></th></tr>
           {% for r in doc.rules %}
           <tr>
             <td>{{ r.id }}</td><td>{{ r.type.value }}</td>
-            <td><code class="v-code">{{ r.condition }}</code></td><td>{{ r.action }}</td>
+            <td><code>{{ r.condition }}</code></td><td>{{ r.action }}</td>
             <td>{{ r.state.value }}</td>
             <td class="num">
               {% if r.state.value != 'armed' %}
@@ -68,18 +68,18 @@
           {% endfor %}
         </table>
         </div>
-        <p class="hint" style="padding:0 14px 4px">Re-arming a triggered rule makes it eligible to fire and place an order again — it is not a neutral reset.</p>
+        <p class="hint">Re-arming a triggered rule makes it eligible to fire and place an order again — it is not a neutral reset.</p>
       </div>
-      <div class="v-panel">
-        <div class="v-h"><h2>Definition</h2><span class="grow"></span><span class="aside">{{ doc.id }}.yaml</span></div>
+      <div class="sec">
+        <div class="sech"><h2>Definition</h2><span class="grow"></span><span class="s mute">{{ doc.id }}.yaml</span></div>
         <pre class="raw-yaml">{{ yaml_text }}</pre>
-        <p class="hint" style="padding:0 14px 4px">To change this strategy, ask the agent in <a href="/chat">Chat</a> to draft a revision — it lands under <a href="/reviews">Action needed</a> for your approval.</p>
+        <p class="hint">To change this strategy, ask the agent in <a href="/chat">Chat</a> to draft a revision — it lands under <a href="/reviews">Action needed</a> for your approval.</p>
       </div>
     </div>
-    <div class="stack">
-      <div class="v-panel" style="padding:12px 14px">
-        <h2 class="sec-h" style="margin:0 0 6px">Notifications</h2>
-        <p class="muted" style="margin:0 0 8px">Notifications (email and push) for this strategy's rule triggers, orders, and queued reviews are currently {{ 'on' if doc.notify_email else 'off' }}. This does not change whether rules fire, execute, or queue for review — only whether you get notified about it.</p>
+    <div class="side-col">
+      <div class="sec">
+        <h2>Notifications</h2>
+        <p class="muted" style="margin:8px 0 12px">Notifications (email and push) for this strategy's rule triggers, orders, and queued reviews are currently {{ 'on' if doc.notify_email else 'off' }}. This does not change whether rules fire, execute, or queue for review — only whether you get notified about it.</p>
         {% if doc.authorization.value == 'notify' and not doc.notify_email %}
         <p class="hint">This strategy is notify-only: with notifications off, a trigger will only be visible on this page and the dashboard.</p>
         {% endif %}
@@ -87,9 +87,9 @@
           <button type="submit">{{ 'Turn off' if doc.notify_email else 'Turn on' }} notifications (email and push)</button>
         </form>
       </div>
-      <div class="v-panel">
-        <div class="v-h"><h2>Version history</h2></div>
-        <div class="table-scroll"><table class="v-table">
+      <div class="sec">
+        <div class="sech"><h2>Version history</h2></div>
+        <div class="table-scroll"><table>
           <tr><th>Version</th><th>When</th><th>Reason</th></tr>
           {% for v in versions %}
           <tr><td>v{{ v['version'] }}</td><td class="muted">{{ v['ts'] | ago }}</td><td class="muted">{{ v['reason'] }}</td></tr>

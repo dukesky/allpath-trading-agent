@@ -3,13 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>Link not valid · AllPath Trade</title>
   <link rel="stylesheet" href="/static/app.css?v={{ app_css_v }}">
 </head>
 <body class="centered">
-  <div class="card" style="max-width:420px">
-    <h1>This link is no longer valid</h1>
-    <p class="muted">Open Action needed in the app to decide on it there.</p>
-  </div>
+  {% include "_icons.html" %}
+  <main class="solo">
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-logo"/></svg>allpath trade</div>
+    <div class="card"><h1>This link is no longer valid</h1><p>Open Action needed in the app to decide on it there.</p></div>
+  </main>
 </body>
 </html>

@@ -57,7 +57,7 @@
     syncTabs();
   }
   function syncTabs() {
-    document.querySelectorAll(".tabs a.tab-link").forEach(function (a) {
+    document.querySelectorAll(".dash-page .seg a").forEach(function (a) {
       var u = new URL(a.getAttribute("href"), location.href);
       if (on.length) u.searchParams.set("compare", on.join(","));
       else u.searchParams.delete("compare");
@@ -280,7 +280,7 @@
       return e;
     }
     add("line", { x1: LEFT, x2: W - PX, y1: y(0).toFixed(1), y2: y(0).toFixed(1), "class": "zero" });
-    var font = { "font-size": "11", "font-family": "var(--mono)" };
+    var font = { "font-size": "11", "font-family": "var(--font)" };
     function label(xx, yy, anchor, text) {
       add("text", Object.assign({ x: xx, y: yy, "text-anchor": anchor }, font), text);
     }

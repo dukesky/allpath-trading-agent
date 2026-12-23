@@ -1,30 +1,31 @@
-{# V2 Track A: the reduced nav -- Desk, Timeline, Strategies, Agent,
-   Settings. Shared by base_v2.html and (A4) base.html. #}
-<header class="v-top">
-  <a class="v-brand" href="/">allpath <b>trade</b></a>
+{# The app frame's side: brand, navigation, the Desk's holdings list, live
+   state and the account switch. On a phone the same elements become a top
+   bar (brand, live, account) and one bottom bar (the navigation). #}
+{% macro nav_item(href, icon, text, on) -%}
+<a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ icon }}"/></svg>{{ text }}
+{%- endmacro %}
+<div class="side">
+  <a class="v-brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-logo"/></svg>allpath trade</a>
   {% if not setup_chrome %}
   <nav class="v-nav" aria-label="Main">
-    <a href="/" class="{{ 'on' if page in ('desk', 'dashboard', 'reviews') }}">Desk{% if pending_count %}<span class="count" data-pending-count title="{{ pending_count }} need your action">{{ pending_count }}</span>{% else %}<span class="count" data-pending-count hidden></span>{% endif %}</a>
-    <a href="/timeline" class="{{ 'on' if page in ('timeline', 'day', 'reports') }}">Timeline</a>
-    <a href="/strategies" class="{{ 'on' if page == 'strategies' }}">Strategies</a>
-    {% if plan_nav %}<a href="/plan" class="{{ 'on' if page == 'plan' }}">Plan</a>{% endif %}
-    <a href="/chat" class="{{ 'on' if page in ('chat', 'memory', 'agent') }}">Agent</a>
-    <a href="/settings" class="{{ 'on' if page == 'settings' }}">Settings</a>
+    {{ nav_item('/', 'i-desk', 'Desk', page in ('desk', 'dashboard', 'reviews')) }}{% if pending_count %}<span class="count" data-pending-count title="{{ pending_count }} need your action">{{ pending_count }}</span>{% else %}<span class="count" data-pending-count hidden></span>{% endif %}</a>
+    {{ nav_item('/timeline', 'i-time', 'Timeline', page in ('timeline', 'day', 'reports')) }}</a>
+    {{ nav_item('/strategies', 'i-strat', 'Strategies', page == 'strategies') }}</a>
+    {% if plan_nav %}{{ nav_item('/plan', 'i-plan', 'Plan', page == 'plan') }}</a>{% endif %}
+    {{ nav_item('/chat', 'i-agent', 'Agent', page in ('chat', 'memory', 'agent')) }}</a>
+    {{ nav_item('/settings', 'i-set', 'Settings', page == 'settings') }}</a>
   </nav>
+  {% if page == 'desk' %}<section class="book" id="book" data-pane="book" aria-label="Holdings and strategies"></section>{% endif %}
   {% endif %}
-  <span class="spacer"></span>
-  {% if live is not defined or live %}<span id="v-live" class="v-live" title="Live updates"><i></i><span>Connecting</span></span>{% endif %}
-  {% if regime_chip and (current_account != 'paper' or regime_name is not none or 'invalid' in regime_chip|lower) %}<span class="v-chip regime-chip" title="{{ regime_title }}" style="margin-right:8px">{{ regime_chip }}</span>{% endif %}
-  {% if practice_mode and current_account == 'paper' %}<span class="v-chip practice-chip" title="This is a practice account. The cash is virtual, orders are filled by this app at the latest quote, and nothing reaches a broker." style="margin-right:8px">Practice money</span>{% endif %}
-  {% if not setup_chrome %}
-  <form method="post" action="/account/switch" class="v-acct account-switcher" aria-label="Account">
-    <button type="submit" name="account" value="paper" class="acct-paper{{ ' on' if current_account == 'paper' }}" aria-pressed="{{ 'true' if current_account == 'paper' else 'false' }}" title="{{ term_tip('practice' if practice_mode else 'paper') }}">{{ 'Practice' if practice_mode else 'Paper' }}{% if other_account == 'paper' and other_account_pending %}<span class="dot"></span>{% endif %}</button>
-    {% if not shadow_hidden %}<button type="submit" name="account" value="shadow" class="acct-shadow{{ ' on' if current_account == 'shadow' }}" aria-pressed="{{ 'true' if current_account == 'shadow' else 'false' }}" title="{{ term_tip('shadow') }}">Shadow{% if other_account == 'shadow' and other_account_pending %}<span class="dot"></span>{% endif %}</button>{% endif %}
-  </form>
-  {% endif %}
-</header>
-{% if demo_mode %}
-<p class="v-banner">Demo mode: sample data and simulated fills. Nothing reaches a broker. Run <code>allpath-trade start</code> to set up your own.</p>
-{% elif setup_banner %}
-<p class="v-banner">Setup is not finished: {{ setup_missing_plain | join(' and ') }} still needed. <a href="/setup">Finish setup</a></p>
-{% endif %}
+  <div class="foot">
+    {% if live is not defined or live %}<span id="v-live" class="v-live" title="Live updates"><i></i><span>Connecting</span></span>{% endif %}
+    {% if regime_chip and (current_account != 'paper' or regime_name is not none or 'invalid' in regime_chip|lower) %}<span class="chip regime-chip" title="{{ regime_title }}">{{ regime_chip }}</span>{% endif %}
+    {% if practice_mode and current_account == 'paper' %}<span class="chip practice-chip" title="This is a practice account. The cash is virtual, orders are filled by this app at the latest quote, and nothing reaches a broker.">Practice money</span>{% endif %}
+    {% if not setup_chrome %}
+    <form method="post" action="/account/switch" class="v-acct account-switcher" aria-label="Account">
+      <button type="submit" name="account" value="paper" class="acct-paper{{ ' on' if current_account == 'paper' }}" aria-pressed="{{ 'true' if current_account == 'paper' else 'false' }}" title="{{ term_tip('practice' if practice_mode else 'paper') }}">{{ 'Practice' if practice_mode else 'Paper' }}{% if other_account == 'paper' and other_account_pending %}<span class="dot"></span><span class="sr"> (something is waiting there)</span>{% endif %}</button>
+      {% if not shadow_hidden %}<button type="submit" name="account" value="shadow" class="acct-shadow{{ ' on' if current_account == 'shadow' }}" aria-pressed="{{ 'true' if current_account == 'shadow' else 'false' }}" title="{{ term_tip('shadow') }}">Shadow{% if other_account == 'shadow' and other_account_pending %}<span class="dot"></span><span class="sr"> (something is waiting there)</span>{% endif %}</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</div>

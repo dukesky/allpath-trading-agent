@@ -10,101 +10,97 @@
   function load() {
     return V.api("/strategies/" + encodeURIComponent(S.id)).then(function (d) {
       S.d = d; head(); rules(); fires(); thesis(); pending(); versions(); chart();
-    }).catch(function (e) { V.clear($("ws-rules")).appendChild(h("p", { class: "v-flash err", text: "Could not load this strategy: " + e.message })); });
+    }).catch(function (e) { V.clear($("ws-rules")).appendChild(h("p", { class: "flash-err", text: "Could not load this strategy: " + e.message })); });
   }
   function chart() {
     V.api("/chart/" + encodeURIComponent(S.d.ticker) + "?days=" + S.days + "&strategy_id=" + encodeURIComponent(S.id))
-      .then(function (c) { V.chart($("chart"), c); V.legend($("legend"), c); });
+      .then(function (c) { S.avg = c.position && c.position.avg_entry_price; V.chart($("chart"), c, V.levels(S.d.rules, S.avg)); V.legend($("legend"), c); head(); });
   }
   function head() {
     var d = S.d, pct = d.price && d.previous_close ? (d.price - d.previous_close) / d.previous_close * 100 : null;
-    var root = V.clear($("ws-head"));
-    root.appendChild(h("div", { style: "display:flex;gap:10px;align-items:baseline;flex-wrap:wrap" },
-      h("h1", { text: d.ticker }), h("span", { class: "px v-num", text: V.price(d.price) }),
-      h("span", { class: "v-num " + V.tone(pct), text: V.pct(pct, true) + " today" })));
-    var chips = V.clear($("ws-chips"));
-    chips.appendChild(h("span", { class: "v-chip" + (d.status === "active" ? " up" : ""), text: d.status.charAt(0).toUpperCase() + d.status.slice(1) }));
-    chips.appendChild(h("span", { class: "v-chip" + (d.authorization === "auto" ? " you" : ""), text: AUTH[d.authorization] || d.authorization }));
-    chips.appendChild(h("span", { class: "v-chip", text: "Version " + d.version }));
+    var facts = [["Price", h("span", null, V.price(d.price) + " ", V.delta(null, pct))], ["Status", V.cap(d.status)], ["Who decides", AUTH[d.authorization] || d.authorization],
+      ["Nearest rule", V.nearest(V.levels(d.rules, S.avg), d.price) || "None on price"], ["Version", String(d.version)]];
+    V.clear($("ws-head")).appendChild(h("dl", { class: "facts", style: "margin-top:0" }, facts.map(function (f) { return h("div", null, h("dt", { text: f[0] }), h("dd", null, f[1])); })));
   }
-  function ask(text) {
-    var input = $("ask-input");
-    input.value = text; input.focus();
-    $("ws-ask").scrollIntoView({ behavior: "smooth", block: "center" });
-  }
-  function thresholdChip(r, t) {
-    var label = t.var.replace(/_/g, " ") + " " + t.op + " " + t.value;
-    return h("span", { class: "thr" }, label, h("button", { type: "button", title: "Ask the agent to change this number",
-      "aria-label": "Change " + label, text: "Change", onclick: function () {
-        ask("In " + S.id + ", rule " + r.id + ": change " + t.var + " " + t.op + " " + t.value + " to " + t.var + " " + t.op + " ___. Propose it as a revision for me to approve.");
-      } }));
+  /* "Change" opens a small field and sends the request to the agent, which
+     answers with a proposal to approve. Nothing here writes the strategy. */
+  function change(r) {
+    var t = r.thresholds.filter(function (x) { return x.op !== "=="; });
+    if (!t.length) return null;
+    var btn = h("button", { type: "button", class: "link s", "aria-expanded": "false", text: "Change" }), form = null;
+    btn.addEventListener("click", function () {
+      if (form) { form.remove(); form = null; btn.setAttribute("aria-expanded", "false"); return; }
+      btn.setAttribute("aria-expanded", "true");
+      var pick = t.length > 1 ? h("select", { "aria-label": "Which number" }, t.map(function (x, i) { return h("option", { value: i, text: x.var.replace(/_/g, " ") + " " + x.op + " " + x.value }); })) : null;
+      var input = h("input", { type: "number", step: "any", "aria-label": "New number", placeholder: "New number, now " + t[0].value, required: true });
+      form = h("form", { class: "change", onsubmit: function (e) {
+        e.preventDefault();
+        var x = t[pick ? +pick.value : 0], was = x.var + " " + x.op + " " + x.value;
+        $("ask-input").value = "In " + S.id + ", rule " + r.id + ": change " + was + " to " + x.var + " " + x.op + " " + input.value + ". Propose it as a revision for me to approve.";
+        form.remove(); form = null; btn.setAttribute("aria-expanded", "false");
+        $("ws-ask").scrollIntoView({ block: "center" }); send();
+      } }, pick, input, h("button", { type: "submit", class: "btn small", text: "Ask the agent" }));
+      if (pick) pick.addEventListener("change", function () { input.placeholder = "New number, now " + t[+pick.value].value; });
+      btn.closest("li").appendChild(form); input.focus();
+    });
+    return btn;
   }
   function rules() {
     var root = V.clear($("ws-rules")), d = S.d;
-    if (!d.rules.length) { root.appendChild(h("p", { class: "v-empty", text: "No rules yet. Ask the agent to add one." })); return; }
-    var tb = h("tbody");
-    d.rules.forEach(function (r) {
+    if (!d.rules.length) { root.appendChild(h("p", { class: "empty", text: "No rules yet. Ask the agent to add one." })); return; }
+    root.appendChild(h("ul", { class: "rows" }, d.rules.map(function (r) {
       var rearm = null;
       if (r.state !== "armed") {
         rearm = h("form", { method: "post", action: "/strategies/" + encodeURIComponent(d.id) + "/rules/" + encodeURIComponent(r.id) + "/rearm",
           onsubmit: function (e) { if (!confirm("Re-arm " + r.id + "? It becomes eligible to fire, and place an order, again.")) e.preventDefault(); } },
-          h("button", { type: "submit", class: "v-btn small", text: "Re-arm" }));
+          h("button", { type: "submit", class: "link s", text: "Re-arm" }));
       }
-      tb.appendChild(h("tr", null,
-        h("td", null, h("b", { text: r.id }), h("div", { class: "mute", style: "font-size:11.5px", title: r.type === "hard" ? "Precise term: hard rule" : "Precise term: soft rule", text: (r.type === "hard" ? "Acts directly" : "Agent reviews first") + (r.rearm_minutes ? ", re-arms after " + r.rearm_minutes + "m" : ", fires once") })),
-        h("td", null, h("div", { class: "v-code", style: "font-size:12px", text: r.condition }),
-          h("div", { style: "margin-top:3px" }, r.thresholds.map(function (t) { return thresholdChip(r, t); }))),
-        h("td", { text: r.action }),
-        h("td", null, h("span", { class: "rule-state " + r.state, text: r.state }), rearm),
-        h("td", { class: "mute" }, r.last_fire ? V.when(r.last_fire) : "Never", r.fires_today ? h("div", { text: r.fires_today + " today" }) : null)));
-    });
-    root.appendChild(h("div", { style: "overflow-x:auto" }, h("table", { class: "v-table" },
-      h("thead", null, h("tr", null, ["Rule", "When", "Then", "State", "Last triggered"].map(function (x) { return h("th", { text: x }); }))), tb)));
+      var how = (r.type === "hard" ? "Acts directly" : "The agent reviews it first") + (r.rearm_minutes ? ", re-arms after " + r.rearm_minutes + " minutes" : ", fires once");
+      return h("li", null,
+        h("div", null, V.sentence(r), r.sentence ? h("details", null, h("summary", { text: how }), h("p", null, "Exact rule, " + r.id + ": ", h("code", { text: r.condition }), " → " + r.action)) : h("p", { class: "s mute", text: how })),
+        h("div", { class: "r" }, h("div", { class: "st" + (r.state === "triggered" ? " fired" : ""), text: V.cap(r.state) }),
+          r.last_fire ? h("div", { class: "s mute", text: "Last triggered " + V.when(r.last_fire) + (r.fires_today > 1 ? ", " + r.fires_today + " today" : "") }) : null, h("div", { class: "row", style: "justify-content:flex-end" }, rearm, change(r))));
+    })));
   }
   function fires() {
     var root = V.clear($("ws-fires")), f = S.d.fires;
-    $("fires-count").textContent = f.length ? f.length + " fires" : "";
-    if (!f.length) { root.appendChild(h("p", { class: "v-empty", text: "No rule has fired yet." })); return; }
-    root.appendChild(h("ul", { class: "feed" }, f.slice(0, 50).map(function (x) {
+    $("fires-count").textContent = f.length ? String(f.length) : "";
+    if (!f.length) { root.appendChild(h("p", { class: "empty", text: "No rule has fired yet." })); return; }
+    root.appendChild(h("ul", { class: "rows" }, f.slice(0, 50).map(function (x) {
       var dayIso = new Date(x.ts).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-      return h("li", null, h("span", { class: "tm", text: V.day(x.ts) }),
-        h("div", null, h("div", { class: "ti", text: x.rule_id + " fired at " + V.clock(x.ts) }),
-          h("div", { class: "de" }, h("a", { href: "/day/" + dayIso, style: "color:var(--v-focus)", text: "What happened that day" }))));
+      return h("li", null, h("div", { text: V.words(x.rule_id) }), h("a", { class: "s", href: "/day/" + dayIso, title: "What happened that day", text: V.day(x.ts) + ", " + V.clock(x.ts) }));
     })));
   }
   function thesis() {
-    var d = S.d, root = V.clear($("ws-thesis"));
-    root.appendChild(h("div", { class: "v-agent-voice", text: d.thesis || "No thesis written yet." }));
-    if (d.review && d.review.invalidation) root.appendChild(h("p", { style: "font-size:12.5px;margin:8px 0 0" }, h("b", { text: "Invalidation: " }), d.review.invalidation));
+    var d = S.d, root = V.clear($("ws-thesis")), inv = d.review && d.review.invalidation;
+    root.appendChild(h("p", { class: "prose pre", text: d.thesis || "No thesis written yet." }));
+    if (inv && (d.thesis || "").indexOf(inv) < 0) root.appendChild(h("p", { class: "prose", style: "margin-top:8px" }, h("b", { text: "What would change this: " }), inv));
     var p = d.position_plan, plan = V.clear($("ws-plan")), bits = [];
-    if (p.target_weight) bits.push("target " + V.pct(p.target_weight * 100) + " of equity");
+    if (p.target_weight) bits.push("target " + V.pct(p.target_weight * 100) + " of the account");
     if (p.target_value) bits.push("target " + V.money(p.target_value, 0));
     if (p.max_weight) bits.push("never above " + V.pct(p.max_weight * 100));
     if (p.max_value) bits.push("never above " + V.money(p.max_value, 0));
-    plan.appendChild(h("div", { class: "ink2", style: "font-size:12.5px", text: "Position plan: " + (bits.join(", ") || "none") + "." + (d.review && d.review.cadence ? " Reviewed " + d.review.cadence + "." : "") }));
+    plan.textContent = "Position plan: " + (bits.join(", ") || "none") + "." + (d.review && d.review.cadence ? " Reviewed " + d.review.cadence + "." : "");
   }
   function pending() {
     var root = V.clear($("ws-pending")), p = S.d.pending;
-    if (!p.length) { root.appendChild(h("p", { class: "v-empty", text: "Nothing pending for this strategy." })); return; }
-    root.appendChild(h("ul", { class: "feed" }, p.map(function (x) {
-      return h("li", null, h("span", { class: "tm", text: "#" + x.id }),
-        h("div", null, h("div", { class: "ti", text: x.kind === "strategy_revision" ? "Revision from " + x.source : x.action + " (" + x.rule_id + ")" }),
-          h("div", { class: "de" }, h("a", { href: "/#tab=pending", style: "color:var(--v-focus)", text: "Decide on the Desk" }))));
-    })));
+    p.forEach(function (x) {
+      root.appendChild(h("a", { class: "card-row", href: "/reviews#review-" + x.id },
+        h("span", { class: "t", text: x.kind === "strategy_revision" ? "A change to this strategy waits for you" : "An order waits for you: " + x.action }), h("span", { class: "w", text: "Decide" })));
+    });
   }
   function versions() {
     var root = V.clear($("ws-versions")), v = S.d.versions;
-    if (!v.length) { root.appendChild(h("p", { class: "v-empty", text: "No saved versions yet." })); return; }
-    root.appendChild(h("ul", { class: "feed" }, v.map(function (x) {
-      return h("li", null, h("span", { class: "tm", text: V.day(x.ts) }),
-        h("div", null, h("div", { class: "ti" }, h("a", { href: "#", text: x.reason || "Saved", onclick: function (e) { e.preventDefault(); showVersion(x.id); } })),
-          h("div", { class: "de", text: V.clock(x.ts) + ", file version " + x.version })));
+    if (!v.length) { root.appendChild(h("p", { class: "empty", text: "No saved versions yet." })); return; }
+    root.appendChild(h("ul", { class: "rows" }, v.map(function (x) {
+      return h("li", null, h("div", null, h("button", { type: "button", class: "link", style: "text-align:left;justify-content:flex-start;padding:0", text: x.reason || "Saved", onclick: function () { showVersion(x.id); } })),
+        h("div", { class: "r s mute", title: V.clock(x.ts), text: "v" + x.version + ", " + V.day(x.ts) }));
     })));
   }
   function showVersion(row) {
     V.api("/strategies/" + encodeURIComponent(S.id) + "/versions/" + row).then(function (v) {
       var root = V.clear($("ws-version-diff"));
-      root.appendChild(h("div", { style: "font-size:12.5px;font-weight:600;margin-top:6px", text: "Version " + v.version + (v.first ? " (first saved version)" : ": what changed") }));
+      root.appendChild(h("h3", { style: "margin:10px 0 6px", text: "Version " + v.version + (v.first ? " (first saved version)" : ": what changed") }));
       var lines = v.first ? v.content.split("\n").map(function (l) { return { text: l, op: " " }; }) : v.diff;
       root.appendChild(h("div", { class: "diff" }, lines.length ? lines.map(function (l) {
         return h("div", { class: l.op === "+" ? "add" : l.op === "-" ? "del" : l.op === "@" ? "op-at" : "", text: l.text });
@@ -123,12 +119,12 @@
       var steps = h("div", { class: "steps" }, h("div", { class: "step run" }, h("i"), "Thinking"));
       var body = h("div", { style: "white-space:pre-wrap" });
       var box = V.clear($("ask-out"));
-      box.appendChild(h("div", { class: "msg-u", style: "margin-bottom:8px", text: text }));
+      box.appendChild(h("div", { class: "msg-u", text: text }));
       box.appendChild(h("div", { class: "msg-a" }, steps, body));
       S.live = { id: r.turn_id, steps: steps, body: body, text: "" };
     }).catch(function (e) { $("ask-send").disabled = false; out("err", e.message); });
   }
-  function out(kind, text) { V.clear($("ask-out")).appendChild(h("div", { class: "v-flash " + kind, text: text })); }
+  function out(kind, text) { V.clear($("ask-out")).appendChild(h("div", { class: "flash-" + kind, text: text })); }
   function done() { if (S.live) S.live.steps.querySelectorAll(".step.run").forEach(function (s) { s.className = "step done"; }); }
   V.on("chat.tool", function (e) { if (S.live && e.turn_id === S.live.id) { done(); S.live.steps.appendChild(h("div", { class: "step run" }, h("i"), e.name.replace(/_/g, " "))); S.live.text = ""; } });
   V.on("chat.thinking", function (e) { if (S.live && e.turn_id === S.live.id) done(); });
@@ -138,8 +134,8 @@
     done(); var live = S.live; S.live = null; $("ask-send").disabled = false;
     V.api("/chat/history?limit=1").then(function (d) {
       var m = d.messages[d.messages.length - 1];
-      if (m && m.html) { V.clear(live.body).appendChild(h("div", { class: "v-md", html: m.html })); live.body.style.whiteSpace = "normal"; }
-      live.body.parentNode.appendChild(h("a", { href: "/#tab=chat", style: "color:var(--v-focus);font-size:12.5px", text: "Continue on the Desk" }));
+      if (m && m.html) { V.clear(live.body).appendChild(h("div", { class: "md", html: m.html })); live.body.style.whiteSpace = "normal"; }
+      live.body.parentNode.appendChild(h("a", { href: "/#tab=chat", class: "s", text: "Continue on the Desk" }));
     });
     load();
   });
@@ -151,7 +147,7 @@
     S.id = $("ws").getAttribute("data-strategy");
     document.querySelectorAll("#range button").forEach(function (b) {
       b.addEventListener("click", function () {
-        document.querySelectorAll("#range button").forEach(function (x) { x.classList.toggle("on", x === b); });
+        document.querySelectorAll("#range button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
         S.days = +b.getAttribute("data-days"); chart();
       });
     });

@@ -1,49 +1,34 @@
 {% extends "base_v2.html" %}
 {% block title %}Memory · AllPath Trade{% endblock %}
 {% block content %}
-<main class="page cl memory-page">
-<div class="page-head">
-  <h1>Memory</h1>{% include "_account_chip.html" %}
-  <span class="grow"></span>
-  <a class="v-btn small ghost" href="/chat">Talk to the agent</a>
-</div>
-<p class="hint">Memory is written by the agent during consolidation, and every write is scanned for injected instructions. To change something, tell the agent in Chat.</p>
-
-<div class="tabs">
-  <a href="/memory?tab=profile" class="tab-link{% if active_tab == 'profile' %} on{% endif %}">Profile</a>
-  <a href="/memory?tab=strategy" class="tab-link{% if active_tab == 'strategy' %} on{% endif %}">Strategy</a>
-  <a href="/memory?tab=stock" class="tab-link{% if active_tab == 'stock' %} on{% endif %}">Stocks</a>
-  <a href="/memory?tab=lesson" class="tab-link{% if active_tab == 'lesson' %} on{% endif %}">Lessons</a>
-  <a href="/memory?tab=changes" class="tab-link{% if active_tab == 'changes' %} on{% endif %}">Changes</a>
-</div>
-
+<main class="page narrow memory-page">
+<a class="crumb" href="/chat">Agent</a>
+<div class="page-head"><h1>Memory</h1>{% include "_account_chip.html" %}</div>
+<p class="lead">What the agent remembers about you, your strategies and each stock. It writes these notes itself, and each one is checked for hidden instructions before it is saved. To change something, tell the agent in Chat.</p>
+<div class="filters"><div class="seg">
+  <a href="/memory?tab=profile" class="{% if active_tab == 'profile' %}on{% endif %}">Profile</a>
+  <a href="/memory?tab=strategy" class="{% if active_tab == 'strategy' %}on{% endif %}">Strategy</a>
+  <a href="/memory?tab=stock" class="{% if active_tab == 'stock' %}on{% endif %}">Stocks</a>
+  <a href="/memory?tab=lesson" class="{% if active_tab == 'lesson' %}on{% endif %}">Lessons</a>
+  <a href="/memory?tab=changes" class="{% if active_tab == 'changes' %}on{% endif %}">Changes</a>
+</div></div>
 {% if active_tab == 'changes' %}
 <h2>Recent changes</h2>
 {% if log %}
-<div class="v-panel table-scroll">
-<table>
-  <tr><th>When</th><th>Layer</th><th>Action</th><th>Content</th></tr>
+<ul class="rows">
   {% for r in log %}
-  <tr>
-    <td class="muted">{{ r['ts'] | ago }}</td>
-    <td>{{ r['layer'] }}{% if r['key'] %} / {{ r['key'] }}{% endif %}</td>
-    <td>{{ r['action'] }}</td>
-    <td class="muted">{{ (r['after'] or '')[:120] }}</td>
-  </tr>
+  <li><div><b>{{ r['layer'] | label }}{% if r['key'] %}, {{ r['key'] }}{% endif %}</b><p class="ink2">{{ (r['after'] or '')[:120] }}</p></div><div class="r s mute">{{ r['action'] }}<br>{{ r['ts'] | ago }}</div></li>
   {% endfor %}
-</table>
-</div>
-{% else %}<p class="muted">Nothing recorded yet.</p>{% endif %}
+</ul>
+{% else %}<p class="empty">Nothing recorded yet.</p>{% endif %}
 {% else %}
-<div class="mem-grid">
 {% for layer in layers %}
-<section class="v-panel mem-layer">
+<section class="sec mem-layer">
 <h2>{{ layer.title }}</h2>
-{% if layer.body.strip() %}<pre>{{ layer.body }}</pre>
-{% else %}<p class="muted">Empty.</p>{% endif %}
+{% if layer.body.strip() %}<div class="md prose" style="margin-top:8px">{{ layer.body | md }}</div>
+{% else %}<p class="empty">Empty.</p>{% endif %}
 </section>
 {% endfor %}
-</div>
 {% endif %}
 </main>
 {% endblock %}

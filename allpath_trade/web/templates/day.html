@@ -3,15 +3,11 @@
 {% block head %}<script src="/static/day.js?v={{ day_js_v }}" defer></script>{% endblock %}
 {% block content %}
 <main class="page" id="day" data-date="{{ date }}">
+  <a class="crumb" href="/timeline">Timeline</a>
   <div class="page-head">
-    <h1>{{ date_label }}</h1>
-    <span class="grow"></span>
-    <div class="daynav">
-      <a class="v-btn small ghost" href="/day/{{ prev }}">Previous day</a>
-      {% if next %}<a class="v-btn small ghost" href="/day/{{ next }}">Next day</a>{% endif %}
-      <a class="v-btn small ghost" href="/timeline">Timeline</a>
-    </div>
+    <h1>{{ date_label }}</h1><span class="grow"></span>
+    <a href="/day/{{ prev }}">Previous day</a>{% if next %}<a href="/day/{{ next }}">Next day</a>{% endif %}
   </div>
-  <div id="day-body"><p class="v-empty">Loading the day…</p></div>
+  <div id="day-body"><p class="empty">Loading the day…</p></div>
 </main>
 {% endblock %}

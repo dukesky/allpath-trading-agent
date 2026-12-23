@@ -1,55 +1,19 @@
 {% extends "base_v2.html" %}
 {% block title %}{{ report['date'] }} · Reports · AllPath Trade{% endblock %}
 {% block content %}
-<main class="page cl report-page">
-<div class="page-head">
-  <div>
-    <div class="mute" style="font-size:12.5px"><a href="/reports">Reports</a> · <a href="/day/{{ report['date'] }}">That day on the timeline</a></div>
-    <h1>{{ report['date'] }}</h1>
-  </div>
-  {% include "_account_chip.html" %}
-  <span class="grow"></span>
-  <a class="v-btn small ghost" href="/reports/{{ report['date'] }}/transcript">View reasoning</a>
-</div>
-<p class="muted">
-  {{ report['model'] }} · {{ report['created_at'] | ago }}
-  {% if report['status'] == 'failed' %}<span class="chip">failed</span>{% endif %}
-</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<div class="ws-grid">
-<div class="v-panel report-main">
-{% if report['summary'] %}<p class="report-lead">{{ report['summary'] }}</p>{% endif %}
-
-{# The daily reflection report is prompted to write plain text, but models
-   drift into Markdown anyway (headings, bold, tables) -- run the body
-   through the same escape-first renderer used for chat (see markdown.py).
-   Genuinely plain text still renders fine: it becomes a handful of plain
-   `<p>` paragraphs, so this is a strict readability upgrade, never a
-   regression for the plain-text-by-prompt case. #}
-<div class="report-body md v-agent-voice">{{ report['body'] | md }}</div>
-
-<p><a href="/reports/{{ report['date'] }}/transcript">View reasoning</a></p>
-</div>
-<div class="stack">
+<main class="page narrow report-page">
+<a class="crumb" href="/reports">Nightly reports</a>
+<div class="page-head" style="margin-bottom:8px"><h1>{{ report['date'] | long_date }}</h1>{% include "_account_chip.html" %}</div>
+<p class="s mute dotsep" style="margin-bottom:22px"><span>{{ report['created_at'] | ago }}</span><span>{{ report['model'] }}</span>{% if report['status'] == 'failed' %}<span class="chip down">failed</span>{% endif %}<a href="/day/{{ report['date'] }}">That day on the timeline</a><a href="/reports/{{ report['date'] }}/transcript">View reasoning</a></p>
+{% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
+{% if report['summary'] %}<p class="report-lead" style="font-size:20px;line-height:1.45;letter-spacing:-.01em;margin-bottom:22px">{{ report['summary'] }}</p>{% endif %}
+{# Escape-first renderer (markdown.py): plain text becomes paragraphs. #}
+<div class="report-body md prose">{{ report['body'] | md }}</div>
 {% if proposals %}
-<div class="v-panel">
-<div class="v-h"><h2>Strategy revision proposals</h2></div>
-{% for p in proposals %}
-<div class="card" style="margin:0 10px 8px">
-  <div class="row">
-    <strong>{{ p['strategy_id'] }}</strong>
-    <span class="chip">{{ p['status'] }}</span>
-    <span style="margin-left:auto"><a href="/reviews">View in Action needed</a></span>
-  </div>
-</div>
-{% endfor %}
-</div>
+<section class="sec"><h2>What it proposed</h2>
+<ul class="rows">{% for p in proposals %}<li><div><a href="/strategies/{{ p['strategy_id'] }}">{{ p['strategy_id'] | label }}</a></div><div class="r s mute">{{ p['status'] }}{% if p['status'] == 'pending' %}: <a href="/reviews">View in Action needed</a>{% endif %}</div></li>{% endfor %}</ul>
+</section>
 {% endif %}
-<div class="v-panel" style="padding:12px 14px;font-size:13px">
-  <p style="margin:0 0 8px">Questions about this review? The agent can explain any part of it.</p>
-  <a class="v-btn small" href="/chat">Ask the agent</a>
-</div>
-</div>
-</div>
+<p class="hint" style="margin-top:28px">Questions about this review? <a href="/chat">Ask the agent</a> to explain any part of it.</p>
 </main>
 {% endblock %}

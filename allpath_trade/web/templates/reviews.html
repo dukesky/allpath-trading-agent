@@ -1,46 +1,29 @@
 {% extends "base_v2.html" %}
 {% block title %}Action needed · AllPath Trade{% endblock %}
-{% block head %}<script src="/static/pages.js?v={{ pages_js_v }}" defer></script>{% endblock %}
-{# V2 frame only. The cards themselves (_review_card*.html) -- their
-   content, wording, order and buttons -- are unchanged. #}
 {% block content %}
-<main class="page cl reviews-page">
+<main class="page bare narrow reviews-page">
 <div class="page-head">
-  <h1>Action needed</h1>{% include "_account_chip.html" %}
-  {% if items %}<span class="v-chip you">{{ items | length }} waiting</span>{% endif %}
-  <span class="grow"></span>
-  <a class="v-btn small ghost" href="/">Back to the Desk</a>
+  <h1>Action needed</h1>{% if items %}<span class="count">{{ items | length }}</span>{% endif %}{% include "_account_chip.html" %}
 </div>
 {% include "_regime_banner.html" %}
-<p class="hint" style="margin-top:-6px"><a class="words-link" href="/help/words">What do these words mean?</a></p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if notice %}<p class="flash-ok">{{ notice }}{% if next_href %} <a href="{{ next_href }}">Open its strategy page</a>{% endif %}</p>{% endif %}
-<div class="page-grid">
-<div class="review-col">
-{% for item in items %}{% include ("_review_card_compact.html" if item.get('compact') else "_review_card.html") %}{% else %}
+{% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p class="flash-ok" role="status">{{ notice }}{% if next_href %} <a href="{{ next_href }}">Open its strategy page</a>{% endif %}</p>
+{% elif not error %}{% for item in recent if item.get('just_done') %}{% if loop.first %}<p class="flash-ok" role="status">{{ item['headline'] }}: {{ item['result'] }}</p>{% endif %}{% endfor %}{% endif %}
+<div class="stack-cards">
+{% for item in items %}{% include "_review_card.html" %}{% else %}
 <div class="card empty-state">
-  <p><strong>Nothing is waiting for you.</strong></p>
-  <p class="muted">When the agent proposes an order or a change to one of your strategies, it appears here with its
+  <h3>Nothing is waiting for you</h3>
+  <p>When the agent proposes an order or a change to one of your strategies, it appears here with its
   reasons. Nothing shown here happens until you press Approve.</p>
 </div>
 {% endfor %}
-
+</div>
+<p class="hint" style="margin:16px 6px">Not sure about one of these? <a href="/#tab=chat">Ask the agent</a> why it proposed it, or for a smaller size, before you decide. <a class="words-link" href="/help/words">What do these words mean?</a></p>
 {% if recent %}
-<h2>Resolved</h2>
-{% for item in recent %}{% include ("_review_card_compact.html" if item.get('compact') else "_review_card.html") %}{% endfor %}
+<h2 style="margin:36px 6px 12px">Resolved</h2>
+<div class="stack-cards">
+{% for item in recent %}{% include "_review_card.html" %}{% endfor %}
+</div>
 {% endif %}
-</div>
-<aside class="side stack">
-  <div class="v-panel" data-side="holdings">
-    <div class="v-h"><h2>Holdings</h2><span class="aside" data-side-count></span><span class="grow"></span><a class="aside" href="/dashboard">Portfolio</a></div>
-    <ul class="side-list" data-side-list><li class="v-empty">Loading…</li></ul>
-  </div>
-  <div class="v-panel" style="padding:12px 14px;font-size:13px">
-    <p style="margin:0 0 8px">Not sure about one of these? Ask the agent why it proposed it, or for a smaller size, before you decide.</p>
-    <a class="v-btn small" href="/chat">Ask the agent</a>
-    <a class="v-btn small ghost" href="/#tab=chat">On the Desk</a>
-  </div>
-</aside>
-</div>
 </main>
 {% endblock %}

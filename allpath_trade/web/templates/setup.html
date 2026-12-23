@@ -4,15 +4,15 @@
 {% block title %}Setup · AllPath Trade{% endblock %}
 {% block head %}<script src="/static/htmx.min.js?v={{ htmx_js_v }}" defer></script>{% endblock %}
 {% block content %}
-<main class="page cl setup-page">
+<main class="page setup-page">
 {# The first-run wizard (setup-wizard T3, reshaped by V2 track C). One page,
    three steps, `?step=N`. A step change is a plain GET; the only script is
    the one at the bottom that shows the fields for the option picked.
    `page="setup"` suppresses the "Setup incomplete" banner: a banner pointing
    at the page you are already on is noise. #}
 <div class="setup-wrap">
-<h1>Welcome to AllPath Trade</h1>
-<p class="muted setup-lead">Three short steps, about five minutes. You need one AI model key and nothing else: no broker account, no real money.</p>
+<h1 style="margin-bottom:10px">Welcome to AllPath Trade</h1>
+<p class="lead">Three short steps, about five minutes. You need one AI model key and nothing else: no broker account, no real money.</p>
 
 <ol class="setup-progress">
   {% for n, label in steps %}
@@ -22,7 +22,7 @@
   {% endfor %}
 </ol>
 
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if error %}<p class="flash-err" role="alert">{{ error }}</p>{% endif %}
 {% if llm_problem_line and step != 1 %}<p class="error" role="status" id="llm-problem">{{ llm_problem_line }} <a href="/settings#model">Open Settings</a></p>{% endif %}
 
 <section class="setup-step" data-step="{{ step }}">
@@ -31,7 +31,7 @@
 <h2>Step 1: connect an AI model</h2>
 <form method="post" action="/setup/step/1" id="llm-form">
   <div class="card">
-    <p class="muted">Your advisor needs an AI model to think with. Pick where it comes from.
+    <p>Your advisor needs an AI model to think with. Pick where it comes from.
     If you are not sure, choose OpenRouter: one key gives you every model, and you pay only for what you use
     (a few cents per conversation).</p>
 
@@ -87,7 +87,7 @@
               hx-params="llm_provider,llm_api_key,llm_base_url,llm_model"
               hx-target="#llm-test-result" hx-swap="innerHTML"
               hx-disabled-elt="this" hx-indicator="#llm-test-indicator">Test it</button>
-      <button class="primary" type="submit">Save and continue</button>
+      <button class="btn pri" type="submit">Save and continue</button>
       <span id="llm-test-indicator" class="htmx-indicator hint">Testing… this can take a few seconds.</span>
     </div>
     <div id="llm-test-result" aria-live="polite"></div>
@@ -119,8 +119,8 @@
       <p>The app keeps a practice account for you with virtual money. When you approve an order, the app fills it
       at the latest market price from Yahoo Finance (free, can be a few minutes behind). Nothing is sent to any broker.</p>
       {% if alpaca_ready and not practice_in_use %}
-      <label class="check-row" style="display:flex;gap:10px;align-items:flex-start;font-weight:400">
-        <input type="checkbox" name="confirm_switch" value="yes" style="margin-top:3px;width:auto">
+      <label class="check">
+        <input type="checkbox" name="confirm_switch" value="yes">
         <span>Yes, switch to the practice account. From now on the agent and the price watcher trade on the built-in practice account instead of your Alpaca account. Your strategies stay as they are, and you can switch back in Settings.</span></label>
       {% endif %}
       {% if practice_in_use %}<p class="hint">Your practice account is already open. A new amount applies only if you have not traded in it yet; to start over, use Settings.</p>{% endif %}
@@ -154,8 +154,8 @@
     </div>
 
     <div class="row" style="margin-top:16px">
-      <a class="button-link" href="/setup?step=1">Back</a>
-      <button class="primary" type="submit">Save and continue</button>
+      <a class="btn" href="/setup?step=1">Back</a>
+      <button class="btn pri" type="submit">Save and continue</button>
     </div>
   </div>
 </form>
@@ -180,7 +180,7 @@
   {% if llm_ready and account_ready %}<p>You are set up{% if practice_in_use %} with a practice account{% endif %}. Your advisor already knows this install, so there are no first questions to answer.</p>{% endif %}
   <div class="row" style="margin-top:16px">
     <form method="post" action="/setup/skip">
-      <button class="primary" type="submit">Go to the Desk</button>
+      <button class="btn pri" type="submit">Go to the Desk</button>
     </form>
   </div>
   {% else %}
@@ -194,7 +194,7 @@
   <p class="muted">It takes about five minutes. You can answer "not sure" to anything.</p>
   <div class="row" style="margin-top:16px">
     <form method="post" action="/setup/meet">
-      <button class="primary" type="submit"{{ '' if llm_ready else ' disabled' }}>{{ 'Continue the conversation' if interview == 'active' else 'Start the conversation' }}</button>
+      <button class="btn pri" type="submit"{{ '' if llm_ready else ' disabled' }}>{{ 'Continue the conversation' if interview == 'active' else 'Start the conversation' }}</button>
     </form>
     <form method="post" action="/setup/finish">
       <button type="submit">Skip the questions and look around</button>

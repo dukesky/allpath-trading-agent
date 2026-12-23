@@ -1,18 +1,18 @@
 {% extends "base_v2.html" %}
 {% block title %}Your plan · AllPath Trade{% endblock %}
 {% block content %}
-<main class="page" id="plan-page">
+<main class="page narrow" id="plan-page">
   <div class="page-head">
     <h1>Your plan</h1>
     <span class="grow"></span>
-    {% if weekly %}<a class="v-btn small ghost" href="/review/week/{{ weekly[0].week_end }}">Weekly review</a>{% elif flags.weekly_review %}<span class="mute" style="font-size:12.5px">Your first weekly review comes after Friday's close.</span>{% endif %}
+    {% if weekly %}<a href="/review/week/{{ weekly[0].week_end }}">Weekly review</a>{% elif flags.weekly_review %}<span class="mute">Your first weekly review comes after Friday's close.</span>{% endif %}
   </div>
-  {% if notice %}<p class="v-flash">{{ notice }}</p>{% endif %}
+  {% if notice %}<p class="flash-ok">{{ notice }}</p>{% endif %}
   {% include "_your_plan.html" %}
 
   {% if plan is not none and plan.pending_edits %}
-  <section class="v-panel" id="plan-edits">
-    <div class="v-h">Proposed changes to your plan</div>
+  <section class="sec" id="plan-edits">
+    <h2>Proposed changes to your plan</h2>
     <p class="mute">Nothing below is saved until you accept it.</p>
     {% for e in plan.pending_edits %}
     <div class="edit-row" id="plan-edit-{{ e.id }}">
@@ -21,55 +21,55 @@
         <ul class="plan-lines">{% for line in e.summary %}<li>{{ line }}</li>{% endfor %}</ul>
         {% if e.reason %}<p class="mute">Why: {{ e.reason }}</p>{% endif %}
       </div>
-      <form method="post" action="/plan/edits/{{ e.id }}/accept"><button class="v-btn small" type="submit">Accept</button></form>
-      <form method="post" action="/plan/edits/{{ e.id }}/decline"><button class="v-btn small ghost" type="submit">Decline</button></form>
+      <form method="post" action="/plan/edits/{{ e.id }}/accept"><button class="btn small pri" type="submit">Accept</button></form>
+      <form method="post" action="/plan/edits/{{ e.id }}/decline"><button class="btn small" type="submit">Decline</button></form>
     </div>
     {% endfor %}
   </section>
   {% endif %}
 
   {% if cooloffs %}
-  <section class="v-panel" id="plan-cooloffs">
-    <div class="v-h">Orders paused for a second look</div>
+  <section class="sec" id="plan-cooloffs">
+    <h2>Orders paused for a second look</h2>
     <p class="mute">You asked for these in chat. Each one was paused for a second look (the reasons are below), so no order card was made yet. It is your call: confirm to create the order card (you still approve it there), or drop it.</p>
     {% for k in cooloffs %}
     <div class="edit-row" id="cooloff-{{ k.id }}">
       <div>
         <b>{{ k.side|capitalize }} {{ k.ticker }}</b> {{ k.size_label }} <span class="mute">· asked {{ k.ts|local_date }}</span>
         <ul class="plan-lines">{% for line in k.shown %}<li>{{ line }}</li>{% endfor %}</ul>
-        {% if k.safety_head %}<p class="warnline safety-block">{{ k.safety_head }} Make it smaller, or <a href="/settings#brokerage">see your safety limits in Settings</a>.</p>{% elif k.safety %}<p class="warnline safety-block">{{ k.safety }}</p>{% endif %}
+        {% if k.safety_head %}<p class="caution safety-block">{{ k.safety_head }} Make it smaller, or <a href="/settings#brokerage">see your safety limits in Settings</a>.</p>{% elif k.safety %}<p class="caution safety-block">{{ k.safety }}</p>{% endif %}
       </div>
-      <form method="post" action="/plan/cooloffs/{{ k.id }}/confirm"><button class="v-btn small" type="submit">I still want it</button></form>
-      <form method="post" action="/plan/cooloffs/{{ k.id }}/drop"><button class="v-btn small ghost" type="submit">Drop it</button></form>
+      <form method="post" action="/plan/cooloffs/{{ k.id }}/confirm"><button class="btn small pri" type="submit">I still want it</button></form>
+      <form method="post" action="/plan/cooloffs/{{ k.id }}/drop"><button class="btn small" type="submit">Drop it</button></form>
     </div>
     {% endfor %}
   </section>
   {% endif %}
 
   {% if lessons is not none and (lessons.proposed or lessons.active) %}
-  <section class="v-panel" id="plan-lessons">
-    <div class="v-h">Lessons</div>
+  <section class="sec" id="plan-lessons">
+    <h2>Lessons</h2>
     {% for l in lessons.proposed %}
     <div class="edit-row" id="lesson-{{ l.id }}">
-      <div><span class="v-chip">Proposed</span> {{ l.text }} <span class="mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></div>
-      <form method="post" action="/plan/lessons/{{ l.id }}/accept"><button class="v-btn small" type="submit">Accept</button></form>
-      <form method="post" action="/plan/lessons/{{ l.id }}/decline"><button class="v-btn small ghost" type="submit">Decline</button></form>
+      <div><span class="mute">Proposed</span> {{ l.text }} <span class="mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></div>
+      <form method="post" action="/plan/lessons/{{ l.id }}/accept"><button class="btn small pri" type="submit">Accept</button></form>
+      <form method="post" action="/plan/lessons/{{ l.id }}/decline"><button class="btn small" type="submit">Decline</button></form>
     </div>
     {% endfor %}
     {% for l in lessons.active %}
     <div class="edit-row" id="lesson-{{ l.id }}">
       <div>{{ l.text }} <span class="mute">· {{ l.ts|local_date }}{% if l.source_label %} · from {{ l.source_label }}{% endif %}</span></div>
-      <form method="post" action="/plan/lessons/{{ l.id }}/retire"><button class="v-btn small ghost" type="submit">Retire</button></form>
+      <form method="post" action="/plan/lessons/{{ l.id }}/retire"><button class="btn small" type="submit">Retire</button></form>
     </div>
     {% endfor %}
   </section>
   {% endif %}
 
   {% if plan is not none %}
-  <section class="v-panel">
-    <div class="v-h">Profile notes</div>
+  <section class="sec">
+    <h2>Profile notes</h2>
     <p class="mute">Answers saved in your profile (for example from the first-run questions) can be turned into a proposed plan edit. You review it before anything is saved.</p>
-    <form method="post" action="/plan/import"><button class="v-btn small ghost" type="submit">Import from my profile notes</button></form>
+    <form method="post" action="/plan/import"><button class="btn small" type="submit">Import from my profile notes</button></form>
   </section>
   {% endif %}
 </main>
