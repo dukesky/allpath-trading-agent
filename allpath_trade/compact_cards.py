@@ -894,7 +894,7 @@ def revision_effect(doc: Any, *, price: Decimal, ctx: dict[str, Decimal],
 # ---------------------------------------------------------------------------
 
 def web_view(item: dict, *, effect: str = "") -> dict | None:
-    """What `_review_card_compact.html` shows first for a decorated review
+    """What `_review_card.html` shows first for a decorated review
     row (web/routes/reviews.py's `_decorate`): the same lines as the pushed
     card. None for a kind that has no compact card (a shadow ledger edit),
     which then renders with the classic template."""

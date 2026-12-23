@@ -77,8 +77,6 @@ main.desk { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1
 .brow .t i { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--wait); margin-left:7px; vertical-align:1px; }
 .brow .n { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-3); font-size:12px; }
 .brow .d { font-size:12px; }
-.wbar { display:block; grid-column:1/-1; width:100%; height:3px; border-radius:3px; background:var(--line); margin-top:7px; overflow:hidden; }
-.wbar i { display:block; height:100%; border-radius:3px; background:var(--ink-3); }
 
 .hero { display:flex; gap:16px 40px; align-items:flex-end; flex-wrap:wrap; }
 .hero .lab { color:var(--ink-3); margin-bottom:4px; }
@@ -111,6 +109,8 @@ main.desk { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1
 .lg { display:flex; gap:4px 16px; flex-wrap:wrap; font-size:12px; color:var(--ink-3); }
 .lg svg { width:12px; height:12px; margin-right:6px; vertical-align:-2px; }
 
+#holdings { container-type:inline-size; }
+@container (max-width:820px) { .hold .pc { display:block; font-size:12px; } .hold .nm { max-width:20ch; } }
 .hold td { padding-top:10px; padding-bottom:10px; }
 .hold tbody tr { cursor:pointer; transition:background var(--ease); }
 .hold tbody tr:hover .tk { text-decoration:underline; text-underline-offset:3px; }
@@ -317,7 +317,7 @@ body.plain .v-banner { padding-inline:max(20px, calc((100% - 620px) / 2)); paddi
 .choice-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
 .pill { display:inline-flex; align-items:center; gap:8px; margin:0; padding:7px 13px; border:1px solid var(--line); border-radius:var(--r-m); font-weight:400; cursor:pointer; }
 .pill:has(input:checked) { border-color:var(--ink); }
-.signup-steps, .setup-checklist, .first-steps { margin:12px 0; padding-left:20px; display:grid; gap:8px; color:var(--ink-2); }
+.signup-steps, .first-steps { margin:12px 0; padding-left:20px; display:grid; gap:8px; color:var(--ink-2); }
 .key-source { margin:4px 0 8px 40px; font-size:12px; color:var(--ink-3); }
 .setup-skip { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; margin-top:18px; }
 
@@ -420,6 +420,18 @@ body.plain .v-banner { padding-inline:max(20px, calc((100% - 620px) / 2)); paddi
 .find input { width:auto; } #tl-q { flex:1 1 220px; } #tl-ticker { flex:0 1 110px; } #tl-date { flex:0 0 150px; }
 .filters .check { margin:0; font-size:12px; }
 .feed .out { font-weight:400; color:var(--ink-3); margin-left:10px; font-size:12px; } .feed .out.wait { color:var(--wait); }
-@media (max-width:860px) { .mem-acts summary, .mem-acts .link { min-height:44px; display:flex; align-items:center; } #tl-ticker, #tl-date { flex:1 1 130px; } }
+@media (max-width:860px) { .mem-acts summary, .mem-acts .link { min-height:44px; display:flex; align-items:center; } #tl-ticker { flex:1 1 80px; min-width:0; } #tl-date { flex:0 0 150px; } }
 .weight-bar { width:110px; height:4px; margin:6px 0 0 auto; border-radius:2px; background:var(--raised); overflow:hidden; } .weight-bar i { display:block; height:100%; background:var(--series); }
 .acct-strats .dotsep { margin-top:2px; }
+.plot:has(> .empty) { height:auto !important; min-height:0; }
+@media (max-width:860px) { .side:has(.regime-chip) .v-brand { font-size:0; gap:0; } }
+
+/* Phone: everything that is tapped on its own is at least 44px tall. The
+   negative margins keep small links from pushing the text around them apart. */
+@media (max-width:860px) {
+  .side .acct-paper, .side .acct-shadow, .seg button, .seg a, .tog, .bench-chip, .example, .attach, .btn, main button.link { min-height:44px; }
+  .card summary, details.fold > summary, .rows summary, #settings-tabs summary, .block summary { padding-block:13px; }
+  .bench-add input, .bench-add button, .find input, .find .btn { min-height:44px; }
+  .crumb, .page-head > a:not(.btn), .sech > a, .qhead a, #rail-more, .words-link, a.s { display:inline-flex; align-items:center; min-height:44px; margin-block:-11px; }
+  #chat-form :is(textarea, input, button), #ask-form :is(textarea, button) { min-height:44px; }
+}

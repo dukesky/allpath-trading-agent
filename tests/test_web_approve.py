@@ -195,7 +195,7 @@ def test_post_approve_with_token_in_body_executes_and_burns_the_token(client, mo
 
     r = client.post(f"{approve_url(rid)}/approve", data={"k": token})
     assert r.status_code == 200
-    assert "Sent, not filled yet." in r.text  # what is known, not "Done"
+    assert "<h1>Sent, not filled yet</h1>" in r.text  # what is known, not "Done"
     assert len(executed) == 1
     assert executed[0].ticker == "AAPL"
 
@@ -235,7 +235,7 @@ def test_token_only_in_query_string_is_rejected_and_the_real_token_still_works(c
     assert "no longer valid" not in confirm.text.lower()
 
     ok = client.post(f"{approve_url(rid)}/approve", data={"k": token})
-    assert "Sent, not filled yet." in ok.text
+    assert "<h1>Sent, not filled yet</h1>" in ok.text
     assert client.app.state.holder.get().queue.get(rid)["status"] == "approved"
 
 

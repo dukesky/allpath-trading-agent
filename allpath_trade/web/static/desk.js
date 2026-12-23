@@ -97,10 +97,10 @@
       fig([h("span", { class: "wide", text: x.cash_flows === "unknown" ? "Change since " : "Total return since " }), h("span", { class: "phone", text: "Since " }), isoDate(x.start)], V.delta(x.return_amount, x.return_pct));
       if (vs) fig([h("span", { class: "wide", text: "Against the " }), h("span", { class: "phone", text: "vs " }), "S&P 500"],
         h("span", { class: vs.diff_pts > 0 ? "up" : vs.diff_pts < 0 ? "down" : "", title: "You " + V.pct(vs.account_change_pct, true) + ", S&P 500 " + V.pct(vs.change_pct, true) + ", " + isoDate(vs.start) + " to " + isoDate(vs.end), text: (vs.diff_pts > 0 ? "▲ " : vs.diff_pts < 0 ? "▼ " : "") + Math.abs(vs.diff_pts).toFixed(1) + " points" }));
-      if (x.note) notes.push(x.note);
-      if (!vs && x.sp500_note) notes.push(x.sp500_note);
+      if (x.note) notes.push(x.cash_flows === "unknown" ? "Deposits and withdrawals would count here as gains or losses." : x.note);
+      if (!vs) notes.push("No S&P 500 prices for these dates.");
     } else if (x && x.reason && !p.broker_error) notes.push("No total return yet: " + x.reason.charAt(0).toLowerCase() + x.reason.slice(1));
-    $("s-note").textContent = notes.join(" "); $("s-note").hidden = !notes.length;
+    $("s-note").textContent = notes.join(" "); $("s-note").title = x && x.available ? [x.note, x.sp500_note].join(" ").trim() : ""; $("s-note").hidden = !notes.length;
     if (p.cash !== null && p.cash !== undefined) fig("Cash", V.money(p.cash));
     if (p.buying_power !== null && p.buying_power !== undefined && p.cash !== null && Math.abs(p.buying_power - p.cash) >= 1) fig("Buying power", V.money(p.buying_power));
     var err = $("s-broker"); err.hidden = !p.broker_error; V.clear(err);
@@ -199,8 +199,8 @@
     var input = $("chat-input"); input.value = text; autosize(); input.focus();
   }
   function renderEmpty() {
-    var box = V.clear($("desk-empty")), none = S.loaded && !items().length;
-    box.hidden = !none; $("perf").hidden = none;
+    var box = V.clear($("desk-empty")), none = S.loaded && !items().length && !(S.snap && S.snap.broker_error);
+    box.hidden = !none; $("perf").hidden = none || !!(S.snap && S.snap.broker_error && !items().length);
     if (!none) return;
     var setupOpen = S.onboarding && S.onboarding.show && !S.onboarding.required_all_done;
     box.appendChild(h("section", { class: "sec" }, h("h2", { text: "Start here" }),
@@ -529,7 +529,7 @@
       S.live = null;
       if (d.in_flight) startLive({ turn_id: d.in_flight.id, text: d.in_flight.text }, true);
       scrollChat();
-    });
+    }).catch(function (e) { V.clear($("chat-log")).appendChild(h("p", { class: "flash-err", text: "Could not load the conversation: " + e.message + "." })); });
   }
   function startLive(ev, fromHistory) {
     if (S.live && S.live.id === ev.turn_id) return;
@@ -709,7 +709,7 @@
     readHash(); place();
     document.addEventListener("visibilitychange", function () { if (!document.hidden) loadPlan(); });
     window.addEventListener("pageshow", function (e) { if (e.persisted) loadPlan(); });
-    function moved() { var t = S.ticker, st = S.strategy; readHash(); if (t !== S.ticker || st !== S.strategy) show(); }
+    function moved() { var t = S.ticker, st = S.strategy; readHash(); if (t !== S.ticker || st !== S.strategy) { S.open = null; show(); } }
     window.addEventListener("hashchange", moved); window.addEventListener("popstate", moved);
     phone.addEventListener("change", function () { place(); setTab($("desk").getAttribute("data-tab"), true); });
     document.querySelectorAll("[data-tabbtn]").forEach(function (b, i, all) {

@@ -137,8 +137,7 @@ td.num { white-space:nowrap; }
    One card for everything that waits on the owner: the Desk, Action needed
    and the approve link. Sentence, reason, warnings, buttons, then detail. */
 .card { background:var(--sheet); border-radius:var(--r-l); padding:18px 18px 16px; box-shadow:var(--lift); min-width:0; }
-.card h3, .card .card-title { display:block; font-size:20px; font-weight:500; letter-spacing:-.02em; line-height:1.25; overflow-wrap:anywhere; }
-.card .card-title > strong { font-weight:500; }
+.card h3 { display:block; font-size:20px; font-weight:500; letter-spacing:-.02em; line-height:1.25; overflow-wrap:anywhere; }
 .card .src { display:flex; align-items:baseline; gap:5px; font-size:12px; color:var(--ink-3); margin-bottom:6px; flex-wrap:wrap; }
 .card .src > span:first-letter, .card .src::first-letter { text-transform:uppercase; }
 .card .src::before { margin-right:3px; content:""; width:7px; height:7px; border-radius:50%; background:var(--wait); align-self:center; flex:none; }

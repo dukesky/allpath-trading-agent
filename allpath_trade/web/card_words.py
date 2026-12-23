@@ -70,7 +70,7 @@ def change_lines(old_yaml: str, new_yaml: str, *, is_new: bool = False) -> list[
             one = _ONE_NUMBER.match(m["rest"])
             rest = f"{one['old']} to {one['new']}" if one else m["rest"]
             text = f"{label(m['id'])}: {rest}"
-        out.append(text.replace(" → ", " to "))
+        out.append(text[:1].upper() + text[1:].replace(" → ", " to "))
     return out
 
 

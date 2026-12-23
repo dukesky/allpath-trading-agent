@@ -86,7 +86,7 @@
     var root = V.clear($("ws-pending")), p = S.d.pending;
     p.forEach(function (x) {
       root.appendChild(h("a", { class: "card-row", href: "/reviews#review-" + x.id },
-        h("span", { class: "t", text: x.kind === "strategy_revision" ? "A change to this strategy waits for you" : "An order waits for you: " + x.action }), h("span", { class: "w", text: "Decide" })));
+        h("span", { class: "t", text: x.kind === "strategy_revision" ? "A change to this strategy waits for you" : "An order waits for you: " + String(x.action).replace(/\$(\d{4,})/g, function (_, n) { return "$" + Number(n).toLocaleString("en-US"); }) }), h("span", { class: "w", text: "Decide" })));
     });
   }
   function versions() {

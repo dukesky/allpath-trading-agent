@@ -381,7 +381,7 @@ def _attach_revision_diffs(c, items: list[dict]) -> None:
 def _attach_compact(b, settings: object, items: list[dict]) -> None:
     """Compact cards (allpath_trade/compact_cards.py): for a row whose
     account has COMPACT_CARDS on, add `item["compact"]` and the page renders
-    it with `_review_card_compact.html`. Off, no key is added and the row
+    it with `_review_card.html`. Off, no key is added and the row
     renders with the classic template exactly as before. "Effect now" is a
     read-only dry run by the account's sentinel, for pending revisions."""
     for item in items:

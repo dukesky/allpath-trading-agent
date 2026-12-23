@@ -80,7 +80,7 @@
     } else if (opts.method) { init.method = opts.method; }
     return fetch(url, init).then(function (r) {
       if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); throw new Error("signed out"); }
-      return r.json().then(function (j) { if (!r.ok && !opts.allowError) { var e = new Error(j.detail || j.error || ("HTTP " + r.status)); e.status = r.status; e.body = j; throw e; } j._status = r.status; return j; });
+      return r.json().catch(function () { return { detail: "the server had an error (" + r.status + ")" }; }).then(function (j) { if (!r.ok && !opts.allowError) { var e = new Error(j.detail || j.error || ("HTTP " + r.status)); e.status = r.status; e.body = j; throw e; } j._status = r.status; return j; });
     });
   }
   /* Approve and reject go through the form endpoints. Approve answers with
@@ -206,17 +206,21 @@
     return h("span", null, cap(r.action) + " when ", h("code", { text: r.condition }));
   }
   /* The price levels in a strategy's rules. A gain or loss rule becomes a
-     price through the average cost, when there is one. */
+     price through the average cost, when there is one. When one rule needs
+     two of them at once, the level is where both hold. */
   function levels(rules, avg) {
     var out = [];
     (rules || []).forEach(function (r) {
+      var mine = {}, either = /\bor\b/.test(r.condition || "");
       (r.thresholds || []).forEach(function (t) {
         var price = t.var === "price" ? t.value : t.var === "pnl_pct" && avg ? avg * (1 + t.value / 100) : null;
         if (!(price > 0) || t.op === "==") return;
         var below = t.op.charAt(0) === "<", act = String(r.action).toLowerCase();
         var kind = act.indexOf("sell") === 0 ? (below ? "stop" : "take") : act.indexOf("buy") === 0 ? "buy" : "note";
         var name = kind === "stop" ? "Stop" : kind === "take" ? "Take profit" : kind === "buy" ? (below ? "Buy below" : "Buy above") : (below ? "Below" : "Above");
-        out.push({ kind: kind, below: below, price: price, name: name, rule: r.id, state: r.state });
+        var was = mine[below];
+        if (was && !either) { was.price = below ? Math.min(was.price, price) : Math.max(was.price, price); return; }
+        out.push(mine[below] = { kind: kind, below: below, price: price, name: name, rule: r.id, state: r.state });
       });
     });
     return out;
@@ -241,11 +245,11 @@
       bed.appendChild(h("i", { class: "z " + l.kind + " " + (l.below ? "below" : "above"), style: "width:" + (l.below ? x : 100 - x).toFixed(2) + "%" }));
     });
     box.appendChild(h("i", { class: "now" }));
-    var last = -100;
+    var last = -100, gap = window.matchMedia("(max-width: 860px)").matches ? 32 : 17;
     lv.slice().sort(function (a, b) { return a.price - b.price; }).forEach(function (l) {
       var x = at(l.price), off = Math.abs(l.price / price - 1) * 100 > RANGE;
       var edge = x < 14 ? "a0" : x > 84 ? "a1" : "", pos = edge === "a0" ? 0 : edge === "a1" ? 100 : x;
-      if (pos - last < 17) return;  // a label that would sit on the one before it; the list below has every rule
+      if (pos - last < gap) return;  // a label that would sit on the one before it; the list below has every rule
       last = pos;
       box.appendChild(h("span", { class: "lb " + edge, style: "left:" + pos + "%", text: (off && x < 50 ? "← " : "") + l.name + " " + short(l.price) + (off && x > 50 ? " →" : "") }));
     });

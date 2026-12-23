@@ -14,7 +14,7 @@
     <div class="card done">
       {% if account %}<div class="src"><span class="chip {{ 'chip-shadow' if account == 'shadow' else 'chip-paper' }}">{{ account | capitalize }}</span> account</div>{% endif %}
       <h1>{{ title }}</h1>
-      <p class="{{ 'flash-err' if not ok else 'flash-ok' if title == 'Done' else 'notice' }}" style="margin:0">{{ message }}</p>
+      <p class="{{ 'flash-err' if not ok else 'flash-ok' if title == 'Done' else 'notice' }}" style="margin:0">{{ message[(title ~ '. ')|length:] if message.startswith(title ~ '. ') else message }}</p>
       {% if burned %}
       <p class="note">This link has now been used and won't work again. Open the
       AllPath Trade dashboard for more detail.</p>
