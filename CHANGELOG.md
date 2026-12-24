@@ -47,6 +47,8 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   - Memory works for tickers with a dot, such as BRK.B.
   - Demo fills move the sample shares and cash, and a reopened demo folder
     keeps them. Settings shows the port the demo really uses.
+  - The demo dates its sample prices by New York time, so its figures agree in
+    the evening too.
   - "Skip for now" on step 1 of setup goes to step 2 instead of leaving setup.
   - Recent trades are in date order, a wrapped bullet stays one bullet, and a
     day with only quiet events no longer says nothing happened.

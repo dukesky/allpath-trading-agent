@@ -345,3 +345,14 @@ def test_a_reused_demo_folder_never_shows_its_token_to_other_machines(tmp_path, 
     with TestClient(app) as client:
         assert "<code>demo</code>" not in client.get("/login").text
         assert "<code>demo</code>" not in client.post("/login", data={"token": "x"}).text
+
+
+def test_sample_prices_carry_new_yorks_date_in_the_evening():
+    from datetime import UTC, datetime
+
+    from allpath_trade.demo import _last_close
+
+    evening = datetime(2026, 12, 24, 0, 23, tzinfo=UTC)  # 19:23 on Dec 23 in New York
+    assert _last_close(evening) == datetime(2026, 12, 23, 20, tzinfo=UTC)
+    assert _last_close(datetime(2026, 7, 2, 3, 59, tzinfo=UTC)).day == 1  # summer time
+    assert _last_close(datetime(2026, 12, 23, 15, tzinfo=UTC)).day == 23

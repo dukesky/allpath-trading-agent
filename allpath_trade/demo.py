@@ -38,6 +38,7 @@ from collections.abc import MutableMapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from allpath_trade.broker.base import (
     Account,
@@ -54,6 +55,15 @@ from allpath_trade.data.base import Bar, DataSource, Quote
 DEMO_PORT = 8790
 DEMO_TOKEN = "demo"
 SEEDED_KEY = "demo_seeded"
+
+
+def _last_close(now: datetime | None = None) -> datetime:
+    """The sample data's "today": 20:00 UTC on New York's calendar date. The
+    UTC date is already tomorrow every evening in New York, which would put the
+    sample prices a day ahead of the pages that show them."""
+    et = (now or datetime.now(UTC)).astimezone(ZoneInfo("America/New_York"))
+    return datetime(et.year, et.month, et.day, 20, tzinfo=UTC)
+
 
 # Settings fields that reach anything outside this process. Matched
 # case-insensitively against the environment, the way pydantic-settings
@@ -165,7 +175,7 @@ class DemoData(DataSource):
         t = ticker.strip().upper()
         self.get_quote(t)  # unknown tickers raise
         path = _sample_path(t)
-        today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
+        today = _last_close()
         bars = []
         for i in range(min(days, len(path) - 1) - 1, -1, -1):
             close, before = path[i], path[i + 1]
@@ -188,7 +198,7 @@ class DemoData(DataSource):
             except LookupError:
                 return []
         path = _pinned_walk(t, DEMO_BENCHMARKS[t], 0.007)
-        today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
+        today = _last_close()
         return [Bar(ts=today - timedelta(days=i), open=c, high=c, low=c, close=c, volume=0)
                 for i in range(min(days, len(path) - 1), -1, -1) for c in [path[i]]]
 
@@ -302,7 +312,7 @@ class DemoBroker(Broker):
     def get_equity_history(self, days: int) -> list[tuple[datetime, Decimal]]:
         end = self.get_account().equity
         start = Decimal(100000)
-        today = datetime.now(UTC).replace(hour=20, minute=0, second=0, microsecond=0)
+        today = _last_close()
         path = _pinned_walk("equity", {200: float(start), 130: 101600.0, 80: 99900.0,
                                        30: 102900.0, 0: float(end)}, 0.004)
         points = [(today - timedelta(days=i), Decimal(str(path[i])))
@@ -465,7 +475,7 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
     for i, (ticker, qty, price, sid, reason, when) in enumerate(fills, start=1):
         intent = OrderIntent(ticker=ticker, side=OrderSide.BUY, qty=qty,
                              reason=reason, strategy_id=sid)
-        ts = datetime.now(UTC) - timedelta(days=_FILL_DAYS[when])
+        ts = _last_close() - timedelta(days=_FILL_DAYS[when])
         order = Order(id=f"demo-seed-{i}", ticker=ticker, side=OrderSide.BUY,
                       qty=qty, notional=None, status=OrderStatus.FILLED,
                       filled_qty=qty, filled_avg_price=price,
@@ -530,7 +540,7 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
     strategies.record_fire("nvda-ai-infra", "add-on-pullback",
                            datetime.now(UTC) - timedelta(minutes=3))
 
-    yesterday = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+    yesterday = (_last_close() - timedelta(days=1)).date().isoformat()
     ReportStore(conn, account="paper").add(
         date=yesterday, body=REPORT_BODY,
         summary="Sample report: one confirm order and one stop revision await you",
