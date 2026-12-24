@@ -2,6 +2,56 @@
 
 All notable changes to allpath-trade. Dates are merge dates to `main`.
 
+## A new web interface, and controls that are only yours (unreleased)
+
+- **New front end on every page**: one design system, light or dark with your
+  system, a menu at the side (on a phone, a top bar and a bottom bar). The
+  Desk opens on the whole portfolio: value, total return, performance against
+  the S&P 500 and the Nasdaq 100, holdings, and where prices sit against your
+  rules. Choose a stock for its chart and rules. Action needed and the agent
+  share the column on the right. Rules read as sentences; one that could be
+  misread shows its exact condition instead. One decision card is used on the
+  Desk and the Action needed page.
+- **Who decides** (`allpath_trade/owner_controls.py`): set a strategy to
+  *Alerts only* (`notify`), *Ask me each time* (`confirm`) or *Runs by itself*
+  (`auto`) on the Desk or its own page. `auto` asks for confirmation and is
+  refused while the drawdown breaker is tripped. Each change is saved as a
+  strategy version. No agent tool, approve link or Telegram command can do it.
+- **Edit or forget one memory entry** on the Memory page. New text passes the
+  same safety screening as the agent's, an entry that changed in the meantime
+  is refused, and `memory_log` records the change.
+- **Both controls are read-only once the account has a recorded paper
+  regime**, and the page says why.
+- **Timeline search**: by text or ticker, with a jump to a date. Each order is one
+  entry with its steps inside, small changes (memory notes, strategy saves) are
+  hidden until you ask for them, and an empty period says where the next entry
+  is. `GET /api/v1/events` takes the same filters.
+- **Total return** (`GET /api/v1/portfolio/return`): dollars and percent since
+  a stated date, and against the S&P 500 over the same dates. It counts from
+  the last time cash or holdings were changed by hand, says when a broker's
+  history cannot show deposits, and is left out when it cannot be worked out.
+  Holdings show their total gain.
+- **Approving says what really happened**: filled (shares and price), partly
+  filled, sent but not filled yet, or not placed and why. The approve endpoint
+  returns the same as fields when asked for JSON.
+- **Fixed: a second click could approve the next item.** A decided card stays
+  in its place, and for one second after a decision the other cards ignore
+  clicks.
+- **Other fixes**
+  - A strategy change that can no longer apply offers only Reject.
+  - Partly filled orders whose rest was cancelled show as partial fills;
+    today's gain on shares bought today counts from what they cost; an option
+    contract counts as 100 shares.
+  - A new strategy waiting for approval is described as a draft instead of
+    "not found".
+  - Memory works for tickers with a dot, such as BRK.B.
+  - Demo fills move the sample shares and cash, and a reopened demo folder
+    keeps them. Settings shows the port the demo really uses.
+  - "Skip for now" on step 1 of setup goes to step 2 instead of leaving setup.
+  - Recent trades are in date order, a wrapped bullet stays one bullet, and a
+    day with only quiet events no longer says nothing happened.
+- **README and docs**: new pictures and recordings from the demo.
+
 ## A demo you can open in one command, and a shorter README (unreleased)
 
 - **`allpath-trade demo` opens your browser already signed in**, like `start`

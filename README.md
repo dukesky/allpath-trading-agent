@@ -29,7 +29,7 @@ A personal stock assistant that runs on your own computer. You talk to it, it wr
 ---
 
 <p align="center">
-  <img src="docs/images/demo/desk-tour-en.gif" alt="NVDA falls through the add level at 215 on the chart; an order card appears with the agent's reasons; the user presses Approve; the fill shows up on the chart." width="880">
+  <img src="docs/images/demo/desk-tour-en.gif" alt="NVDA falls through the buy level at 215 on the chart; an order card appears with the rule and the agent's reasons; the user presses Approve; the card says Filled and the fill shows up on the chart." width="880">
 </p>
 <p align="center"><sub>Recorded from the demo below: sample data, simulated account.</sub></p>
 
@@ -44,7 +44,7 @@ uvx --from git+https://github.com/dukesky/allpath-trading-agent allpath-trade de
 It opens in your browser, already signed in, on a sample portfolio: a rule has just fired, an order is waiting for your decision, and last night's review wants to move a stop. Approve something, reject something, ask why. The demo runs in its own temporary folder on sample prices, and nothing reaches a broker. With no AI key in your shell, the chat answers a few suggested questions from a script.
 
 <p align="center">
-  <img src="docs/images/demo/desk.png" alt="The Desk: account and performance on the left, the NVDA chart with its add and stop levels in the middle, the waiting order card and the agent chat on the right. Sample data." width="900">
+  <img src="docs/images/demo/desk.png" alt="The Desk: the menu and holdings on the left; in the middle the account's value, total return, performance against the S&P 500 and Nasdaq 100, holdings, and where prices sit against the rules; on the right an order waiting for Approve or Reject. Sample data." width="900">
 </p>
 
 ## What it does
@@ -53,7 +53,7 @@ It opens in your browser, already signed in, on a sample portfolio: a rule has j
 - **Plain code watches the price.** Rules are checked every hour while the market is open, or as often as you set. No AI model is involved, so watching costs nothing.
 - **It comes to you when there is something to decide.** You get a card with the order, what triggered it, and what the agent thinks. Approve or Reject, on the web, in Telegram, or by a link you can switch on.
 - **You choose how much it does alone.** Each strategy is set to `notify` (tell me), `confirm` (ask me, the default) or `auto` (place the simulated order and send me a receipt).
-- **It reviews itself every night.** It checks the day against each plan, writes lessons to a memory you can open and read, and proposes changes to its own strategies. By default those wait for your approval too.
+- **It reviews itself every night.** It checks the day against each plan, writes lessons to a memory you can open, read and correct, and proposes changes to its own strategies. By default those wait for your approval too.
 
 It does not predict prices, and it does not promise returns.
 
@@ -90,7 +90,7 @@ The first run downloads what it needs, then opens the app in your browser, alrea
 2. **Choose an account.** The built-in practice account is ready at once: pick how much virtual cash to start with. (An Alpaca paper account is an optional upgrade you can add later in Settings.)
 3. **Meet your advisor.** It asks seven short questions, one at a time: how long you are investing for, what you hope for, how big a loss you could sit through, the most one stock may take of your account, how much cash to keep, what you already own or follow, and how involved you want to be. Then it suggests a first short list and drafts a simple strategy for you to approve. You can skip the questions.
 
-After that you land on the Desk: your practice account on the left, the chart and rules in the middle, and on the right the things waiting for your decision and the conversation with your advisor. A short "Finish setting up" list on the Desk covers the optional extras (messages on your phone, email alerts, tracking what you hold at your real broker) for whenever you want them.
+After that you land on the Desk: the menu and your stocks on the left, your practice account in the middle, and on the right two tabs, the things waiting for your decision (Action needed) and the conversation with your advisor (Agent). Choose a stock to see its chart and rules. A short "Finish setting up" list on the Desk covers the optional extras (messages on your phone, email alerts, tracking what you hold at your real broker) for whenever you want them.
 
 To start it again later, run `uv run allpath-trade start` in the same folder. Your settings, strategies and practice account are kept in that folder.
 
@@ -102,7 +102,7 @@ To run it on a home server, with Docker, on your phone, or with an Alpaca paper 
 - **Every order passes a risk check written in plain code**: order size, position size, cash reserve, trades per day. No model can bypass it.
 - **Simulated accounts only.** Orders go to the built-in practice account or an Alpaca paper account. The risk check refuses any other broker.
 - **A drawdown breaker.** If the account falls 15% from its peak, every `auto` strategy drops back to asking you first.
-- **Only you can turn on `auto`.** The agent cannot promote its own strategies.
+- **Only you can turn on `auto`.** You choose who decides next to a strategy's rules, and the app asks you to confirm before a strategy may run by itself. The agent cannot promote its own strategies.
 - **Everything is written down.** Every trade, refusal and nightly review is kept in a local database and in files you can read.
 
 The full list, with the mechanism behind each point, is in [How it works](docs/how-it-works.md#safety-model). It also covers the architecture, the strategy format, options, the Shadow account for tracking what you hold elsewhere, and [how AllPath compares with TradingAgents, Freqtrade, Ghostfolio and others](docs/how-it-works.md#why-not-x).

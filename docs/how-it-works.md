@@ -57,20 +57,20 @@ It runs as the Python package **`allpath-trade`**: one process hosts the web UI,
 
 <table>
 <tr>
-<td width="50%"><img src="images/hackathon/strategies.png" alt="Strategies page — lifecycle badges, authorization tiers, rules at a glance"></td>
-<td width="50%"><img src="images/hackathon/chat.png" alt="Chat — the agent researches live data and drafts strategies with inline proposal cards"></td>
+<td width="50%"><img src="images/demo/strategies.png" alt="Strategies page: three sample strategies, each with who decides, its weight against the target, the nearest rule, and the price on a scale between its stop, buy and take-profit levels"></td>
+<td width="50%"><img src="images/demo/chat.png" alt="Agent page: a scripted demo answer explains why an NVDA order was proposed"></td>
 </tr>
 <tr>
-<td align="center"><sub><b>Strategies</b> — YAML documents with lifecycle badges, authorization tiers, armed/triggered rule states, and full version history</sub></td>
-<td align="center"><sub><b>Chat</b> — the same agent on web and Telegram; drafts and orders become approval cards, never direct writes</sub></td>
+<td align="center"><sub><b>Strategies</b> — who decides, the nearest rule and what is waiting, for each strategy; behind each one is a YAML document with its version history</sub></td>
+<td align="center"><sub><b>Agent</b> — the same agent on web and Telegram; drafts and orders become approval cards, never direct writes</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="images/hackathon/reports.png" alt="Reports — nightly reflection with full transcript replay"></td>
-<td width="50%"><img src="images/hackathon/memory.png" alt="Memory — four curated layers with change history"></td>
+<td width="50%"><img src="images/demo/reports.png" alt="One nightly report: day summary, a check of each strategy, lessons, and a proposed change waiting for approval"></td>
+<td width="50%"><img src="images/demo/memory.png" alt="Memory page, Lessons tab: one entry open for editing, with Edit and Forget"></td>
 </tr>
 <tr>
-<td align="center"><sub><b>Reports</b> — every nightly reflection: day summary, per-strategy check, lessons, revision proposals, and a replay of every tool call</sub></td>
-<td align="center"><sub><b>Memory</b> — profile / strategies / stock dossiers / lessons, tabbed, with an audited change log</sub></td>
+<td align="center"><sub><b>Nightly reports</b> — every nightly reflection: day summary, per-strategy check, lessons, revision proposals, and a replay of every tool call</sub></td>
+<td align="center"><sub><b>Memory</b> — profile / strategies / stock dossiers / lessons, tabbed; edit or forget any single entry, and every change is logged</sub></td>
 </tr>
 </table>
 
@@ -177,7 +177,7 @@ rules:
 Every change to a strategy file is versioned with its rationale. Strategy-parse validation enforces safety invariants at authoring time — e.g. option actions require `authorization: auto` + hard rules, and any strategy with option entries must carry `close_options` exit rules.
 
 <p align="center">
-  <img src="images/hackathon/strategy-detail.png" alt="Strategy detail — rules with armed/triggered state, version history with rationale" width="860">
+  <img src="images/demo/strategy-detail.png" alt="One strategy: where the price sits, who decides when a rule fires, the rules as sentences with their state, the thesis, and versions" width="860">
 </p>
 
 ## The Trading Loop
@@ -188,7 +188,7 @@ What happens when a rule fires, end to end:
 2. **Dispatch by (rule type × authorization)**:
    - `auto` + hard → execute now.
    - `auto` + soft → the **ReviewAgent** (a cheap model with read-only research tools) analyzes the trigger and approves or skips it, with its reasoning attached.
-   - `confirm` → queued to **Pending** with the ReviewAgent's analysis attached; you approve on web/Telegram (inline buttons) or via a tokenized approve-by-link from the push notification.
+   - `confirm` → queued under **Action needed** with the ReviewAgent's analysis attached; you approve on web/Telegram (inline buttons) or via a tokenized approve-by-link from the push notification.
    - `notify` → you get a notification; nothing else happens.
 3. **Option actions** resolve a concrete contract at trigger time through the MCP server (see below); stock actions become notional orders.
 4. **Risk gate** — deterministic checks no model can bypass: per-order value cap, resulting position weight cap, total options exposure cap, cash reserve, daily trade cap. Sells and closes are never blocked by value caps — reducing risk is always allowed.
@@ -196,7 +196,7 @@ What happens when a rule fires, end to end:
 6. **Notification receipt** goes to every configured channel, including for autonomous executions ("it traded without me" is exactly when you want to hear about it).
 
 <p align="center">
-  <img src="images/hackathon/pending.png" alt="Pending queue — approval cards with risk pre-checks and agent analysis" width="860">
+  <img src="images/demo/pending.png" alt="Action needed page: an NVDA order with its rule and the agent's analysis, and a stop change proposed by the nightly review, each with Approve and Reject" width="860">
 </p>
 
 ## Options Trading via Alpaca's MCP Server
@@ -235,20 +235,20 @@ Autonomy in AllPath is **per-strategy, explicit, and graduated** — not a globa
 | Tier | Trigger behavior | Who decides |
 |---|---|---|
 | `notify` | You get a push; nothing executes | You, out of band |
-| `confirm` *(default)* | Queued to Pending with agent analysis attached | You, one tap |
+| `confirm` *(default)* | Queued under Action needed with agent analysis attached | You, one tap |
 | `auto` + soft rule | ReviewAgent researches, then approves or skips | A cheap LLM, journaled |
 | `auto` + hard rule | Executes immediately through the risk gate | Plain code |
 
-Promoting a strategy to `auto` is guarded everywhere: proposal cards warn loudly, the nightly reflection is *frozen out* of changing authorization at all, and the UI confirms before activating. For fully unattended operation, two more layers back it up:
+Promoting a strategy to `auto` is guarded everywhere: proposal cards warn loudly, the nightly reflection is *frozen out* of changing authorization at all, and the web app asks for confirmation. The owner sets the tier in the web app, on the Desk or the strategy's page (*Alerts only*, *Ask me each time*, *Runs by itself*); no agent tool, approve link or Telegram command can. While the drawdown breaker is tripped, `auto` is refused. Once an account has a recorded paper regime (a running experiment), this control and the memory controls below are read-only. For fully unattended operation, two more layers back it up:
 
-- **Drawdown circuit breaker** — account equity is peak-tracked every sentinel pass; a configurable drawdown from peak (default **15%**) trips once: every `auto` strategy is demoted to `confirm`, a high-priority alert goes to every channel, and a dashboard banner stays up until you review and run `allpath-trade breaker reset`. Demotion is asymmetric by design: **option exits still execute** after a trip — the breaker stops new risk, never risk reduction.
+- **Drawdown circuit breaker** — account equity is peak-tracked every sentinel pass; a configurable drawdown from peak (default **15%**) trips once: every `auto` strategy is demoted to `confirm`, a high-priority alert goes to every channel, and a banner on the Account details page stays up until you review and run `allpath-trade breaker reset`. Demotion is asymmetric by design: **option exits still execute** after a trip — the breaker stops new risk, never risk reduction.
 - **Experiment flag for self-revision** (`EXPERIMENT_AUTO_APPLY_REVISIONS`, default off) — lets the nightly reflection's own strategy revisions apply without human approval, turning the system into a genuinely self-evolving agent for bounded validation runs like the current competition week. Every safety check still applies (see [Safety Model](#safety-model)).
 
 ## Nightly Reflection & Self-Revision
 
 After each trading day closes, a bounded agent session (12 tool calls, wall-clock deadline) receives a fenced briefing — the day's trades with fills, observations, current positions with price changes, every active strategy's thesis and rule states — and produces:
 
-- **A written report** with a push-sized summary — one row per day on the Reports page, with a full transcript replay of every tool call the session made.
+- **A written report** with a push-sized summary — one row per day on the Nightly reports page, with a full transcript replay of every tool call the session made.
 - **Durable memory updates** — confirmed patterns and broken assumptions written to the same curated memory every other loop reads.
 - **Trigger re-arms and strategy revisions** — when a one-shot rule burned that day, reflection decides whether to re-arm it at a re-justified level or rewrite it; when reality diverges from a thesis, it proposes a revision as a full diff with rationale.
 
@@ -272,6 +272,7 @@ Memory is **curated markdown, not embeddings** — small enough to read, audited
 
 Around the layers:
 
+- **Owner edits** — on the Memory page the owner can edit or forget one entry at a time. The new text goes through the same safety screening as the agent's, an entry that changed in the meantime is refused, and the change is logged.
 - **Observations journal** — every sentinel trigger, execution, skip, breaker event, and reflection outcome is an append-only observation row; it's the raw feed reflection and consolidation read.
 - **Nightly consolidation** — a dedicated pass (run on the strongest model tier, because a bad call here pollutes every later conversation) reads the day's conversations across web, Telegram, and terminal plus the observations journal, and decides what deserves to enter long-term memory. Per-layer size budgets force prioritization; every change lands in an audited `memory_log` diff.
 - **Injection defense** — external content (search results, fetched pages) is fenced before it reaches memory-writing paths, and `MemoryStore.apply` guards against instruction smuggling inside memory updates.
@@ -317,7 +318,7 @@ Notification honesty is a design rule: autonomous executions send receipts too; 
 
 ## Surfaces: Web, Telegram, CLI
 
-**Web UI** (`allpath-trade serve`, FastAPI + htmx, no npm) — seven token-gated pages: Dashboard (equity curve, positions, strategy cards, sentinel heartbeat, breaker banner), Chat (with image attachments — paste a brokerage screenshot and the agent reads the table back), Pending, Strategies (+ per-strategy detail with version history), Memory, Reports (with transcript replay), Settings (keys write-only, model dropdowns from a cached OpenRouter catalog, notification save-and-test, Usage panel with real token costs). A first-run setup wizard collects keys so you never hand-edit `.env`.
+**Web UI** (`allpath-trade serve`, FastAPI + htmx, no npm) — token-gated, light or dark with your system. The menu has five pages: Desk (account value, total return since a stated date and against the S&P 500, holdings, where prices sit against the rules, one stock's chart and rules, and a side column with Action needed and the agent), Timeline (everything that happened, newest first, one entry per order, with search, a ticker filter and a jump to a date), Strategies (+ a page per strategy with its rules, who decides, and version history), Agent (the chat, with image attachments — paste a brokerage screenshot and the agent reads the table back), Settings (keys write-only, model dropdowns from a cached OpenRouter catalog, notification save-and-test, Usage panel with real token costs). Linked from these: Action needed, Nightly reports (with transcript replay), Memory, and Account details (equity curve, recent trades, breaker banner). A first-run setup wizard collects keys so you never hand-edit `.env`.
 
 **Telegram** — the same agent, same conversation, same memory as web chat, mirrored both ways; `/account` switches Paper/Shadow; approvals are inline buttons. Pair once with `/start <web token>` in a private chat.
 
