@@ -1,8 +1,20 @@
 [project]
 name = "allpath-trade"
 version = "2.0.0"
-description = "All Path Trading Agent - an LLM-powered mid/long-term trading agent framework"
-readme = "README.md"
+description = "Self-hosted stock assistant: it watches your stocks against rules you agreed to, explains each suggestion, and leaves the decision to you unless you say otherwise. Simulated accounts only."
+dynamic = ["readme"]
+authors = [{ name = "Tian Zhang" }]
+keywords = ["stocks", "trading", "ai-agent", "llm", "self-hosted", "paper-trading", "portfolio", "alpaca", "telegram-bot"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
@@ -32,11 +44,44 @@ allpath-trade = "allpath_trade.cli:main"
 allpath-research = "allpath_trade.research.cli:main"
 
 [project.urls]
+Homepage = "https://trading.all-path.com"
+Documentation = "https://github.com/dukesky/allpath-trading-agent#readme"
 Repository = "https://github.com/dukesky/allpath-trading-agent"
+Changelog = "https://github.com/dukesky/allpath-trading-agent/blob/main/CHANGELOG.md"
+Issues = "https://github.com/dukesky/allpath-trading-agent/issues"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4" # newer than this, twine refuses the file
+
+# The published package carries the app and its licence, not the
+# pictures, research tools and working notes in docs/.
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
+include = ["/allpath_trade", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+
+# PyPI shows the README away from the repository, so relative pictures and
+# links are pointed at GitHub.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(src|srcset)="(?!https?:)([^"]+)"'
+replacement = '\1="https://raw.githubusercontent.com/dukesky/allpath-trading-agent/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?:|#|mailto:)([^)]+)\)'
+replacement = '](https://github.com/dukesky/allpath-trading-agent/blob/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'href="(?!https?:|#|mailto:)([^"]+)"'
+replacement = 'href="https://github.com/dukesky/allpath-trading-agent/blob/main/\1"'
 
 [tool.pytest.ini_options]
 markers = ["integration: touches real network services; skipped unless credentials configured"]

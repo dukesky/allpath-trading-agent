@@ -35,6 +35,12 @@
 </p>
 <p align="center"><sub>录自下面的 demo：示例数据，模拟账户。</sub></p>
 
+## 最新动态
+
+- **2026-12-24** 听不清你说的是哪只股票、哪个账户时，agent 会先问，不再猜；每张卡片都写明按现价批准会发生什么。[更新记录](CHANGELOG.md)
+- **2026-12-23** [2.0.0 版](https://github.com/dukesky/allpath-trading-agent/releases/tag/v2.0.0)：全新界面、一条命令试用、会记得你为什么买的顾问。[改了什么](#v2-更新了什么)
+- **2026-10** AllPath 论文被 ACM ICAIF 2026 的 AI4F workshop 接收。[arXiv](https://arxiv.org/abs/2610.26662)
+
 ## 一条命令试一试
 
 不用注册账户，不用 API 密钥，也不用克隆仓库。只需要先装好 [uv](https://docs.astral.sh/uv/getting-started/installation/)：一个用来安装和运行本应用的小工具。

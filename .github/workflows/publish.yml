@@ -1,0 +1,53 @@
+name: Publish to PyPI
+
+# Runs when a GitHub release is published. PyPI trusts this workflow directly
+# (trusted publishing), so no token is stored anywhere.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - name: The release tag must match the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "$TAG" = "v$(uv version --short)"
+      - run: uv build
+      - name: Check the package pages
+        run: uvx twine check --strict dist/*
+      - name: The built package starts the demo
+        run: |
+          uvx --from dist/*.whl allpath-trade demo --no-browser --port 8899 &
+          for i in $(seq 1 90); do
+            curl -sf -o /dev/null http://127.0.0.1:8899/login && exit 0
+            sleep 1
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

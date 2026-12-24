@@ -23,6 +23,9 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
 - One message when a position is closed and its strategy has no buy rule left
   switched on.
 
+- Ready to publish on PyPI: package details, and a workflow that publishes a
+  GitHub release without a stored token (`.github/workflows/publish.yml`).
+
 ## Version 2.0.0 — 2026-12-23
 
 Everything since 0.1.0. The sections marked (2.0.0) below have the details;
