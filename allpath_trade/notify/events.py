@@ -133,6 +133,20 @@ def rule_triggered(*, account: str, strategy_id: str, rule_id: str, ticker: str,
     return subject, body
 
 
+def no_buy_rule_left(*, account: str, strategy_id: str, ticker: str,
+                     lang: str = "en") -> tuple[Subject, str]:
+    """A position the strategy watched is gone and none of its rules can buy."""
+    subject = Subject(
+        tr(lang, "{prefix}[AllPath] {ticker}: position closed, no buy rule left",
+           prefix=_prefix(account), ticker=ticker),
+        {"type": "no_buy_rule_left", "account": account, "strategy_id": strategy_id,
+         "ticker": ticker})
+    body = tr(lang, "You no longer hold {ticker}, and strategy {strategy_id} has no buy rule "
+                    "switched on. It will not buy {ticker} again unless you change the plan.",
+              ticker=ticker, strategy_id=strategy_id)
+    return subject, _localized(body, lang)
+
+
 def order_result(*, account: str, ticker: str, side: str, submitted: bool,
                  detail: str, filled_qty: Decimal | None = None,
                  filled_avg_price: Decimal | None = None,
@@ -298,7 +312,47 @@ def review_queued(*, account: str, review_id: int, ticker: str, action: str,
                   stop_warning: str = "",
                   brief: dict | None = None,
                   compact: dict | None = None,
-                  lang: str = "en", shadow_line: str = "") -> tuple[Subject, str]:
+                  lang: str = "en", shadow_line: str = "",
+                  notes: list[str] | None = None) -> tuple[Subject, str]:
+    """`_review_queued` plus `notes` (allpath_trade/card_notes.py): plain
+    lines placed under the card's first block, whatever its layout."""
+    subject, body = _review_queued(
+        account=account, review_id=review_id, ticker=ticker, action=action,
+        strategy_id=strategy_id, recommendation=recommendation, trigger_price=trigger_price,
+        est_shares=est_shares, approve_url=approve_url, kind=kind,
+        option_preview=option_preview, no_analysis_reason=no_analysis_reason,
+        stop_warning=stop_warning, brief=brief, compact=compact, lang=lang,
+        shadow_line=shadow_line)
+    return subject, _with_notes(body, notes) if notes else body
+
+
+def _with_notes(body: str, notes: list[str]) -> str:
+    """`body` with `notes` at the end of its first block. The body's own type
+    and attributes (footer, language, card format) are kept."""
+    def add(text: str) -> str:
+        head, gap, rest = text.partition("\n\n")
+        return "\n".join([head, *notes]) + gap + rest
+
+    text = add(str(body))
+    if type(body) is str:
+        return text
+    new = str.__new__(type(body), text)
+    new.__dict__.update(body.__dict__)
+    if "email" in body.__dict__:  # CardBody: the same text with its footer
+        new.email = add(body.email)
+    return new
+
+
+def _review_queued(*, account: str, review_id: int, ticker: str, action: str,
+                   strategy_id: str, recommendation: str = "",
+                   trigger_price: str = "", est_shares: str = "",
+                   approve_url: str = "", kind: str = "order",
+                   option_preview: str = "",
+                   no_analysis_reason: str = "",
+                   stop_warning: str = "",
+                   brief: dict | None = None,
+                   compact: dict | None = None,
+                   lang: str = "en", shadow_line: str = "") -> tuple[Subject, str]:
     """`trigger_price`/`est_shares` are the price context available at the
     instant this item was queued (Part B) -- the same sample the rule
     triggered on, not a second, separately-fetched "live" quote (the

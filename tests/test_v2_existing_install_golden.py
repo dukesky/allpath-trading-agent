@@ -8,7 +8,12 @@ The hashes were taken from the code at b86ab87 (the commit the walk ran)
 before any of those fixes; nothing that reaches the model changed between
 b86ab87 and the start of that work. If one of these fails, a change leaked
 into what production's model sees: put it behind a flag or a first-run
-gate instead of updating the hash."""
+gate instead of updating the hash.
+
+The two chat prompt hashes were updated once on purpose, on 2026-12-24, for
+the "Which stock, which account" note (allpath_trade/named_stock.py): a
+decision of the owner for every account, not a leak. Tools, the reflection
+and the review agent did not change."""
 
 from __future__ import annotations
 
@@ -27,9 +32,9 @@ from tests.test_agent_loop import ScriptedLLM
 from tests.test_sentinel import FakeBroker
 
 GOLDEN = {
-    "chat:paper:prompt": "bda71e5c6441da28e2a57b7eff9b3d0ec16b73223ab6892d56a8387cfebeae67",
+    "chat:paper:prompt": "12667e0124db4781c95e2bbf04e39cdb622ce818f43fc508d8be0f78735addac",
     "chat:paper:tools": "05f7efb75af5dbed3c1c851a1f9607c871dd01ecd10d9a39f8d9f1028062de76",
-    "chat:shadow:prompt": "3fd671df28f3ce2b9d94c621b6543f6f0c9e1cfb177d78e37ed5d2cf09bc46fb",
+    "chat:shadow:prompt": "f93fdef4baef1040440c261b35e8d3bb86c0096b98297dc0010555af0bacffde",
     "chat:shadow:tools": "c5058d1b73a1d1b3c1d56c4ae476fc7941a3ad3a222dd5ec42ae3e968a30fe3a",
     "reflect:paper:prompt": "90e814780518a9057e924745e14933d30a39c2465a082d04a72d2f0e496dd360",
     "reflect:paper:briefing": "ea0c69694d47a824de57cdedae6af6d88363290212b00ad81ae5fb73ae8f8b31",

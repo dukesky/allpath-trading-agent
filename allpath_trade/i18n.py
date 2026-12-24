@@ -401,6 +401,28 @@ _ZH.update({
     "This chat is currently on <b>{account}</b>. Choose which account it talks to:":
         "这个聊天现在连的是 <b>{account}</b>。选择它要连哪个账户：",
     "Switched to {account}": "已切换到 {account}",
+    "Which account is this for? You were just writing in the other one. "
+    "I have not passed your message on yet.":
+        "这条是给哪个账户的？你刚才在和另一个账户说话。我还没有把它转给任何一个。",
+    "Sent to {account}": "已发给 {account}",
+    "Already sent, or too old. Please write it again if you still need it.":
+        "已经发过或者太久了。还需要的话请再写一遍。",
+    "Sent to <b>{account}</b>. This chat now talks to your {name} account.":
+        "已发给 <b>{account}</b>。这个聊天现在连的是你的 {name} 账户。",
+    # card_notes.py and the closed-position notice
+    "The agent took this as {ticker}, in your {account} account.":
+        "Agent 理解的是 {ticker}，{account} 账户。",
+    "Why now: this is the first check since the plan changed ({at}). The price may already "
+    "have been in range before that.":
+        "为什么是现在：这是计划改动后的第一次检查（{at}）。价格可能在那之前就已经满足条件。",
+    "Why now: this rule fired before, its waiting time is over, and it is still true.":
+        "为什么是现在：这条规则之前触发过，等待时间已过，条件仍然成立。",
+    "{prefix}[AllPath] {ticker}: position closed, no buy rule left":
+        "{prefix}[AllPath] {ticker}：仓位已清空，没有生效的买入规则",
+    "You no longer hold {ticker}, and strategy {strategy_id} has no buy rule switched on. "
+    "It will not buy {ticker} again unless you change the plan.":
+        "你已经不再持有 {ticker}，策略 {strategy_id} 也没有生效的买入规则。"
+        "除非你修改计划，它不会再买 {ticker}。",
     "Switched to <b>{account}</b>. This chat now talks to your {name} account.":
         "已切换到 <b>{account}</b>。这个聊天现在连的是你的 {name} 账户。",
 })

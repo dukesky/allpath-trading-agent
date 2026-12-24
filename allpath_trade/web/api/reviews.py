@@ -44,6 +44,7 @@ def decorated_reviews(c, b, status: str) -> list[dict]:
         items = [i for i in items if i["status"] != "pending"][:50]
         reviews_route._attach_revision_diffs(b, items)
     reviews_route._attach_compact(b, settings, items)
+    reviews_route._attach_card_notes(c, b, items)
     from allpath_trade import plan_check
 
     plan_on = plan_check.enabled(b.queue)

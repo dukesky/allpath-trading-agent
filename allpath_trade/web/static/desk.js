@@ -376,6 +376,7 @@
     c.appendChild(h("h3", { text: r.headline }));
     if (r.changes && r.changes.length > (r.is_new ? 0 : 1)) c.appendChild(h("ul", { class: "changes" }, r.changes.map(function (x) { return h("li", { text: x }); })));
     if (r.condition && r.kind === "order" && r.source !== "chat") c.appendChild(h("p", { class: "note" }, r.condition_words ? "Your rule: when " + r.condition_words + "." : ["Your rule: ", h("code", { text: r.condition })]));
+    (r.card_notes || []).forEach(function (x) { c.appendChild(h("p", { class: "note", text: x })); });
     if (r.ledger_rows) {
       c.appendChild(h("table", { class: "ledger" }, h("thead", null, h("tr", null, h("th"), h("th", { text: "Before" }), h("th", { text: "After" }))),
         h("tbody", null, r.ledger_rows.map(function (x) { return x[0] === "Sets" ? h("tr", null, h("td", { text: x[0] }), h("td", { colspan: 2, text: x[2] })) : h("tr", null, h("td", { text: x[0] }), h("td", { text: x[1] }), h("td", { text: x[2] })); }))));

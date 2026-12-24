@@ -289,13 +289,15 @@ def _build_account_components(account: str, *, settings: Settings,
                        observations=observations, web_base_url=settings.web_base_url,
                        app_state=app_state, telegram_bot_token=settings.telegram_bot_token,
                        account=account, breaker=breaker, options_backend=options_backend)
+    # What approving a strategy change would do now: on every account's card
+    # (allpath_trade/card_notes.py), short cards or not.
+    queue.revision_effect = sentinel.revision_effect
     if account_flag(settings, "compact_cards", account):
         # Compact cards (allpath_trade/compact_cards.py): this account's
         # cards lead with the trade and the verdict, and a strategy revision
         # lists its changes plus a dry run of what approving would do now.
         # Card text only. Off = every card built as before.
         queue.compact_cards = True
-        queue.revision_effect = sentinel.revision_effect
         if account_flag(settings, "decision_cards", account):
             # Decision cards (allpath_trade/decision_cards.py, V2 track B2):
             # richer compact cards, and every card invites a reply, so it is

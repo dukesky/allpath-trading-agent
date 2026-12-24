@@ -310,7 +310,7 @@ def test_a_practice_fill_is_named_in_the_note(make_client):
 def _strategy_note(make_client, **flags) -> tuple[int, list[str], list[str]]:
     llm = ScriptedLLM([_call("draft_strategy", **_starter()), _say("Drafted.")])
     with make_client(llm, first_run=False, **flags) as client:
-        _send(client, "Draft me a starter.")
+        _send(client, "Draft me an AAPL starter.")
         queue = client.app.state.holder.get().accounts["paper"].queue
         [row] = queue.list()
         client.post(f"/reviews/{row['id']}/approve")

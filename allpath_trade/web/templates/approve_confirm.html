@@ -24,6 +24,7 @@
       {% if kind == 'strategy_revision' and changes and (changes | length > 1 or is_new) %}<ul class="changes">{% for c in changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
       {% if kind == 'option_order' and amount_label %}<p class="note">{{ side }} {{ ticker }}. {{ amount_label }}</p>{% endif %}
       {% if condition and source != 'chat' %}<div class="note">{% with cond=condition, lead='Your rule: when', raw_lead='Your rule:' %}{% include "_rule_condition.html" %}{% endwith %}</div>{% endif %}
+      {% for text in card_notes or [] %}<p class="note">{{ text }}</p>{% endfor %}
       {% if brief %}<div class="decision-brief">{% for label, text in brief %}<p><strong>{{ label }}:</strong> {{ text }}</p>{% endfor %}</div>{% endif %}
       {% if no_analysis %}<div class="caution">No agent analysis: {{ no_analysis_reason }}. Check this order yourself before approving.</div>{% endif %}
       {% if agent_recommendation %}<p>Agent recommends: <strong>{{ agent_recommendation }}</strong></p>{% if agent_reasoning and not brief %}<p class="pre">{{ agent_reasoning }}</p>{% endif %}{% endif %}

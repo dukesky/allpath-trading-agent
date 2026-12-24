@@ -28,6 +28,7 @@
   {% set words = item['condition'] | rule_words %}
   <p class="note">Your rule: {% if words %}when {{ words }}.{% else %}<code>{{ item['condition'] }}</code>{% endif %}</p>
   {% endif %}
+  {% for text in item.get('card_notes', []) %}<p class="note">{{ text }}</p>{% endfor %}
   {% if item['kind'] == 'option_order' and item['intent'] %}
   {% set oi = item['intent'] %}{% set pv = item['snapshot'].get('preview') if item['snapshot'] is mapping else none %}
   <p class="note">At trigger: {% if oi['op'] == 'buy' %}{% if pv %}{{ pv['qty'] }}x {{ pv['occ_symbol'] }} ≈ {{ pv['est_premium'] | money }} — re-priced at approval{% else %}budget {{ oi['budget'] | money }}{% endif %}{% else %}{% for p in oi['positions_at_trigger'] %}{{ p['occ_symbol'] }} x{{ p['qty'] }}{% if not loop.last %}, {% endif %}{% endfor %} — re-checked at approval{% endif %}</p>

@@ -10,7 +10,7 @@ import yaml
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from allpath_trade import card_brief, compact_cards
+from allpath_trade import card_brief, card_notes, compact_cards
 from allpath_trade.agent.review import analysis_is_unparseable
 from allpath_trade.config import account_flag
 from allpath_trade.execution import ExecutionError
@@ -383,6 +383,17 @@ def _attach_revision_diffs(c, items: list[dict]) -> None:
     card_words.attach(c, items)
 
 
+def _attach_card_notes(c, b, items: list[dict]) -> None:
+    """allpath_trade/card_notes.py: what the card rests on, in plain lines.
+    After `_attach_compact`, which may already show the effect."""
+    for item in items:
+        try:
+            item["card_notes"] = card_notes.for_card(item, queue=b.queue, data=c.data)
+        except Exception as exc:  # noqa: BLE001 — the card renders without them
+            item["card_notes"] = []
+            print(f"[reviews] card notes failed for #{item.get('id')}: {exc}", file=sys.stderr)
+
+
 def _attach_compact(b, settings: object, items: list[dict]) -> None:
     """Compact cards (allpath_trade/compact_cards.py): for a row whose
     account has COMPACT_CARDS on, add `item["compact"]` and the page renders
@@ -436,6 +447,7 @@ def reviews(request: Request) -> HTMLResponse:
     _attach_fills(b, items)
     _attach_stop_warnings(b, items)
     _attach_compact(b, settings, [*items, *recent])
+    _attach_card_notes(c, b, [*items, *recent])
     return templates.TemplateResponse(request, "reviews.html", {
         "page": "reviews", "items": items, "recent": recent,
         "error": request.query_params.get("error"),

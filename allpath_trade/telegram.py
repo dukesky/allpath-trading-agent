@@ -935,15 +935,23 @@ class TelegramPoller:
             self._handle_chat_text(chat_id, framed, account=CHECKIN_ACCOUNT)
             return None
 
+        # Written right after talking to the other account: ask which one it
+        # is for (allpath_trade/which_account.py). Forwarded or quoted text
+        # keeps its own handling below.
+        from allpath_trade import which_account
+        from allpath_trade.order_threads import is_forwarded as _forwarded
+
+        not_plain = bool(_forwarded(message) or message.get("quote"))
+        if not not_plain and which_account.hold(self, text, chat_id):
+            return None
+
         # TDSC X6: with the flag on for this chat's account, forwarded/quoted
         # text is fenced as untrusted; flag off returns `text` unchanged.
         text = guard_chat_text(self.holder.get(), self._telegram_account(), message, text)
         # V2 track D (owner_confirm.py): a forwarded or quoted message is not
         # the owner's own plain words, so it can never confirm anything. Only
         # a marker on the stored turn; the text and the reply are unchanged.
-        from allpath_trade.order_threads import is_forwarded as _forwarded
-
-        self._turn_not_plain = bool(_forwarded(message) or message.get("quote"))
+        self._turn_not_plain = not_plain
         try:
             self._handle_chat_text(chat_id, text)
         finally:
@@ -1193,8 +1201,10 @@ class TelegramPoller:
                 account_match.group(1), chat_id, message_id, callback_id)
             return True
 
-        from allpath_trade import reject_reasons
+        from allpath_trade import reject_reasons, which_account
 
+        if which_account.handle_callback(self, data, chat_id, message_id, callback_id):
+            return True
         if reject_reasons.handle_callback(self, data, chat_id, message_id, callback_id):
             return True  # REJECT_REASONS (only reached by its own buttons)
 
@@ -1399,7 +1409,10 @@ class TelegramPoller:
         (a resolved choice, same "no live buttons on a settled action"
         pattern the review Approve/Reject buttons follow), and confirms in
         chat -- so switching is never silent."""
+        from allpath_trade import which_account
+
         self.app_state.set(TELEGRAM_ACCOUNT_KEY, account)
+        which_account.switched(self.app_state)
         if isinstance(callback_id, str):
             # Prefixed like every other callback toast, and from the same
             # `events._prefix` -- an invalid account (already gated by

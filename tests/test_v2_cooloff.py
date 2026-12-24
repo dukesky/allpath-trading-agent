@@ -257,6 +257,7 @@ def test_plan_page_confirm_creates_the_card_and_drop_does_not(demo_client):
     session = demo_client.app.state.chat_services["paper"].session()
     order = lambda **kw: session.registry.execute(
         ToolCall(id="x", name="propose_order", arguments=kw))
+    session._append({"role": "user", "content": "I got a tip on ZZZQ and one on YYYQ."})
     before = len(b.queue.list())
     out = order(ticker="ZZZQ", side="buy", notional="300", reason="a tip")
     assert out.startswith("not queued yet (paused order 1)") and "No active strategy" in out

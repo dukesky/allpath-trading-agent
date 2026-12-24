@@ -178,7 +178,9 @@ def test_app_turns_compact_on_for_shadow_only(tmp_path, monkeypatch):
                      shadow_card_reason_brief=True)
     c = client.app.state.holder.get()
     paper, shadow = c.accounts["paper"], c.accounts["shadow"]
-    assert paper.queue.compact_cards is False and paper.queue.revision_effect is None
+    assert paper.queue.compact_cards is False
+    # "Effect now" is on every account's card (card_notes.py).
+    assert paper.queue.revision_effect == paper.sentinel.revision_effect
     assert paper.sentinel.review_agent.compact_brief is False
     assert shadow.queue.compact_cards is True
     assert shadow.queue.revision_effect == shadow.sentinel.revision_effect
@@ -186,14 +188,14 @@ def test_app_turns_compact_on_for_shadow_only(tmp_path, monkeypatch):
     client.__exit__(None, None, None)
 
 
-def test_app_with_the_flag_off_wires_nothing(tmp_path, monkeypatch):
+def test_app_with_the_flag_off_keeps_the_classic_cards(tmp_path, monkeypatch):
     monkeypatch.setattr("allpath_trade.llm.factory.build_llm",
                         lambda settings, tier="chat", usage_store=None: ScriptedLLM([]))
     client = _client(tmp_path, monkeypatch, shadow_card_reason_brief=True)
     c = client.app.state.holder.get()
     for account in ("paper", "shadow"):
         assert c.accounts[account].queue.compact_cards is False
-        assert c.accounts[account].queue.revision_effect is None
+        assert c.accounts[account].queue.revision_effect is not None
         assert c.accounts[account].sentinel.review_agent.compact_brief is False
     client.__exit__(None, None, None)
 

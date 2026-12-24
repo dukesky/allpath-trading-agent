@@ -11,7 +11,14 @@ identical between main (5240812) and v2. Each call is normalised
 change leaked into what production's model sees: put it behind a flag
 instead of updating the hashes. To see what changed, run with
 ALLPATH_DUMP_CALLS=<file> and diff the dump against one from the base
-commit."""
+commit.
+
+The chat hashes were updated once on purpose, on 2026-12-24 (a decision of
+the owner for every account): the "Which stock, which account" note joined
+the chat prompt, and the script's NVDA draft, made while the owner only
+talked about AAPL, is now refused (allpath_trade/named_stock.py). The dump
+was diffed against v2.0.0: nothing else changed, and the later nightly calls
+differ only because those drafts no longer exist."""
 
 from __future__ import annotations
 
@@ -37,41 +44,39 @@ GOLDEN: list[tuple[str, str]] = [
     ("review", "f54a6acb6e66e763df71b6a7a3e0393694ef71008fbfc64a08aaf11641fa8811"),
     ("marker", "b894fc67729c0b04b0237ae0e8b80af9b946daf9e034b227e37b0ef2ce32ddcf"),
     ("marker", "ecbf21e7474e3749178666c899bc93f0f87376132aeb2f6bd1d8c2cc35819c60"),
-    ("chat", "6c331416813008a96202c3bbf1d282dca8346c99736cd0caaa03c16e14cc36dd"),
-    ("chat", "ad834d75e83299a0ee30dd020b61be607ae865a3afff9424d9e3c4be43ddd070"),
-    ("chat", "036fd3adbb161aa60f2ca64ab4b88618ad8b65254d85d8abb2f93c8d550a2375"),
-    ("chat", "16a73e3b8459db0872d1499b90ae548b8aaa234004873fccf5bac5175b07b67c"),
-    ("chat", "76de7c5535dead291572010c58c68524bb073b3e9929c2466c2fbb8ccc12d2d8"),
-    ("chat", "53bb54d2a982072dab41fd5e294d8aee625a51607b3b57bf6f59aec2ba53ee78"),
-    ("marker", "7eb5be17fb34e0035edd50f540f24151b977efc4b74a19ec513c6c01c2dbc3fd"),
-    ("marker", "bf5980dc8fdc4d0b092171e167d8d4f2aabb4846ae0fefc16434779b0a789dc9"),
+    ("chat", "246e2657b9ca7338b4b93ab89dd38a151107ae428312040bda4373db7a048dfc"),
+    ("chat", "65895b88f1d8f8f996a90296b3b2bebb4d9a949fde1643e7cdb53a28b609e556"),
+    ("chat", "1b4d125605864a8e2af1605cae53d741f3f33c3ef03edae1e0afe78edd6d6c4b"),
+    ("chat", "a67b55e1302d4918bf1fe76dd2a5bb60a6768e07eeb7feb4e8eb3bec4e052435"),
+    ("chat", "711d854edcc64e9b7cc5ccdd21d907e5328f0341b28aacf76d45b3097b62c558"),
+    ("chat", "a413e3571d2e8a0d696029754176ee0075fd4ee5f068f1697fe063d9a57953c0"),
     ("marker", "7eb5be17fb34e0035edd50f540f24151b977efc4b74a19ec513c6c01c2dbc3fd"),
     ("marker", "7eb5be17fb34e0035edd50f540f24151b977efc4b74a19ec513c6c01c2dbc3fd"),
-    ("chat", "c0f4fb2168d9aad212183d20b5285b82ad053d34343c00fc06a7b80e2611bdb8"),
-    ("chat", "fd79ba2a5c9f77cf401843126a7b9d207b1a36b06e70898ceaa348714cfdeac3"),
-    ("chat", "91dc9abe2f01f8a8cc5593cc502d6c149e2e95d0e634528311f2b9d58e7e79ee"),
-    ("chat", "ecd23c08fd0c09ad37d618dc407208750bf2e5f1a0eedefe273b5ac77e859dc1"),
-    ("chat", "494e0c2a1ae78e84286bc56da5946391bd35d44aaf635b26cd1c8c5ea971682c"),
-    ("chat", "5c67434bd7db0d83e0896d754545ae16b25bc13867a737aa8fb8a31c217d188f"),
-    ("chat", "2bc5db77ebc80c68a0f6a1d7b64e1ca44c65bb5ce9db3c9c1bcf72106814e8e1"),
-    ("chat", "6bfe8c13b2836b0baca7353b19909a485ac8906f19db4bb13e39c5b13baed0db"),
-    ("marker", "31f5d757e42e6ec3d8969789227a9b8d4278d63248924e78522f8d097c161e12"),
-    ("marker", "7592ea340236b4b9a2f8349a2b28a371c40c0938b40e85ee6219868ae6016347"),
-    ("marker", "1ebc11c1cfe5ebca4fa6b2165127e8ac2d53d4dbe33c11e3c91857790078b276"),
+    ("marker", "7eb5be17fb34e0035edd50f540f24151b977efc4b74a19ec513c6c01c2dbc3fd"),
+    ("chat", "ffaa6939c1cae214aaa2562c2ebbfea8bd1ba3ae74bd5bfa15a2314f7eab2595"),
+    ("chat", "26caec84c8fcc0cdb1f06fb2581cbe980268df216f9ed4a28dc95a6fff3ae367"),
+    ("chat", "a2bb694d5efe11329b8e29593049228d8a1fff2d4c7e076a09bc322f17317034"),
+    ("chat", "c12ab17fce8cedc2f9d0826598795809f6682f48167d333431d416db5741c410"),
+    ("chat", "477c8a0cb4278d7ba8e15a48d52e90623fcc795ca81d4627422694be8946c15e"),
+    ("chat", "4730a672e0800e936de1792660a48494f69e61aba3cdba21558783a6bde2db57"),
+    ("chat", "856324d5d04e148386f5a9732b5997a50564a3b8bb7e8a8147a66bed16fbd72d"),
+    ("chat", "7e3b6d381dee2daf2af5255b5423e59ee54e065b59ce544ab7e2ebacd35e2425"),
     ("marker", "31f5d757e42e6ec3d8969789227a9b8d4278d63248924e78522f8d097c161e12"),
     ("marker", "7592ea340236b4b9a2f8349a2b28a371c40c0938b40e85ee6219868ae6016347"),
     ("marker", "31f5d757e42e6ec3d8969789227a9b8d4278d63248924e78522f8d097c161e12"),
     ("marker", "7592ea340236b4b9a2f8349a2b28a371c40c0938b40e85ee6219868ae6016347"),
-    ("chat", "af0208899c914b19e73d581273ef7037408b9b8d846b5d26028ae713388e7651"),
-    ("chat", "1abb3780a3181ab08542b5cea86f4eee4cf2f41da4b51dc8224958f0e83cc8b8"),
-    ("memory", "3be3a5bc0777747a0bf7fe6451a0c70f6facc25152220d0b7c90455cad89f05f"),
-    ("memory", "c6f2d3f570438b3529fb74a524a45a6fa88bb4a750e2c7301f0ba1b4e8ffc6f0"),
-    ("memory", "e61ad82406686e44d91de9203c36e7a1d75de8811a1fc6217479232405b41531"),
+    ("marker", "31f5d757e42e6ec3d8969789227a9b8d4278d63248924e78522f8d097c161e12"),
+    ("marker", "7592ea340236b4b9a2f8349a2b28a371c40c0938b40e85ee6219868ae6016347"),
+    ("chat", "f1cf9b60a273815a7c6aeef2b5778f1415e004d7baa420f8adc1c6399e7fc2e5"),
+    ("chat", "554b28e3c2090567b003c9b1ee97714ab0d55a47f0cad9bc4a5d4d0c66b5d410"),
+    ("memory", "79cd79c2988129a3824d2925c14981022d0dd69c104d12cf61bef9da024c1e82"),
+    ("memory", "9d2073947db695567d4e6ae68d5e17508c3e91808b10f2c4d79543a97d57a06d"),
+    ("memory", "1bea3797b6be4be8f10f249d345641af327df22d3d71538ed5ecccff12491bfc"),
     ("memory", "66aad19efdbd5d709e7d13e8557d8b3c68fa635367b65be45a848a010101cf01"),
     ("memory", "cefb9b531ab4e4b9483070f840f2ecb6e791a2809ace5f8e1ee23293ab8d2b0f"),
-    ("memory", "77fe5bd4c4ee6f9090f685e7eed31617ff3409f2a96bdd115efb7304e91ece38"),
-    ("memory", "44af23d6ec6c7acfbc2b6c8bef0ab1923f3a25355afc4bada0b87bb6d32c06b1"),
-    ("memory", "cb9446bed97924f5fea3d0d0b551dcefe384248767a193eaf951d51af3792c84"),
+    ("memory", "8c286192e5aed87fd657be0e66fc75b8c2e3882919b7cd3db798934c1a472387"),
+    ("memory", "280baccd7b4234956b045e2431804eedb03aec02e66e2834b09ba7b59a6b9235"),
+    ("memory", "2f8b8f6b3394a2ed14b4e41cfed907f89381443d33e51158c1e8d84e80996431"),
     ("memory", "ed319ed43d951bd283b4a49e308c5930944a96d2e51a47b1f32ead1be76e24dd"),
     ("memory", "d9a831438bb41dd9afe394db3cb8d3ae7755a6ff20dc61169babf37e69f12401"),
 ]

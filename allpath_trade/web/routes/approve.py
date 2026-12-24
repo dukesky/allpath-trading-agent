@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
-from allpath_trade import card_brief, market_hours
+from allpath_trade import card_brief, card_notes, market_hours
 from allpath_trade.agent.review import analysis_is_unparseable
 from allpath_trade.agent.shadow_tools import current_shadow_state
 from allpath_trade.config import account_flag
@@ -307,6 +308,12 @@ def confirm(request: Request, review_id: str, k: str = "") -> HTMLResponse:
         card["changes"] = context["changes"] = card_words.change_lines(
             snap.get("old_yaml", ""), snap.get("new_yaml", ""), is_new=bool(context.get("is_new")))
     context["headline"] = card_words.headline(card)
+    try:
+        context["card_notes"] = card_notes.for_card(
+            {**card, "snapshot": json.loads(row["snapshot"] or "{}")},
+            queue=b.queue, data=components(request).data)
+    except Exception as exc:  # noqa: BLE001 — the page renders without them
+        print(f"[approve] card notes failed for #{rid}: {exc}", file=sys.stderr)
     context["source"] = row["source"]
     context["reason_text"] = (row["action"] if row["source"] == "chat"
                               and row["kind"] in ("order", "option_order") else "")

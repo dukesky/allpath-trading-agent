@@ -38,7 +38,7 @@ from allpath_trade.notify.dispatch import notify_review_queued, push_telegram_re
 from allpath_trade.regime import regime_demands_confirm
 from allpath_trade.risk.breaker import DrawdownBreaker
 from allpath_trade.store.accounts import DEFAULT_ACCOUNT
-from allpath_trade.store.app_state import AppState
+from allpath_trade.store.app_state import SENTINEL_LAST_OK_KEY, AppState
 from allpath_trade.store.reviews import ReviewError, ReviewQueue
 from allpath_trade.strategy.actions import (
     ActionError,
@@ -177,6 +177,10 @@ class Sentinel:
         # with strategies still on disk) rather than trusting either
         # invariant alone.
         self.options_backend = options_backend
+        # Why the order being queued came at this moment, when it is not
+        # simply "the price got there" (allpath_trade/card_notes.py). Set per
+        # rule by `_check_strategy`, read by `_notify_queued`. Display only.
+        self._why_now: dict | None = None
 
     def run_once(self) -> SentinelReport:
         report = SentinelReport()
@@ -359,8 +363,11 @@ class Sentinel:
         quote = self.data.get_quote(ticker)
         position = positions.get(ticker)
         ctx = self._build_ctx(doc, quote.price, position, equity)
+        first_check = self._first_check_since_change(doc.id)
+        self._note_closed_position(doc, position)
 
         for rule in doc.rules:
+            self._why_now = first_check
             if rule.state == RuleState.TRIGGERED and rule.rearm is not None:
                 # Finding 3 (fix pass 2026-09-26): a re-arm check that raises
                 # (e.g. a store failure) must never take down evaluation of
@@ -372,6 +379,7 @@ class Sentinel:
                     if self._should_rearm(doc.id, rule):
                         self.strategies.set_rule_state(doc.id, rule.id, RuleState.ARMED)
                         rule.state = RuleState.ARMED
+                        self._why_now = first_check or {"kind": "rearmed"}
                         if self.observations is not None:
                             self.observations.add(
                                 "sentinel_rearm",
@@ -420,6 +428,58 @@ class Sentinel:
                     f"{doc.id}/{rule.id} {rule.condition} -> {rule.action}: "
                     f"{outcome.disposition} {outcome.detail}".strip(),
                     subject=doc.position.ticker)
+
+    def _first_check_since_change(self, strategy_id: str) -> dict | None:
+        """`{"kind": "first_check", "since": iso}` when the strategy's newest
+        version was saved after this account's last completed check."""
+        if self.app_state is None:
+            return None
+        try:
+            last_ok = self.app_state.get(f"{SENTINEL_LAST_OK_KEY}:{self.account}")
+            versions = self.strategies.versions(strategy_id)
+            if not last_ok or not versions:
+                return None
+            saved = str(versions[0]["ts"])
+            if datetime.fromisoformat(saved) > datetime.fromisoformat(last_ok):
+                return {"kind": "first_check", "since": saved}
+        except Exception as exc:  # noqa: BLE001 — a card line, never a blocker
+            print(f"[sentinel] why-now check failed for {strategy_id}: {exc}", file=sys.stderr)
+        return None
+
+    def _note_closed_position(self, doc: StrategyDoc, position: Position | None) -> None:
+        """Tell the owner once when a position this strategy watched is gone
+        and no buy rule is left on: nothing will buy it back, which is easy
+        to miss after a stop. Only a position seen held by an earlier check
+        counts, so strategies that were already flat stay quiet."""
+        if self.app_state is None:
+            return
+        key = f"position_seen:{self.account}:{doc.id}"
+        try:
+            held = position is not None and position.qty != 0
+            seen = self.app_state.get(key) == "true"
+            if held == seen:
+                return
+            self.app_state.set(key, "true" if held else "false")
+            if held or any(self._can_still_buy(rule) for rule in doc.rules):
+                return
+            ticker = doc.position.ticker
+            lang = i18n.of(self.queue)
+            subject, body = events.no_buy_rule_left(
+                account=self.account, strategy_id=doc.id, ticker=ticker, lang=lang)
+            self._send(doc, subject, body)
+            push_telegram_receipt(
+                app_state=self.app_state, telegram_bot_token=self.telegram_bot_token,
+                body=body, account=self.account)
+        except Exception as exc:  # noqa: BLE001 — a notice must never stop the rules
+            print(f"[sentinel] closed-position notice failed for {doc.id}: {exc}",
+                  file=sys.stderr)
+
+    @staticmethod
+    def _can_still_buy(rule: Rule) -> bool:
+        if parse_action(rule.action).kind not in (ActionKind.BUY_VALUE, ActionKind.BUY_TO_TARGET):
+            return False
+        return rule.state == RuleState.ARMED or (
+            rule.state == RuleState.TRIGGERED and rule.rearm is not None)
 
     def _should_rearm(self, strategy_id: str, rule: Rule) -> bool:
         """Spec 2026-09-26-rule-rearm-design.md, decision 2. Option buys never
@@ -1024,6 +1084,15 @@ class Sentinel:
             no_analysis_reason = no_analysis_reason or "LLM unavailable"
         else:
             no_analysis_reason = ""
+        notes: list[str] = []
+        if kind in ("order", "option_order") and self._why_now is not None:
+            from allpath_trade import card_notes
+
+            # After the review agent has run: it must not change its verdict.
+            with contextlib.suppress(Exception):
+                self.queue.merge_snapshot(int(review_id), {"why_now": self._why_now})
+            if text := card_notes.why_now(self._why_now, i18n.of(self.queue)):
+                notes = [text]
         # Part B: the price context available at the instant this item was
         # queued -- the exact sample the rule triggered on, not a second,
         # separately re-fetched "live" quote (see review_queued's
@@ -1049,7 +1118,7 @@ class Sentinel:
             stop_warning=(self._stop_warning(doc)
                           if kind == "order" and intent is not None
                           and intent.side == OrderSide.BUY else ""),
-            brief=brief,
+            brief=brief, **({"notes": notes} if notes else {}),
             **({"compact": {
                 "side": intent.side.value if intent is not None else "",
                 "notional": intent.notional if intent is not None else None,

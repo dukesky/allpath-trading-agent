@@ -103,6 +103,22 @@ class ChatService:
         # interview the same way when the model does not (`_after_turn`).
         self._interview_on_complete: Callable[[], str] | None = None
 
+    def _stock_check(self, c, b, store, conversation_id: int):
+        """allpath_trade/named_stock.py for this conversation. Off during
+        the first conversation, where the agent is asked to suggest."""
+        from allpath_trade.named_stock import StockCheck
+
+        def known() -> set[str]:
+            tickers = {d.position.ticker for d in b.strategies.load_all(status=None, errors=[])}
+            try:
+                tickers |= {p.ticker for p in b.broker.get_positions()}
+            except Exception as exc:  # noqa: BLE001 -- the strategies are enough
+                print(f"[chat] holdings not read for the stock check: {exc}", file=sys.stderr)
+            return tickers
+
+        return StockCheck(lambda: store.recent_turns(conversation_id), known, self.account,
+                          skip=lambda: _interview_active(c.app_state, self.account))
+
     def _rebuild_when_turn_ends(self) -> None:
         self._rebuild_after_turn = True
 
@@ -182,6 +198,7 @@ class ChatService:
             # IMPULSE_GUARD: the stored turns, so the owner's confirmation of
             # a paused order is read from what they wrote (owner_confirm.py).
             conversations=store, notify_owner=self.notices.add,
+            stock_check=self._stock_check(c, b, store, conversation_id),
             # Decision brief on review cards (allpath_trade/card_brief.py):
             # optional brief_* tool arguments, only with the flag on.
             **({"card_brief": True}
@@ -304,6 +321,9 @@ class ChatService:
             from allpath_trade.checkin import CHECKIN_CHAT_NOTE
 
             prompt = f"{prompt}\n{CHECKIN_CHAT_NOTE}"
+        from allpath_trade.named_stock import WHICH_STOCK_NOTE
+
+        prompt = f"{prompt}\n{WHICH_STOCK_NOTE}"
         # Per-account flags (config.account_flag), off by default: with both
         # off the prompt is byte-for-byte what it was -- paper's live
         # experiment depends on that.

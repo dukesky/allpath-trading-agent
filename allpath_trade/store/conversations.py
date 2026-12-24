@@ -155,6 +155,28 @@ class ConversationStore:
             (conversation_id, after_turn_id, self._account))
         return [(r["id"], json.loads(r["message"])) for r in rows]
 
+    def recent_turns(self, conversation_id: int, limit: int = 120) -> list[tuple[str, dict]]:
+        """The newest `limit` turns of one conversation as `(ts, message)`,
+        oldest first (named_stock.py)."""
+        rows = self._conn.execute(
+            "SELECT t.ts AS ts, t.message AS message FROM conversation_turns t"
+            " JOIN conversations c ON c.id = t.conversation_id"
+            " WHERE t.conversation_id = ? AND c.account = ?"
+            " ORDER BY t.id DESC LIMIT ?",
+            (conversation_id, self._account, limit)).fetchall()
+        return [(r["ts"], json.loads(r["message"])) for r in reversed(rows)]
+
+    def last_owner_ts(self) -> str:
+        """When the owner last wrote in this account's chat, "" if never.
+        Notes the app stores itself (kind="system_note") do not count."""
+        cid = self.latest()
+        if cid is None:
+            return ""
+        for ts, message in reversed(self.recent_turns(cid)):
+            if message.get("role") == "user" and message.get("kind") != "system_note":
+                return str(ts)
+        return ""
+
     def turns_since(self, after_turn_id: int = 0,
                     limit: int | None = None) -> list[tuple[int, str, dict]]:
         """All turns across every conversation with id > after_turn_id,

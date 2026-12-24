@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import difflib
 import sys
 from collections.abc import Callable
@@ -35,6 +36,7 @@ from allpath_trade.strategy.store import StrategyStore
 # annotation is the only use, and the test's duck-typed Sink shows a
 # structural type isn't needed here yet — TYPE_CHECKING is the smaller fix.
 if TYPE_CHECKING:
+    from allpath_trade.named_stock import StockCheck
     from allpath_trade.web.order_sink import QueueingOrderSink
 
 
@@ -52,7 +54,10 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                           card_brief: bool = False,
                           conversations: object = None,
                           notify_owner: Callable[..., None] | None = None,
-                          guard_queue: ReviewQueue | None = None) -> None:
+                          guard_queue: ReviewQueue | None = None,
+                          stock_check: StockCheck | None = None) -> None:
+    # `stock_check` (allpath_trade/named_stock.py): web/Telegram chat only.
+    # A stock the owner did not name is refused, and the agent asks.
     # `card_brief` (CARD_REASON_BRIEF on for this account, see
     # allpath_trade/card_brief.py): draft_strategy and propose_order take
     # optional `brief_*` arguments, written in the same tool call as the
@@ -119,6 +124,12 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                 if decision_cards.enabled(queue):  # DECISION_CARDS
                     compact_kwargs["compact"]["decision"] = (
                         decision_cards.revision_decision(queue, queue.get(review_id)))
+            if stock_check is not None:
+                from allpath_trade import card_notes
+
+                compact_kwargs["notes"] = card_notes.draft_lines(
+                    doc.position.ticker, account, queue, new_text, doc.id,
+                    effect_shown=bool(compact_kwargs), lang=i18n.of(queue))
             subject, body = events.review_queued(
                 account=account, review_id=review_id, ticker=doc.position.ticker,
                 action=action, strategy_id=doc.id, approve_url=approve_url,
@@ -132,6 +143,19 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
             print(f"[action_tools] chat draft notification failed: {exc}",
                   file=sys.stderr)
 
+    def _record_understood(rid: int, ticker: str) -> None:
+        # For the card (allpath_trade/card_notes.py): what the owner wrote,
+        # and the price then, since a draft can wait for days. Display only.
+        try:
+            extra: dict = {"asked": stock_check.asked()}
+            data = getattr(order_sink, "data", None)
+            if data is not None:
+                with contextlib.suppress(Exception):
+                    extra["price_then"] = str(data.get_quote(ticker).price)
+            queue.merge_snapshot(rid, extra)
+        except Exception as exc:  # noqa: BLE001 — the draft is already queued
+            print(f"[action_tools] card note not stored for #{rid}: {exc}", file=sys.stderr)
+
     def draft_strategy(strategy_id: str, yaml_text: str, reason: str,
                        brief_why: str | None = None, brief_risk: str | None = None,
                        brief_plan: str | None = None) -> str:
@@ -141,6 +165,8 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
             doc = parse_strategy_text(strategy_id, yaml_text, authoring=True)
         except StrategyValidationError as exc:
             return f"error: {'; '.join(exc.errors)}"
+        if stock_check is not None and (unclear := stock_check.refusal(doc.position.ticker)):
+            return unclear
         path = strategies.directory / f"{strategy_id}.yaml"
         is_new = not path.exists()
         old_text = "" if is_new else path.read_text()
@@ -209,6 +235,8 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                 # failure must return an error string, not lose the drafted
                 # YAML (it's still right there in the conversation).
                 return f"error: could not queue draft: {exc}"
+            if stock_check is not None:
+                _record_understood(int(rid), doc.position.ticker)
             plan_line = ""
             if order_sink is not None:
                 from allpath_trade import plan_check
@@ -242,6 +270,9 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                     msg += f" (replaced draft #{superseded})"
             if plan_line:
                 msg += f"\n{plan_line}\nTell the owner this plan check in one line."
+            if stock_check is not None:
+                msg += (f"\nStart your reply by saying you understood this as "
+                        f"{doc.position.ticker}, in their {account.capitalize()} account.")
             return msg
         if not confirm(f"Save strategy '{strategy_id}' v{doc.version}?"
                        f" Reason: {reason}\n{diff or new_text}"):
@@ -258,6 +289,16 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                     "confirm: the paper regime is human)")
         return f"saved {strategy_id} v{doc.version}"
 
+    def _paused_already(intent: OrderIntent) -> bool:
+        """An order waiting for the owner's second yes (IMPULSE_GUARD): its
+        stock was settled when it was paused."""
+        if not guard_on:
+            return False
+        from allpath_trade import impulse_guard
+
+        return impulse_guard.CooloffStore(guard_q._conn, guard_q._account).open_for(
+            intent.ticker, intent.side.value, intent.qty, intent.notional) is not None
+
     def propose_order(ticker: str, side: str, reason: str,
                       qty: str | None = None, notional: str | None = None,
                       brief_why: str | None = None, brief_risk: str | None = None,
@@ -272,6 +313,10 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
         except (ValidationError, ValueError, InvalidOperation) as exc:
             return f"error: invalid order: {exc}"
         del plan_confirmed  # track B's model-set confirmation: no longer read
+        if stock_check is not None and not _paused_already(intent):
+            unclear = stock_check.refusal(intent.ticker)
+            if unclear:
+                return unclear
         confirmed_cooloff = None
         if guard_on:
             # IMPULSE_GUARD (allpath_trade/impulse_guard.py): a trade against

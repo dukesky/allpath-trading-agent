@@ -2,6 +2,26 @@
 
 All notable changes to allpath-trade. Dates are merge dates to `main`.
 
+
+## Unreleased
+
+### Fixed
+- In chat, the agent can no longer guess which stock you mean. If you give a
+  price or a size without naming a stock, and it is not clear from the
+  conversation, drafting a strategy or proposing an order is refused by code
+  and the agent asks you.
+- Telegram: if you were just talking to one account and your next plain message
+  would go to the other, the bot asks which account it is for before passing it
+  on.
+
+### Added
+- A strategy draft from chat shows your own words, the stock and account the
+  agent understood, and how far the price has moved since. Every account now
+  shows "Effect now": what approving would do at the current price.
+- An order that fires at the first check after a plan change, or again after its
+  waiting time, says so on the card.
+- One message when a position is closed and its strategy has no buy rule left
+  switched on.
 ## Version 2.0.0 — 2026-12-23
 
 Everything since 0.1.0. The sections marked (2.0.0) below have the details;
