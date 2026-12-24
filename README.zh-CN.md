@@ -16,6 +16,7 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#参与贡献)
 
 [试一试](#一条命令试一试) ·
+[V2 更新](#v2-更新了什么) ·
 [正式使用](#正式使用) ·
 [进阶设置（英文）](docs/advanced-setup.md) ·
 [工作原理](docs/how-it-works.zh-CN.md) ·
@@ -57,6 +58,26 @@ uvx --from git+https://github.com/dukesky/allpath-trading-agent allpath-trade de
 - **每晚自己复盘。** 它对照每份计划检查当天发生的事，把经验写进你能打开看、也能改的记忆，并提议修改自己的策略。默认情况下，这些修改同样要等你批准。
 
 它不预测股价，也不承诺收益。
+
+## V2 更新了什么
+
+你看得到的部分几乎都是新的。底层没变：盯规则的仍是普通代码，每笔订单仍要过风控检查，账户仍然只用模拟的。
+
+| | V1 | V2 |
+|---|---|---|
+| 首页 | 账户数字和策略列表 | Desk：账户、持仓、待决定的事和聊天都在一屏 |
+| 个股走势图 | 没有 | 每只股票都有，图上标着你规则里的价位 |
+| 开始使用 | 要先有券商模拟账户的密钥，才能下模拟单 | 自带练习账户，不需要券商 |
+| 你自己定的限制 | 只有内置的安全上限 | 买入股票时，还会对照你写下的计划检查* |
+| 你拒绝之后 | 夜间复盘可能再提同样的修改 | 至少等 30 天，除非有新的事实* |
+| 收益表现 | 账户净值走势 | 另有总收益，并与标普 500 和纳斯达克 100 对比 |
+| 由谁决定 | 在聊天里提出修改，再批准 | 每条策略上直接设置 |
+| 它的记忆 | 只能看 | 它记下的笔记可以改、可以删 |
+| 历史记录 | 每晚的报告 | 另有可以搜索的时间线 |
+
+\* 新安装并选择练习账户时默认开启；其他情况需要手动打开 *Your plan* 和 *Remember my answers*，见 [Advisor features](docs/advanced-setup.md#advisor-features)。
+
+带图的介绍（英文）：[AllPath V2: What's New, and What Changed from V1](https://trading.all-path.com/blog/allpath-v2)。
 
 ## 正式使用
 

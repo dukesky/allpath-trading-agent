@@ -15,6 +15,7 @@ A personal stock assistant that runs on your own computer. You talk to it, it wr
 [![CI](https://github.com/dukesky/allpath-trading-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dukesky/allpath-trading-agent/actions/workflows/ci.yml)
 
 [Try it](#try-it-in-one-command) ·
+[What's new in V2](#whats-new-in-v2) ·
 [Set it up](#set-it-up-for-real) ·
 [Advanced setup](docs/advanced-setup.md) ·
 [How it works](docs/how-it-works.md) ·
@@ -56,6 +57,26 @@ It opens in your browser, already signed in, on a sample portfolio: a rule has j
 - **It reviews itself every night.** It checks the day against each plan, writes lessons to a memory you can open, read and correct, and proposes changes to its own strategies. By default those wait for your approval too.
 
 It does not predict prices, and it does not promise returns.
+
+## What's new in V2
+
+Nearly everything you see is new. Underneath, plain code still checks the rules, every order still has to pass the risk check, and accounts are still simulated only.
+
+| | V1 | V2 |
+|---|---|---|
+| Home page | Account figures and a list of strategies | The Desk: account, holdings, decisions and chat on one screen |
+| Stock charts | None | Every stock, with the price levels from your rules |
+| Getting started | Broker paper-account keys needed for simulated orders | Built-in practice account, no broker |
+| Your own limits | Built-in safety limits only | Stock purchases are also checked against your written plan* |
+| After you say no | The nightly review could propose the same change again | It waits at least 30 days, unless it has new facts* |
+| How you did | Account value over time | Also total return, next to the S&P 500 and Nasdaq 100 |
+| Who decides | Ask for a change in chat, then approve it | A setting on each strategy |
+| Its memory | Read only | Correct or delete its notes |
+| History | Nightly reports | Also a timeline you can search |
+
+\* On for a new install that starts with the practice account. Otherwise, turn on *Your plan* and *Remember my answers*: see [Advisor features](docs/advanced-setup.md#advisor-features).
+
+With pictures: [AllPath V2: What's New, and What Changed from V1](https://trading.all-path.com/blog/allpath-v2).
 
 ## Set it up for real
 
