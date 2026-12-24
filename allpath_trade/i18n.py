@@ -404,6 +404,9 @@ _ZH.update({
     "Which account is this for? You were just writing in the other one. "
     "I have not passed your message on yet.":
         "这条是给哪个账户的？你刚才在和另一个账户说话。我还没有把它转给任何一个。",
+    "I never passed this earlier message on, because no account was chosen: “{text}”. "
+    "Please write it again if you still need it.":
+        "之前这条消息因为没有选账户，一直没有转出去：“{text}”。还需要的话请再写一遍。",
     "Sent to {account}": "已发给 {account}",
     "Already sent, or too old. Please write it again if you still need it.":
         "已经发过或者太久了。还需要的话请再写一遍。",

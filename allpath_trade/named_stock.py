@@ -30,6 +30,7 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "BRK.B": ("berkshire", "伯克希尔"), "COIN": ("coinbase",),
     "COST": ("costco", "好市多", "开市客"), "CRDO": ("credo",),
     "CRM": ("salesforce",), "CRWD": ("crowdstrike",), "DELL": ("戴尔",),
+    "F": ("ford", "福特"), "GM": ("general motors", "通用汽车"), "T": ("at&t",),
     "DIS": ("disney", "迪士尼"), "FIG": ("figma",),
     "GOOG": ("google", "alphabet", "谷歌"), "GOOGL": ("google", "alphabet", "谷歌"),
     "HOOD": ("robinhood",), "IBM": (), "INTC": ("intel", "英特尔"),
@@ -53,8 +54,13 @@ _WORDS = frozenset(re.findall(r"[A-Z]+", """
 
 # The owner leaves the choice of stock to the agent.
 _AGENT_PICKS = re.compile(
-    r"\b(?:pick|choose|suggest|recommend|find|ideas?|any|all|every|each|whole)\b"
-    r"|选|挑|推荐|哪些|哪只|哪支|哪几|所有|全部|每个|每只|每支", re.IGNORECASE)
+    r"\b(?:pick|choose|suggest|recommend|find)\b.{0,24}\b"
+    r"(?:stocks?|compan(?:y|ies)|names?|tickers?|ones?|something|ideas?)\b"
+    r"|\b(?:which|what|any|all|each|every)\s+(?:of\s+)?(?:my\s+)?"
+    r"(?:stocks?|holdings?|positions?|strateg(?:y|ies)|tickers?|compan(?:y|ies))\b"
+    r"|\b(?:trade|stock)\s+ideas?\b"
+    r"|(?:帮我|给我|替我|你来|你)[^，。,.]{0,6}(?:选|挑)|推荐|哪[些只支几]"
+    r"|(?:所有|全部|每个|每只|每支)的?(?:股票|持仓|策略)", re.IGNORECASE)
 
 _ANSWER_WINDOW = timedelta(hours=24)
 _RECENT_MESSAGES = 3
@@ -70,9 +76,11 @@ _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
 def _pattern(ticker: str, loose: bool = False) -> re.Pattern[str]:
-    symbol = re.escape(ticker)
+    symbol = re.escape(ticker).replace(r"\.", "[. -]?")
     # In a Chinese sentence a lower-case "hood" is the symbol, not the word.
     exact = len(ticker) <= 2 or (ticker in _WORDS and not loose)
+    if ticker in ("A", "I"):  # only ever words unless written $A
+        return re.compile(rf"\${ticker}(?![A-Za-z0-9])")
     parts = [rf"(?:\$(?i:{symbol})|{symbol if exact else f'(?i:{symbol})'})(?![A-Za-z0-9])"]
     for name in ALIASES.get(ticker, ()):
         body = re.escape(name)
@@ -102,6 +110,8 @@ def owner_words(message: dict[str, Any]) -> tuple[str, str]:
     is the Desk selection, or the card or brief they replied to."""
     content = message.get("content")
     content = content if isinstance(content, str) else ""
+    if message.get("not_plain"):
+        return "", ""  # forwarded or quoted on Telegram: not their own words
     if content.lstrip().startswith("["):
         for mark in _OWNER_MARKS:
             at = _mark_at(content, mark)
@@ -203,11 +213,11 @@ class StockCheck:
 
     def asked(self) -> str:
         """The owner's own words behind this turn, shortened, or ""."""
-        for _ts, message in reversed(self._turns()):
-            if _is_owner(message):
-                text = " ".join(owner_words(message)[0].split())
-                return text if len(text) <= 200 else text[:199].rstrip() + "…"
-        return ""
+        said = [" ".join(owner_words(m)[0].split()) for _ts, m in self._turns() if _is_owner(m)]
+        text = said[-1] if said else ""
+        if len(said) > 1 and said[-2] and len(text) <= 12:
+            text = f"{said[-2][:180]} … {text}"  # a bare "yes" says little by itself
+        return text if len(text) <= 200 else text[:199].rstrip() + "…"
 
 
 WHICH_STOCK_NOTE = """\

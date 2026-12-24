@@ -476,7 +476,9 @@ class Sentinel:
 
     @staticmethod
     def _can_still_buy(rule: Rule) -> bool:
-        if parse_action(rule.action).kind not in (ActionKind.BUY_VALUE, ActionKind.BUY_TO_TARGET):
+        if parse_action(rule.action).kind not in (
+                ActionKind.BUY_VALUE, ActionKind.BUY_TO_TARGET,
+                ActionKind.BUY_CALL, ActionKind.BUY_PUT):
             return False
         return rule.state == RuleState.ARMED or (
             rule.state == RuleState.TRIGGERED and rule.rearm is not None)

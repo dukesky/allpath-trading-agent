@@ -12,6 +12,7 @@ condition had been true all along. The card said only that the rule fired."""
 from __future__ import annotations
 
 import sys
+import time
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -79,6 +80,21 @@ def effect_line(queue: Any, new_yaml: str, strategy_id: str, lang: str = "en") -
     return tr(lang, "Effect now: {effect}", effect=text) if text else ""
 
 
+_EFFECT_SECONDS = 30.0
+
+
+def _recent_effect(queue: Any, new_yaml: str, strategy_id: str) -> str:
+    """`effect_line` for a page: the dry run asks the broker, and the Desk
+    redraws often, so one answer serves for a short while."""
+    cache = queue.__dict__.setdefault("_effect_cache", {})
+    key, now = (strategy_id, new_yaml), time.monotonic()
+    for old in [k for k, (at, _t) in cache.items() if now - at > _EFFECT_SECONDS]:
+        del cache[old]
+    if key not in cache:
+        cache[key] = (now, effect_line(queue, new_yaml, strategy_id))
+    return cache[key][1]
+
+
 def draft_lines(ticker: str, account: str, queue: Any, new_yaml: str, strategy_id: str, *,
                 effect_shown: bool, lang: str = "en") -> list[str]:
     """For the message sent when a chat draft is queued. The owner's words
@@ -110,8 +126,8 @@ def for_card(item: dict, *, queue: Any, data: Any = None) -> list[str]:
             if not (item.get("compact") or {}).get("effect"):
                 from allpath_trade.web import card_words
 
-                text = effect_line(queue, str(snap.get("new_yaml") or ""),
-                                   str(item.get("strategy_id") or ""))
+                text = _recent_effect(queue, str(snap.get("new_yaml") or ""),
+                                      str(item.get("strategy_id") or ""))
                 lines.append(card_words.in_words(
                     card_words.action_words(text), card_words.rule_ids(snap.get("new_yaml", "")))
                     if text else "")

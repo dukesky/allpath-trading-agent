@@ -36,14 +36,14 @@ from tests.test_v2_plan_check import Broker, Data
 from tests.test_v2_weekly_review import API, GOOD, LLM, SETTINGS, _components, seeded
 
 
-# --- flags off: a forwarded Telegram turn is stored exactly as before -------------------------
+# --- a forwarded Telegram turn is marked on every account (named_stock.py reads it) ---
 
-def test_forward_marker_is_written_only_where_a_flag_reads_it(demo_client):
+def test_a_forwarded_turn_is_always_marked(demo_client):
     service = demo_client.app.state.chat_services["paper"]
     service.next_turn_not_plain = True
     service.send("forwarded text", source="telegram")
     last_user = [m for m in service.messages() if m.get("role") == "user"][-1]
-    assert "not_plain" not in last_user and service.next_turn_not_plain is False
+    assert last_user["not_plain"] is True and service.next_turn_not_plain is False
     demo_client.app.state.holder.get().settings.plan_profile = True
     service.next_turn_not_plain = True
     service.send("forwarded text", source="telegram")

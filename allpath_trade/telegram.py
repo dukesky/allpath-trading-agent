@@ -1430,11 +1430,13 @@ class TelegramPoller:
             self.api.send_message(chat_id, i18n.tr(
                 lang, "Switched to <b>{account}</b>. This chat now talks to your "
                       "{name} account.", account=account.capitalize(), name=account))
+            which_account.after_switch(self, account, chat_id)
             return
         self.api.send_message(
             chat_id,
             f"Switched to <b>{account.capitalize()}</b>. "
             f"This chat now talks to your {account} account.")
+        which_account.after_switch(self, account, chat_id)
 
     def _resolve_review_callback(self, review_id: int, nonce: str,
                                   action: str) -> tuple[str, str, bool | str]:

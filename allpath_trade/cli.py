@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -772,7 +773,13 @@ def cmd_reviews_reanalyze(q, review_agent, review_id: int) -> int:
               "in .env", file=sys.stderr)
         return 2
     try:
-        analysis = review_agent.analyze(dict(row))
+        review = dict(row)
+        with contextlib.suppress(TypeError, ValueError):
+            # Card text (allpath_trade/card_notes.py), not a fact to judge by.
+            snap = json.loads(review["snapshot"])
+            if snap.pop("why_now", None) is not None:
+                review["snapshot"] = json.dumps(snap)
+        analysis = review_agent.analyze(review)
     except Exception as exc:  # noqa: BLE001 — report any agent/LLM failure cleanly
         print(f"error: review agent failed, nothing attached: {exc}", file=sys.stderr)
         return 1

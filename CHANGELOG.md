@@ -22,6 +22,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   waiting time, says so on the card.
 - One message when a position is closed and its strategy has no buy rule left
   switched on.
+
 ## Version 2.0.0 — 2026-12-23
 
 Everything since 0.1.0. The sections marked (2.0.0) below have the details;

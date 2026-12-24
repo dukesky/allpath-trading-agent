@@ -84,6 +84,24 @@ def test_the_agent_may_choose_when_asked_to():
     assert clear("ORCL", ("user", "你帮我选一只"))
 
 
+@pytest.mark.parametrize("text", [
+    "the first add can go up to 90, then any dip to 80", "my idea: add at 90",
+    "I'll find more room at 80, first add up to 90", "我选择在90以下加仓",
+    "第一次加仓最高90，所有仓位分三次"])
+def test_ordinary_words_do_not_hand_over_the_choice(text):
+    assert not clear("ORCL", ("user", text))
+
+
+def test_a_forwarded_message_names_nothing():
+    turn = {"role": "user", "content": "Analyst: buy ORCL at 90", "not_plain": True}
+    assert not clear("ORCL", turn)
+
+
+def test_a_bare_yes_is_shown_with_what_came_before():
+    said = turns(("user", "add at 90"), ("assistant", "ORCL?"), ("user", "yes"))
+    assert StockCheck(lambda: said, set, "paper").asked() == "add at 90 … yes"
+
+
 def test_everyday_words_are_not_symbols():
     assert count("look under the hood now", "HOOD") == 0
     assert count("HOOD at 40", "HOOD") == count("hood 到40买", "HOOD") == 1
@@ -344,6 +362,15 @@ def test_no_question_when_it_is_settled(phone, case):
     assert len(phone.services["paper"].calls) == 1 and not phone.held()
 
 
+def test_the_account_command_also_answers_the_question(phone):
+    phone.wrote("shadow", 1)
+    phone.text("add at 90")
+    phone.tap("acct:shadow")
+    assert [c["text"] for c in phone.services["shadow"].calls] == ["add at 90"]
+    phone.text("and at 80")
+    assert phone.services["shadow"].calls[-1]["text"] == "and at 80" and not phone.held()
+
+
 def test_an_expired_hold_is_not_sent(phone):
     phone.wrote("shadow", 1)
     phone.text("add at 90")
@@ -352,3 +379,7 @@ def test_an_expired_hold_is_not_sent(phone):
     phone.state.set(which_account.HELD_KEY, json.dumps(held))
     phone.tap(f"to:paper:{held['id']}")
     assert not phone.services["paper"].calls
+    phone.wrote("paper", 0)
+    phone.text("something else")
+    assert "never passed this earlier message on" in str(phone.api.__dict__)
+    assert [c["text"] for c in phone.services["paper"].calls] == ["something else"]

@@ -11,6 +11,7 @@ it. Only the TIME of the other chat's last message is read, never its text."""
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import secrets
@@ -40,6 +41,34 @@ def _at(value: object) -> datetime | None:
 def switched(app_state: Any) -> None:
     """The owner chose an account just now; that settles the question."""
     app_state.set(SWITCHED_KEY, datetime.now(UTC).isoformat())
+
+
+def _expired_notice(poller: Any, chat_id: str, lang: str) -> None:
+    """A held message nobody answered for: say it was never passed on."""
+    try:
+        held = json.loads(poller.app_state.get(HELD_KEY) or "")
+    except ValueError:
+        return
+    if not isinstance(held, dict) or not held.get("text") or _held(poller.app_state):
+        return
+    poller.app_state.delete(HELD_KEY)
+    poller.api.send_message(chat_id, i18n.tr(
+        lang, "I never passed this earlier message on, because no account was chosen: "
+              "“{text}”. Please write it again if you still need it.",
+        text=html.escape(held["text"][:500], quote=False)))
+
+
+def _deliver(poller: Any, held: dict, account: str, chat_id: str) -> None:
+    # Cleared before the turn runs: a second tap can never send it twice.
+    poller.app_state.delete(HELD_KEY)
+    poller._handle_chat_text(chat_id, held["text"], account=account)
+
+
+def after_switch(poller: Any, account: str, chat_id: str) -> None:
+    """The owner answered with the /account buttons instead."""
+    held = _held(poller.app_state)
+    if held is not None:
+        _deliver(poller, held, account, chat_id)
 
 
 def _held(app_state: Any) -> dict | None:
@@ -72,6 +101,7 @@ def hold(poller: Any, text: str, chat_id: str) -> bool:
     current = poller._telegram_account()
     try:
         app_state = poller.app_state
+        _expired_notice(poller, chat_id, poller._account_language(current))
         held = _held(app_state)
         conn = _conn(poller)
         if conn is None or (held is None and not unclear(conn, app_state, current)):
@@ -113,12 +143,10 @@ def handle_callback(poller: Any, data: str, chat_id: str, message_id: Any,
         poller.api.edit_message_reply_markup(chat_id, message_id, reply_markup=None)
     if not fresh:
         return True
-    # Cleared before the turn runs: a second tap can never send it twice.
-    app_state.delete(HELD_KEY)
     app_state.set(TELEGRAM_ACCOUNT_KEY, account)
     switched(app_state)
     poller.api.send_message(chat_id, i18n.tr(
         lang, "Sent to <b>{account}</b>. This chat now talks to your {name} account.",
         account=account.capitalize(), name=account))
-    poller._handle_chat_text(chat_id, held["text"], account=account)
+    _deliver(poller, held, account, chat_id)
     return True

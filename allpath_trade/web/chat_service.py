@@ -532,10 +532,9 @@ class ChatService:
                 extra = {"source": source}
                 if self.next_turn_not_plain:
                     self.next_turn_not_plain = False
-                    settings = self.holder.get().settings
-                    if any(account_flag(settings, flag, self.account)
-                           for flag in ("plan_profile", "impulse_guard", "lessons")):
-                        extra["not_plain"] = True
+                    # Bookkeeping only (never sent to the model): read by
+                    # owner_confirm.py and named_stock.py.
+                    extra["not_plain"] = True
                 if self._lang != "en":
                     extra["lang"] = self._lang
                 # Only an account with a V2 advisor flag on shares the Desk
