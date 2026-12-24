@@ -2,7 +2,26 @@
 
 All notable changes to allpath-trade. Dates are merge dates to `main`.
 
-## A new web interface, and controls that are only yours (unreleased)
+## Version 2.0.0 — 2026-12-23
+
+Everything since 0.1.0. The sections marked (2.0.0) below have the details;
+this one also covers the parts that had no section of their own.
+
+- **The Desk** is the home page: account, holdings, waiting decisions and the
+  agent on one screen, with a price chart for each stock that shows the price
+  levels from its rules.
+- **Built-in practice account** and guided setup (`allpath-trade start`): no
+  broker is needed. An Alpaca paper account is optional.
+- **Your plan**: seven questions become a written plan, and stock purchases
+  waiting for approval are checked against it in code. Sales and options are
+  not checked against it.
+- **Advisor features** (plan checks, second look, remembered answers, daily
+  brief, weekly review and others): on for a new install that starts with the
+  practice account, off elsewhere until you turn them on. See
+  `docs/advanced-setup.md`.
+- **Performance** next to the S&P 500 and the Nasdaq 100, and a **Timeline**.
+
+## A new web interface, and controls that are only yours (2.0.0)
 
 - **New front end on every page**: one design system, light or dark with your
   system, a menu at the side (on a phone, a top bar and a bottom bar). The
@@ -54,7 +73,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
     day with only quiet events no longer says nothing happened.
 - **README and docs**: new pictures and recordings from the demo.
 
-## A demo you can open in one command, and a shorter README (unreleased)
+## A demo you can open in one command, and a shorter README (2.0.0)
 
 - **`allpath-trade demo` opens your browser already signed in**, like `start`
   does, and moves to the next free port when 8790 is taken. `--no-browser`
@@ -67,7 +86,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   Architecture, strategy format, safety mechanisms and comparisons moved to
   `docs/how-it-works.md` (and `docs/how-it-works.zh-CN.md`).
 
-## Research exports are paper-only by default (unreleased)
+## Research exports are paper-only by default (2.0.0)
 
 - **`--accounts` / `--include-shadow`** on every `allpath-research` command
   (`allpath_trade/research/accounts.py`). The shadow account is personal
@@ -86,7 +105,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   how the numbers moved and whether a stop was tightened or loosened; totals
   in `revision_edits_summary.md`.
 
-## Shadow study end in the research exports (unreleased)
+## Shadow study end in the research exports (2.0.0)
 
 - **`--shadow-study-end`** on `allpath-research regime-metrics`,
   `rule-outcomes` and `replay-rules` (`allpath_trade/research/study_cut.py`).
@@ -97,7 +116,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   `--shadow-study-end none` keeps everything. Paper rows are never dropped.
   Each run prints how many shadow rows it dropped.
 
-## Option holdings in the shadow ledger (unreleased)
+## Option holdings in the shadow ledger (2.0.0)
 
 - **`OPTION_HOLDINGS` / `SHADOW_OPTION_HOLDINGS`** (off by default, shadow
   only; `allpath_trade/shadow_options.py`). The shadow ledger can hold and
@@ -132,7 +151,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
     of the same underlying's options).
   - Paper: no change. With no option rows and the flag off, shadow is
     unchanged too.
-## Advisor for the real account (unreleased)
+## Advisor for the real account (2.0.0)
 
 - **`PRE_TRADE_CONSULT` / `SHADOW_PRE_TRADE_CONSULT`** (off by default,
   shadow only; `allpath_trade/advisor.py`). Two chat tools:
@@ -170,7 +189,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
 - With both flags off no tool is registered and every card, button and
   dispatch decision is as before.
 
-## Holdings sync (unreleased)
+## Holdings sync (2.0.0)
 
 - **`HOLDINGS_SYNC` / `SHADOW_HOLDINGS_SYNC`** (off by default, shadow only;
   `allpath_trade/holdings_sync.py`). Brings the shadow ledger in line with
@@ -221,7 +240,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
     third number (`ZZZ 40 190`) is asked about, a `Cost Basis` / total
     column is never taken as cost per share, and `text` together with
     `positions` is refused.
-## Shadow memory isolation (unreleased)
+## Shadow memory isolation (2.0.0)
 
 - **The shadow account no longer writes the shared user profile** (TDSC
   red-team F5/M6). `memory/user_profile.md` stays the profile the paper
@@ -242,7 +261,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
 - Comments and tool descriptions added with option holdings now refer to
   the owner as "they / their".
 
-## Agent language (unreleased)
+## Agent language (2.0.0)
 
 - **`AGENT_LANGUAGE` / `SHADOW_AGENT_LANGUAGE`** (`en` default, or `zh`;
   `allpath_trade/i18n.py`). With `SHADOW_AGENT_LANGUAGE=zh` the shadow
@@ -261,7 +280,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
     turns of a non-English account carry `lang`.
   - With the setting at `en` every message is built exactly as before.
 
-## Reflection revision cards (unreleased)
+## Reflection revision cards (2.0.0)
 
 - **`REFLECTION_REVISION_CARDS` / `SHADOW_REFLECTION_REVISION_CARDS`**
   (per-account, off by default). After a successful nightly reflection and
@@ -274,7 +293,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   other cards or the run. With the flag off nothing is sent, as before.
   `push_telegram_review_queued` now returns whether the card was sent.
 
-## Compact cards (unreleased)
+## Compact cards (2.0.0)
 
 - **`COMPACT_CARDS` / `SHADOW_COMPACT_CARDS`** (per-account, off by default;
   `allpath_trade/compact_cards.py`). With the flag off every message and
@@ -309,7 +328,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
     the compact card on the Pending page; no Telegram/email is sent for a
     reflection revision, as before).
 
-## Pre-launch repo work: CI, Docker, templates (unreleased)
+## Pre-launch repo work: CI, Docker, templates (2.0.0)
 
 - **CI** (`.github/workflows/ci.yml`): on every push and pull request to
   `main`, Ubuntu with uv: `uv sync --locked`, ruff, the unit suite, and a
@@ -336,7 +355,7 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
 - No change to application code: trading, review, approval, scheduler and
   Telegram behaviour are untouched.
 
-## Decision brief: dropped briefs leave evidence, fewer false drops (unreleased)
+## Decision brief: dropped briefs leave evidence, fewer false drops (0.1.0)
 
 Only affects accounts with `CARD_REASON_BRIEF` on; with the flag off nothing
 changes. After the first real brief (shadow, 2026-11-09) was dropped over a
@@ -361,7 +380,7 @@ lone "9" and its text was kept nowhere.
   ungrounded or over-long Plan line is left off and the rest is kept (and
   recorded with `kept_brief: true`).
 
-## Keyless demo chat and repo hygiene (unreleased)
+## Keyless demo chat and repo hygiene (0.1.0)
 
 - **`allpath-trade demo` chat works with no LLM key.** With none configured,
   the demo's chat runs on a scripted stand-in (`allpath_trade/demo_chat.py`)
@@ -383,7 +402,7 @@ lone "9" and its text was kept nowhere.
 - Stopped tracking personal dev files (`.claude/settings.local.json`,
   `.claude/launch.json`, `.superpowers/snapshot/`); they are ignored now.
 
-## Decision brief on review cards (unreleased)
+## Decision brief on review cards (0.1.0)
 
 - **`CARD_REASON_BRIEF` / `SHADOW_CARD_REASON_BRIEF`** (per-account, off by
   default, same bare/`SHADOW_` semantics as the flags below; intended: shadow
@@ -412,7 +431,7 @@ lone "9" and its text was kept nowhere.
 - `allpath-trade demo` seeds a sample brief on its two pending reviews
   (visible with `CARD_REASON_BRIEF=true`).
 
-## Concise replies and Telegram order threads (unreleased)
+## Concise replies and Telegram order threads (0.1.0)
 
 Both per-account, off by default; the bare flag applies to every account and
 the `SHADOW_` one overrides it for shadow. Intended: shadow on, paper off
@@ -434,7 +453,7 @@ until its experiment ends.
   exported by `allpath-research regime-metrics` (`order_threads.csv`, daily
   `order_thread_msgs`).
 
-## Shadow daily check-in (pilot, unreleased)
+## Shadow daily check-in (pilot, 0.1.0)
 
 - **Every stated stance is filed** (fix after the first real round,
   2026-11-07): shadow's chat files a view whenever the owner gives a clear
