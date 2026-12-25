@@ -868,6 +868,7 @@ def cmd_chat(components, llm, *, new: bool, input_fn=None, memory_llm=None,
     from allpath_trade.agent.context import build_system_prompt, load_identity
     from allpath_trade.agent.loop import AgentSession
     from allpath_trade.agent.memory_tools import register_memory_tools
+    from allpath_trade.agent.mentions_tools import register_mentions_tools
     from allpath_trade.agent.readonly_tools import register_readonly_tools
     from allpath_trade.agent.tools import ToolRegistry
     from allpath_trade.memory.search import SessionSearch
@@ -910,6 +911,8 @@ def cmd_chat(components, llm, *, new: bool, input_fn=None, memory_llm=None,
                             broker=components.broker, journal=components.journal,
                             strategies=components.strategies,
                             queue=components.queue)
+    register_mentions_tools(registry, api_key=components.settings.assetfeed_api_key,
+                            days=components.settings.assetfeed_days)
     # IMPULSE_GUARD on for this account: the same pause as the web chat (a
     # trade against the owner's plan waits for a "confirm" in a later
     # message), shown here in the terminal. Off: nothing below is passed and
