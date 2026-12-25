@@ -436,6 +436,12 @@ class Settings(BaseSettings):
     # the web UI.
     publish_url: str = ""
     publish_token: str = ""
+    # AssetFeed key (allpath_trade/agent/mentions_tools.py). Set: the chat
+    # agent can check how much a stock is being talked about. Empty (the
+    # default): no such tool and no request.
+    assetfeed_api_key: str = ""
+    # Days of history the check compares (ASSETFEED_DAYS). Empty means 7.
+    assetfeed_days: str = ""
 
     def trading_universe_tickers(self) -> frozenset[str]:
         """`trading_universe` parsed: upper-cased, blanks dropped (TDSC F2)."""

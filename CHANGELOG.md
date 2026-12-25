@@ -15,6 +15,12 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   on.
 
 ### Added
+- With `ASSETFEED_API_KEY` set, the chat agent has a read-only `get_mentions`
+  tool: how many posts mention a US stock or ETF compared with earlier
+  weekdays, from AssetFeed. Counts arrive with a delay and are not a signal.
+  `ASSETFEED_DAYS` sets the history compared (7 by default). Chat only: the
+  hourly review, nightly reflection, risk gate and order path are unchanged.
+  No key, no tool.
 - A strategy draft from chat shows your own words, the stock and account the
   agent understood, and how far the price has moved since. Every account now
   shows "Effect now": what approving would do at the current price.
