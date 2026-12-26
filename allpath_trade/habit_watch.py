@@ -167,8 +167,19 @@ def second_look(queue: Any, *, broker: Any, strategies: Any, data: Any, ticker: 
     slip of the focus (IMPULSE_GUARD); ("", "") otherwise. The same reason
     stands until the owner has confirmed such an order that day: asking for
     another size must not slip past the pause because it was said once."""
-    if not enabled(queue) or _confirmed_today(queue, ticker, side):
+    if not enabled(queue):
         return "", ""
+    try:
+        if _confirmed_today(queue, ticker, side):
+            return "", ""
+        return _second_look(queue, broker, strategies, data, ticker, side)
+    except Exception as exc:  # noqa: BLE001 — the guard's own reasons still stand
+        print(f"[habits] no second look for {ticker}: {exc}", file=sys.stderr)
+        return "", ""
+
+
+def _second_look(queue: Any, broker: Any, strategies: Any, data: Any, ticker: str,
+                 side: str) -> tuple[str, str]:
     note = note_for(queue, broker=broker, strategies=strategies, data=data, ticker=ticker,
                     side=side, only=habits.SLIPPED, again=True)
     if note is None:

@@ -33,7 +33,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 FLAG = "pre_trade_consult"
 ACT_FLAG = "act_prompt_cards"
 OP = "real_fill"
+TRADE_DATE_DAYS = 30             # HABITS: a reported trade is at most this old
 VISION_SUBJECT = "VISION"
 
 CHASE_DAY_PCT = Decimal(5)       # a same-day move this large is "chasing"
@@ -459,6 +460,7 @@ def log_consult(conn: Any, c: Consult, *, account: str, conversation_id: int | N
 # --- recording a real trade -------------------------------------------------
 
 i18n.register({
+    "{title}, traded {day}": "{title}，成交日 {day}",
     "Record real trade: {side} {qty} {ticker} @ {price}":
         "记录真实成交：{side} {qty} {ticker} @ {price}",
     "Total {value}": "合计 {value}",
@@ -541,6 +543,39 @@ def apply_real_fill(ledger: Any, conn: Any, args: dict[str, Any]) -> None:
                          (int(consult_id),))
 
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def parse_trade_date(raw: Any, now: datetime | None = None) -> date:
+    """The day of a trade the owner reports: a New York day, not in the
+    future, at most TRADE_DATE_DAYS back. ValueError says what is wrong."""
+    from allpath_trade.market_hours import ET
+
+    text = str(raw).strip().lower()
+    today = (now or datetime.now(UTC)).astimezone(ET).date()
+    if text in ("today", "yesterday"):
+        return today - timedelta(days=text == "yesterday")
+    if text in _WEEKDAYS:  # the latest one; the agent need not know today's date
+        back = (today.weekday() - _WEEKDAYS.index(text)) % 7
+        if back == 0:
+            raise ValueError(f"trade_date {text}: it is {text} today ({today} in New York); ask "
+                             "them which day they mean")
+        return today - timedelta(days=back)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError("trade_date must be YYYY-MM-DD, today, yesterday or a weekday, or empty "
+                         "when they did not say it")
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"trade_date {text} is not a date") from None
+    if day > today:
+        raise ValueError(f"trade_date {text} is in the future (today is {today} in New York)")
+    if (today - day).days > TRADE_DATE_DAYS:
+        raise ValueError(f"trade_date {text} is more than {TRADE_DATE_DAYS} days ago; ask them "
+                         "again, or leave it empty")
+    return day
+
+
 def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, queue: Any,
                            strategies: Any, views: Any, conn: Any, settings: Any,
                            conversation_id_fn: Any, account: str = "shadow",
@@ -587,6 +622,21 @@ def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, qu
 
     def record_real_trade(ticker: str, side: str, qty: str, price: str,
                           consult_id: str = "") -> str:
+        return _record(ticker, side, qty, price, consult_id)
+
+    def record_dated_trade(ticker: str, side: str, qty: str, price: str,
+                           consult_id: str = "", trade_date: str = "") -> str:
+        """HABITS: the same, with the day of the trade when the owner said it."""
+        if not str(trade_date or "").strip():
+            return _record(ticker, side, qty, price, consult_id)
+        try:
+            day = parse_trade_date(trade_date)
+        except ValueError as exc:
+            return f"error: {exc}"
+        return _record(ticker, side, qty, price, consult_id, day)
+
+    def _record(ticker: str, side: str, qty: str, price: str, consult_id: str,
+                day: date | None = None) -> str:
         lang = i18n.of(queue)
         symbol, side_ok = _valid_ticker(ticker), _side(side)
         if symbol is None:
@@ -613,12 +663,17 @@ def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, qu
                    side=i18n.word(lang, side_ok.capitalize()) if lang != "en"
                    else side_ok.upper(), qty=_plain(qty_d), ticker=symbol,
                    price=_money(price_d))
+        if day is not None:
+            title = tr(lang, "{title}, traded {day}", title=title,
+                       day=f"{day.month}月{day.day}日" if lang == "zh"
+                       else f"{day:%a %b} {day.day}")
         consult_ref = int(consult_id) if str(consult_id).strip().isdigit() else None
         try:
             rid = queue.add_shadow_edit(
                 op=OP, ticker=symbol, action=title,
                 args={"ticker": symbol, "side": side_ok, "qty": str(qty_d),
-                      "price": str(price_d), "consult_id": consult_ref},
+                      "price": str(price_d), "consult_id": consult_ref,
+                      **({"trade_date": day.isoformat()} if day is not None else {})},
                 before=before, after=after, conversation_id=conversation_id_fn())
         except Exception as exc:  # noqa: BLE001
             return f"error: could not queue the trade record: {exc}"
@@ -662,6 +717,10 @@ def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, qu
                                                         "else the current quote is used."}},
          "required": ["ticker", "side"]},
         pre_trade_check)
+    dated = getattr(queue, "habits", False) is True
+    when = ({"trade_date": {"type": "string", "description": (
+        "The day they traded, ONLY if they said it: \"yesterday\", \"monday\" (the latest one) or "
+        "YYYY-MM-DD, in New York. Leave it out otherwise; never guess it.")}} if dated else {})
     registry.register(
         "record_real_trade",
         "Record a trade the owner TELLS you they have actually made at their broker, at THEIR "
@@ -672,9 +731,9 @@ def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, qu
             "qty": {"type": "string", "description": "Shares actually filled."},
             "price": {"type": "string", "description": "Their actual fill price per share."},
             "consult_id": {"type": "string",
-                           "description": "The PRE-TRADE CHECK # this follows, if any."}},
+                           "description": "The PRE-TRADE CHECK # this follows, if any."}, **when},
          "required": ["ticker", "side", "qty", "price"]},
-        record_real_trade)
+        record_dated_trade if dated else record_real_trade)
 
 
 # --- act-prompt cards -------------------------------------------------------

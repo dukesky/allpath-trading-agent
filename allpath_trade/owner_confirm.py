@@ -70,6 +70,34 @@ def says_yes(text: str) -> bool:
     return core in _YES
 
 
+# The same narrow rule for a no: the message is nothing but these.
+_NO = {
+    "no", "nope", "nah", "no thanks", "no thank you", "thanks", "thank you", "not now",
+    "not this one", "not this", "not interested", "i'm not interested", "i am not interested",
+    "i'd rather not", "i would rather not", "rather not", "i don't want to",
+    "i do not want to", "i don't want this", "i don't want that", "don't", "do not",
+    "decline", "declined", "i decline", "reject", "drop it", "skip", "skip it", "skip this",
+    "skip this one", "leave it", "forget it", "cancel", "pass", "don't suggest this again",
+    "don't suggest it again", "do not suggest it again", "stop suggesting this",
+    "不", "不要", "不用", "不用了", "不要了", "不了", "不想", "不想要", "算了", "先不", "先不用",
+    "先不要", "暂时不用", "不需要", "没兴趣", "不感兴趣", "拒绝", "谢谢", "不谢谢", "不用谢谢",
+    "不要这个", "不想改", "别再提了", "不要再提了",
+}
+
+
+def says_no(text: str) -> bool:
+    """The message is a plain no and nothing else. "Not bad, let's do it" and
+    "I'm not sure" are not; neither is a bare thanks."""
+    raw = str(text or "").lower().replace("’", "'")
+    if "?" in raw or "？" in raw or re.search(r"\d", raw):
+        return False
+    parts = [" ".join(re.sub(r"[^a-z'\u4e00-\u9fff ]+", " ", p).split())
+             for p in re.split(r"[,.;!，。；！、\n]+", raw)]
+    parts = [p for p in parts if p]
+    return all(p in _NO for p in parts) and any(
+        p not in ("thanks", "thank you", "谢谢") for p in parts)
+
+
 def latest_owner_turn(conversations: Any, conversation_id: int | None) -> tuple[int, str]:
     """`(turn id, the owner's words)` of the newest real user message in the
     conversation, `(0, "")` when there is none. System notes (approval
@@ -112,6 +140,11 @@ KINDS = {"plan": ("plan edit", "plan", "计划"), "order": ("paused order", "ord
          "lesson": ("lesson", "经验"), "habit": ("habit proposal", "habit", "习惯")}
 _OPEN = {"plan": ("plan_edits", "proposed"), "order": ("trade_cooloffs", "open"),
          "lesson": ("lessons", "proposed"), "habit": ("habit_proposals", "proposed")}
+
+
+def waiting_tables() -> list[tuple[str, str]]:
+    """`(table, open status)` of everything that waits for the owner's yes."""
+    return list(_OPEN.values())
 
 
 def needs_number(conn: Any, account: str, after_turn_id: int | None) -> bool:

@@ -25,6 +25,7 @@ SUGGEST_SLIPS = 2                 # ... with at least this many slips
 QUIET_DAYS = 60                   # a declined or ended habit is not suggested again
 PERIOD_DAYS = 28                  # "the last four weeks"
 SCAN_KEY = "habits_scanned:{account}"
+TRIED_KEY = "habits_first_scan:{account}"
 
 
 class HabitError(ValueError):
@@ -96,8 +97,10 @@ class HabitStore:
     def record(self, found: list[Any]) -> int:
         """Write a scan's moments. One whose facts are not known now leaves
         the stored row as it is; one that is no moment takes it back, unless
-        the owner marked it."""
+        the owner marked it. When another record now stands for the same
+        moment (`instead`), a "does not count" mark moves to it."""
         written = 0
+        next_ref = {(m.habit, m.ref): m.instead for m in found if m.instead}
         with self._conn.transaction():
             for m in found:
                 if m.verdict is None:
@@ -117,7 +120,27 @@ class HabitStore:
                      m.verdict.outcome, json.dumps(m.verdict.facts), habits.VERSION,
                      _now().isoformat()))
                 written += 1
+            for habit, ref in next_ref:
+                self._move_mark(habit, ref, next_ref)
         return written
+
+    def _move_mark(self, habit: str, ref: str, next_ref: dict[tuple[str, str], str]) -> None:
+        """A row the owner set aside whose moment is now told by another
+        record: mark that one, drop the old. Without a stored replacement the
+        old row stays, set aside."""
+        target, seen = ref, {ref}
+        while (step := next_ref.get((habit, target))) and step not in seen:
+            target = step
+            seen.add(step)
+        old = "SELECT 1 FROM habit_events WHERE account=? AND habit=? AND ref=? AND counts=0"
+        if self._conn.execute(old, (self.account, habit, ref)).fetchone() is None:
+            return
+        cur = self._conn.execute(
+            "UPDATE habit_events SET counts=0 WHERE account=? AND habit=? AND ref=?",
+            (self.account, habit, target))
+        if cur.rowcount:
+            self._conn.execute("DELETE FROM habit_events WHERE account=? AND habit=? AND ref=?",
+                               (self.account, habit, ref))
 
     def set_counts(self, event_id: int, counts: bool) -> bool:
         if not 0 < int(event_id) < 2**31:
@@ -180,15 +203,23 @@ class HabitStore:
     # -- proposals from chat, and declined suggestions -----------------------
 
     def proposals(self, status: str = "proposed") -> list[dict]:
-        cutoff = (_now() - timedelta(days=PROPOSAL_TTL_DAYS)).isoformat()
+        """Reads only; an open one past its time is left out (`lapse`)."""
+        cutoff = self._cutoff()
+        return [dict(r) for r in self._conn.execute(
+            "SELECT * FROM habit_proposals WHERE account=? AND status=? ORDER BY id",
+            (self.account, status)) if status != "proposed" or r["ts"] >= cutoff]
+
+    @staticmethod
+    def _cutoff() -> str:
+        return (_now() - timedelta(days=PROPOSAL_TTL_DAYS)).isoformat()
+
+    def lapse(self) -> None:
+        """Close the proposals nobody answered in time."""
         self._conn.execute(
             "UPDATE habit_proposals SET status='expired', resolved_ts=?,"
             " resolved_via='unanswered' WHERE account=? AND status='proposed' AND ts < ?",
-            (_now().isoformat(), self.account, cutoff))
+            (_now().isoformat(), self.account, self._cutoff()))
         self._conn.commit()
-        return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM habit_proposals WHERE account=? AND status=? ORDER BY id",
-            (self.account, status))]
 
     def proposal(self, proposal_id: int) -> dict | None:
         if not 0 < int(proposal_id) < 2**31:
@@ -228,7 +259,7 @@ class HabitStore:
 
     def accept(self, proposal_id: int, *, via: str) -> dict:
         """The owner confirmed it: `{"kind", "focus"}`."""
-        self.proposals()  # lapse the old ones first
+        self.lapse()
         item = self.proposal(proposal_id)
         if item is None or item["status"] != "proposed":
             raise HabitError(f"habit proposal #{proposal_id} is no longer open")
@@ -338,11 +369,14 @@ def scan(bundle: Any, *, data: Any = None, now: datetime | None = None,
     now = now or _now()
     store = HabitStore(bundle.conn, bundle.account)
     history = habit_facts.history(conn=bundle.conn, account=bundle.account,
-                                  broker=bundle.broker, strategies=bundle.strategies)
+                                  broker=bundle.broker, strategies=bundle.strategies,
+                                  data=data if data is not None else getattr(bundle, "data", None),
+                                  now=now)
+    store.lapse()
     known = {e["ref"]: str(e["facts"].get("price", "")) for e in store.events("chase")
              if e["catalogue"] == habits.VERSION}
     written = store.record(habit_facts.moments(
-        history, data=data if data is not None else getattr(bundle, "data", None), now=now,
+        history, now=now,
         since=now - timedelta(days=days or habit_facts.LOOKBACK_DAYS), known_close=known))
     AppState(bundle.conn).set(SCAN_KEY.format(account=bundle.account), now.isoformat())
     return written
@@ -352,6 +386,24 @@ def last_scan(conn: Any, account: str) -> str | None:
     from allpath_trade.store.app_state import AppState
 
     return AppState(conn).get(SCAN_KEY.format(account=account))
+
+
+def tried(conn: Any, account: str) -> bool:
+    from allpath_trade.store.app_state import AppState
+
+    return AppState(conn).get(TRIED_KEY.format(account=account)) is not None
+
+
+def first_scan(bundle: Any, data: Any) -> None:
+    """The first look, on a thread of its own. Tried once: when it fails or
+    is cut off, the nightly step does it."""
+    from allpath_trade.store.app_state import AppState
+
+    try:
+        AppState(bundle.conn).set(TRIED_KEY.format(account=bundle.account), _now().isoformat())
+        scan(bundle, data=data)
+    except Exception as exc:  # noqa: BLE001 — the page says when it is looked at next
+        print(f"[habits:{bundle.account}] first scan failed: {exc}", file=sys.stderr)
 
 
 def run_nightly(components: Any, *, verbose: bool = False) -> bool:

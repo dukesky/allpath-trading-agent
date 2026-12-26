@@ -15,6 +15,9 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   plan, shows every moment with its date and price, and lets you set one
   aside. Code finds and counts the moments; the agent can only propose a
   habit to work on. It never stops a trade.
+  When you report a trade you made elsewhere, you can say which day it was;
+  the confirmation card shows it. Without a day, nothing that depends on the
+  day is judged.
 
 ## Version 2.0.1 — 2026-12-25
 

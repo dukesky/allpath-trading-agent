@@ -52,6 +52,7 @@ class Walk:
                                     now=et(day, 10, 58))
         if note:
             self.say(day, "before the trade", habit_words.reminder(note, self.lang))
+        self.w.consult(et(day, 10, 58), ticker, "buy")
         self.w.real(et(day), ticker, "buy", 1, price)
         self.night(day)
         return note

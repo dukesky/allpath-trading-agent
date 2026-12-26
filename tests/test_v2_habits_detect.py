@@ -119,7 +119,7 @@ def test_sell_early_is_kept_when_another_sell_rule_held():
 
 
 @pytest.mark.parametrize("status, outcome", [("approved", KEPT), ("rejected", SLIPPED),
-                                             ("expired", SLIPPED), ("superseded", "")])
+                                             ("expired", ""), ("superseded", "")])
 def test_skip_stop(status, outcome):
     v = habits.judge_skip_stop(condition="price < 80", action="sell all", status=status)
     assert out(v) == outcome
@@ -139,6 +139,9 @@ def test_no_comparison_on_thin_evidence():
     assert habits.compare(Count(3, 2), Count(1, 4)) == "less"
     assert habits.compare(Count(1, 4), Count(3, 2)) == "more"
     assert habits.compare(Count(3, 2), Count(4, 2)) == "same"
+    assert habits.compare(Count(4, 1), Count(3, 2)) == "same"      # one slip fewer
+    assert habits.compare(Count(14, 6), Count(1, 4)) == "same"     # more slips, smaller share
+    assert habits.compare(Count(5, 0), Count(3, 2)) == "less"
 
 
 # --- from the tables --------------------------------------------------------
@@ -159,7 +162,7 @@ def test_an_evening_utc_timestamp_belongs_to_the_new_york_day(tmp_path):
     w.data.closes[("AAAA", DAY)] = 50  # would make it a jump if the UTC day were used
     at = et(DAY, 19, 30)               # already the 11th in UTC
     assert at.date() == DAY + timedelta(days=1)
-    w.real(at, "AAAA", "buy", 1, 100)
+    w.real(at, "AAAA", "buy", 1, 100, day=DAY)
     assert [m.verdict.outcome for m in w.found("chase")] == [KEPT]
 
 
@@ -265,7 +268,8 @@ def test_syncs_and_opening_balances_are_not_trades(tmp_path):
 def test_one_real_trade_in_three_tables_is_one_moment_at_the_owners_price(tmp_path):
     w = World(tmp_path)
     w.order(et(DAY), "AAAA", "buy", 10, 100)                      # approved in the app
-    ref = w.real(et(DAY + timedelta(days=1)), "AAAA", "buy", 10, 106)  # done at the broker
+    ref = w.real(et(DAY + timedelta(days=1)), "AAAA", "buy", 10, 106,
+                 day=DAY + timedelta(days=1))  # done at the broker
     assert w.outcomes("chase") == [(ref, SLIPPED)]
     assert w.outcomes("no_plan") == [(ref, SLIPPED)]
 
@@ -300,8 +304,13 @@ def test_stop_cards(tmp_path):
           "action": "sell all", "source": "sentinel"}
     a = w.review(et(DAY), "AAAA", status="rejected", **kw)
     w.review(et(DAY, 14), "AAAA", status="rejected", **kw)  # asked again the same day
-    b = w.review(et(DAY + timedelta(days=1)), "AAAA", status="expired", by=None, **kw)
-    c = w.review(et(DAY + timedelta(days=2)), "AAAA", status="approved", **kw)
+    b = w.review(et(DAY + timedelta(days=1)), "AAAA", status="rejected", **kw)
+    done = {"submitted": True, "order": {"id": "9", "status": "filled"}}
+    c = w.review(et(DAY + timedelta(days=2)), "AAAA", status="approved", result=done, **kw)
+    # approved, but nothing was sold: refused by the limits, failed, or cut off
+    for i, result in enumerate(({"submitted": False, "order": None}, {"error": "no broker"}, None,
+                                {"submitted": True, "order": {"id": "9", "status": "rejected"}})):
+        w.review(et(DAY + timedelta(days=6 + i)), "AAAA", status="approved", result=result, **kw)
     assert w.outcomes("skip_stop") == [(f"review:{a}", SLIPPED), (f"review:{b}", SLIPPED),
                                        (f"review:{c}", KEPT)]
 
@@ -371,3 +380,164 @@ def test_a_live_trade_says_nothing_about_a_jump_it_cannot_see(tmp_path):
     assert habits.judge_chase(_live(w, price="1060")) is None                 # a typing slip
     w.data.quotes["AAAA"] = ("106", None)
     assert habits.judge_chase(_live(w)) is None
+
+
+# --- a trade the owner reports: which day was it? ---------------------------
+
+FRI, MON = date(2026, 11, 6), date(2026, 11, 9)
+
+
+def test_a_report_is_no_proof_of_the_day(tmp_path):
+    w = World(tmp_path)
+    w.data.closes[("AAAA", FRI)] = 100     # bought Friday at 106, one percent above Thursday
+    w.data.closes[("AAAA", FRI - timedelta(days=1))] = 105
+    ref = w.real(et(MON, 10), "AAAA", "buy", 10, 106)
+    assert w.found("chase") == []
+    [m] = w.found("no_plan")
+    assert (m.ref, m.verdict.outcome, m.verdict.facts["reported"]) == (ref, SLIPPED, "1")
+
+
+def test_the_day_the_owner_gave_decides(tmp_path):
+    w = World(tmp_path)
+    w.data.closes[("AAAA", FRI)] = 100
+    w.data.closes[("AAAA", FRI - timedelta(days=1))] = 105
+    w.real(et(MON, 10), "AAAA", "buy", 10, 106, day=FRI)
+    [m] = w.found("chase")
+    assert m.verdict.outcome == KEPT and m.verdict.facts["close"] == "105"
+    assert m.at.date() == FRI and "reported" not in m.verdict.facts
+
+
+@pytest.mark.parametrize("evidence", ["check", "card", "range"])
+def test_something_else_from_that_day_dates_a_report(tmp_path, evidence):
+    w = World(tmp_path)
+    if evidence == "check":
+        w.consult(et(MON, 9, 40), "AAAA", "buy")
+    elif evidence == "card":
+        rid = w.review(et(MON, 9, 40), "AAAA", status="rejected")
+        w.conn.execute("UPDATE pending_reviews SET intent=? WHERE id=?",
+                       ('{"ticker": "AAAA", "side": "buy"}', rid))
+    else:
+        w.data.ranges[("AAAA", MON)] = (104, 108)
+        for back in (3, 4, 5):
+            w.data.ranges[("AAAA", MON - timedelta(days=back))] = (98, 102)
+    w.real(et(MON, 10), "AAAA", "buy", 10, 106)
+    assert [m.verdict.outcome for m in w.found("chase")] == [SLIPPED]
+
+
+@pytest.mark.parametrize("evidence", ["other side", "other day", "one day traded there too",
+                                      "before the open", "no prices"])
+def test_weak_evidence_does_not_date_a_report(tmp_path, evidence):
+    w, at = World(tmp_path), et(MON, 10)
+    if evidence == "other side":
+        w.consult(et(MON, 9, 40), "AAAA", "sell")
+    elif evidence == "other day":
+        w.consult(et(FRI), "AAAA", "buy")
+    elif evidence == "before the open":
+        at = et(MON, 8)
+        w.consult(et(MON, 7), "AAAA", "buy")
+    else:
+        w.data.ranges[("AAAA", MON)] = (104, 108)
+        for back, day in ((3, (98, 102)), (4, (98, 107)), (5, (98, 102))):
+            w.data.ranges[("AAAA", MON - timedelta(days=back))] = day
+        w.data.broken = evidence == "no prices"
+    w.real(at, "AAAA", "buy", 10, 106)
+    assert w.found("chase") == []
+    assert w.found("no_plan")[0].verdict.facts["reported"] == "1"
+
+
+def test_an_undated_report_counts_only_if_every_possible_day_agrees(tmp_path):
+    w = World(tmp_path)
+    w.strategy("aaaa-plan", plan(), et(FRI, 15))          # written inside the five days
+    w.strategy("bbbb-plan", plan("BBBB"), et(FRI - timedelta(days=30)))
+    w.conn.execute("INSERT INTO pending_reviews (account, ts, strategy_id, rule_id, ticker,"
+                   " rule_type, condition, action, snapshot, status, resolved_ts, kind) VALUES"
+                   " ('shadow', ?, 'aaaa-plan', '', 'AAAA', '', '', '', '{\"is_new\": true}',"
+                   " 'approved', ?, 'strategy_revision')", (et(FRI, 14).isoformat(),
+                                                           et(FRI, 15).isoformat()))
+    w.real(et(MON, 10), "AAAA", "buy", 1, 100)
+    w.real(et(MON, 11), "BBBB", "buy", 1, 100)
+    assert [(m.ticker, m.verdict.outcome) for m in w.found("no_plan")] == [("BBBB", KEPT)]
+
+
+def test_an_undated_buy_below_cost_needs_the_same_cost_all_week(tmp_path):
+    w = World(tmp_path)
+    for t in ("AAAA", "BBBB"):
+        w.order(et(FRI - timedelta(days=14)), t, "buy", 10, 100)
+    w.order(et(FRI), "BBBB", "sell", 1, 90)  # the position changed inside the window
+    w.order(et(FRI), "BBBB", "buy", 5, 80)
+    w.real(et(MON, 10), "AAAA", "buy", 10, 95)
+    w.real(et(MON, 10), "BBBB", "buy", 40, 95)
+    found = {m.ticker: m.verdict.outcome for m in w.found("average_down") if "review" in m.ref}
+    assert found == {"AAAA": SLIPPED}
+
+
+def test_a_dated_trade_is_not_judged_on_the_hour_nobody_knows(tmp_path):
+    w = World(tmp_path)
+    w.strategy("aaaa-plan", plan(), et(FRI - timedelta(days=60)))
+    w.strategy("aaaa-plan", plan(status="archived"), et(FRI, 12))
+    w.real(et(MON, 10), "AAAA", "buy", 1, 100, day=FRI)
+    assert w.found("no_plan") == []
+
+
+def test_quick_rebuy_needs_both_days(tmp_path):
+    w = World(tmp_path)
+    stop = {"sid": "p", "rule": "stop", "condition": "price < 80", "action": "sell all"}
+    for t in ("AAAA", "BBBB", "CCCC"):
+        w.order(et(FRI - timedelta(days=20)), t, "buy", 10, 100)
+        w.auto(et(FRI), t, "sell", 10, 79, **stop)
+    w.real(et(MON, 10), "AAAA", "buy", 1, 85)                 # no day
+    w.real(et(MON, 10), "BBBB", "buy", 1, 85, day=FRI)        # same day: before or after?
+    ref = w.real(et(MON, 10), "CCCC", "buy", 1, 85, day=MON)
+    assert w.outcomes("quick_rebuy") == [(ref, SLIPPED)]
+
+
+# --- a trade the owner reports: which order was it? -------------------------
+
+@pytest.mark.parametrize("days, qty", [(5, 10), (7, 10), (-3, 10), (2, 11), (1, 6), (1, 25)])
+def test_a_report_and_its_order_are_one_decision(tmp_path, days, qty):
+    w = World(tmp_path)
+    w.order(et(FRI), "AAAA", "buy", 10, 106)
+    at = et(FRI + timedelta(days=days), 14)
+    ref = w.real(at, "AAAA", "buy", qty, 106.2)
+    assert [m.ref for m in w.found("no_plan")] == [ref]
+    assert "trade" not in str(w.outcomes("chase"))
+
+
+def test_a_report_far_from_the_order_is_its_own_decision(tmp_path):
+    w = World(tmp_path)
+    a = w.order(et(FRI), "AAAA", "buy", 10, 100)
+    b = w.real(et(FRI + timedelta(days=11)), "AAAA", "buy", 10, 100)
+    assert [m.ref for m in w.found("no_plan")] == [a, b]
+
+
+def test_one_order_filled_in_parts_is_one_decision_and_a_new_buy_is_another(tmp_path):
+    w = World(tmp_path)
+    w.order(et(FRI), "AAAA", "buy", 10, 100)
+    a = w.real(et(MON, 10), "AAAA", "buy", 6, 100)
+    w.real(et(MON + timedelta(days=1)), "AAAA", "buy", 4, 100)
+    b = w.real(et(MON + timedelta(days=2)), "AAAA", "buy", 7, 100)  # the order is used up
+    assert [m.ref for m in w.found("no_plan")] == [a, b]
+
+
+def test_the_report_of_its_size_takes_the_order(tmp_path):
+    w = World(tmp_path)
+    w.order(et(FRI), "AAAA", "buy", 10, 100)
+    small = w.real(et(MON, 10), "AAAA", "buy", 2, 100)
+    same = w.real(et(MON + timedelta(days=1)), "AAAA", "buy", 10, 100)
+    assert [m.ref for m in w.found("no_plan")] == [small, same]
+
+
+def test_a_matched_report_does_not_average_down_on_its_own_order(tmp_path):
+    w = World(tmp_path)
+    w.order(et(FRI), "AAAA", "buy", 10, 106)
+    w.real(et(MON, 10), "AAAA", "buy", 10, 100)
+    assert w.found("average_down") == []
+
+
+def test_a_turned_down_stop_sold_by_hand_and_told_later_is_left_out(tmp_path):
+    w = World(tmp_path)
+    w.order(et(FRI - timedelta(days=20)), "AAAA", "buy", 10, 100)
+    w.review(et(FRI), "AAAA", status="rejected", sid="aaaa-plan", rule="stop", rule_type="hard",
+             condition="price < 80", action="sell all", source="sentinel")
+    w.real(et(FRI + timedelta(days=5)), "AAAA", "sell", 10, 78)
+    assert w.found("skip_stop") == []

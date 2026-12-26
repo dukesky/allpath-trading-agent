@@ -4,7 +4,7 @@ focus. 404 for an account whose flag is off."""
 
 from __future__ import annotations
 
-import sys
+import threading
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -12,22 +12,40 @@ from pydantic import BaseModel
 from allpath_trade import habits
 from allpath_trade.config import account_flag
 from allpath_trade.habit_report import view
-from allpath_trade.habit_store import HabitError, HabitStore, last_scan, scan
+from allpath_trade.habit_store import HabitError, HabitStore, first_scan, last_scan, tried
 from allpath_trade.web.api.common import api_bundle
 from allpath_trade.web.api.plan import refresh_chat
 
 router = APIRouter()
 
 
-def first_scan(c, b) -> None:
-    """The nightly step keeps the moments up to date; the first visit after
-    switching the feature on does not wait for it."""
-    if last_scan(c.conn, b.account) is not None:
-        return
-    try:
-        scan(b, data=c.data)
-    except Exception as exc:  # noqa: BLE001 — the page says none were found yet
-        print(f"[habits:{b.account}] first scan failed: {exc}", file=sys.stderr)
+_LOCK = threading.Lock()
+
+
+def looking(request: Request, c, b) -> str:
+    """"" once the past trades were scanned. Before that: "now" while the
+    one background scan of a first visit runs (started here), "tonight" when
+    it was tried and the nightly step has to do it. Nothing here waits."""
+    with _LOCK:
+        if last_scan(c.conn, b.account) is not None:
+            return ""
+        running = getattr(request.app.state, "habit_scans", None)
+        if running is None:
+            running = request.app.state.habit_scans = {}
+        thread = running.get(b.account)
+        if thread is not None:
+            return "now" if thread.is_alive() else "tonight"
+        if tried(c.conn, b.account):
+            return "tonight"
+        running[b.account] = thread = threading.Thread(
+            target=first_scan, args=(b, c.data), name=f"habits-{b.account}", daemon=True)
+        thread.start()
+        return "now"
+
+
+def shown(request: Request, c, b) -> dict:
+    state = looking(request, c, b)  # first: what it says must not be newer than the view
+    return {**view(c.conn, b.account), "looking": state}
 
 
 def _open(request: Request):
@@ -57,9 +75,8 @@ class Counts(BaseModel):
 
 @router.get("/habits")
 def get_habits(request: Request) -> dict:
-    account, c, b, _store = _open(request)
-    first_scan(c, b)
-    return view(c.conn, account)
+    _account, c, b, _store = _open(request)
+    return shown(request, c, b)
 
 
 @router.post("/habits/focus")

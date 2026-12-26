@@ -10,10 +10,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from allpath_trade import habits
 from allpath_trade.config import account_flag
-from allpath_trade.habit_report import view
 from allpath_trade.habit_store import HabitError, HabitStore
 from allpath_trade.web.account_ctx import bundle_for, current_account
-from allpath_trade.web.api.habits import first_scan
+from allpath_trade.web.api.habits import shown
 from allpath_trade.web.api.plan import refresh_chat
 from allpath_trade.web.deps import components
 from allpath_trade.web.routes.dashboard import nav_context
@@ -31,6 +30,7 @@ NOTICES = {
     "aside": "Set aside. That moment is no longer counted.",
     "counted": "That moment counts again.",
     "words": "Not set: keep your own words to one short sentence about what you want to do.",
+    "unknown": "Not set: that is not one of the habits the app looks at.",
     "gone": "That item is no longer open.",
 }
 
@@ -54,11 +54,10 @@ def habits_page(request: Request) -> HTMLResponse:
     if (pinned := pin_account(request)) is not None:
         return pinned
     account, c, _store = _open(request)
-    first_scan(c, bundle_for(c, account))
     label = ("Practice" if account == "paper" and getattr(c.settings, "practice_mode", False)
              else account.capitalize())
     return templates.TemplateResponse(request, "habits.html", {
-        "page": "plan", "h": view(c.conn, account), "account_label": label,
+        "page": "plan", "h": shown(request, c, bundle_for(c, account)), "account_label": label,
         "notice": NOTICES.get(request.query_params.get("notice", ""), ""),
         **nav_context(request)})
 
@@ -67,6 +66,8 @@ def habits_page(request: Request) -> HTMLResponse:
 def start_focus(request: Request, habit: str = Form(...), direction: str = Form("break"),
                 own_words: str = Form("")) -> RedirectResponse:
     account, _c, store = _open(request)
+    if habit not in habits.CODES or direction not in habits.DIRECTIONS:
+        return _back("unknown")
     try:
         store.start(habit, direction, own_words, via="web")
     except HabitError:

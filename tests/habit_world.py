@@ -163,7 +163,7 @@ class World:
         self.review(at, ticker, sid=sid, rule=rule, rule_type=rule_type if rule else "chat",
                     condition=condition, action=action, by=by,
                     source="sentinel" if rule else "chat",
-                    result={"status": "filled", "order": {"id": str(oid)}})
+                    result={"submitted": True, "order": {"id": str(oid), "status": "filled"}})
         n = self._trade(at, ticker, side, qty, price, oid, sid, placed=placed)
         self.conn.commit()
         return f"trade:{n}"
@@ -177,12 +177,22 @@ class World:
         self.conn.commit()
         return f"trade:{n}"
 
-    def real(self, at, ticker, side, qty, price, *, book=True) -> str:
-        """A real trade the owner reported and confirmed: `review:<id>`."""
+    def consult(self, at, ticker, side) -> None:
+        """The pre-trade check the owner asked for."""
+        self.conn.execute("INSERT INTO trade_consults (ts, account, ticker, side, floor)"
+                          " VALUES (?, ?, ?, ?, 'go')", (at.isoformat(), self.account, ticker,
+                                                         side))
+        self.conn.commit()
+
+    def real(self, at, ticker, side, qty, price, *, book=True, day=None) -> str:
+        """A real trade the owner reported and confirmed: `review:<id>`.
+        `day`: the trade date they gave."""
         rid = self.review(at - timedelta(minutes=2), ticker, answered=at, kind="shadow_edit",
                           snapshot={"op": "real_fill", "args": {
                               "ticker": ticker, "side": side, "qty": str(qty),
-                              "price": str(price)}}, result={"applied": True})
+                              "price": str(price),
+                              **({"trade_date": day.isoformat()} if day else {})}},
+                          result={"applied": True})
         if book:
             self._ledger(at, ticker, side, qty, price, note="real fill reported by the owner")
         return f"review:{rid}"
@@ -191,8 +201,8 @@ class World:
 
     def found(self, habit=None, now=NOW, days=90, **kw):
         h = history(conn=self.conn, account=self.account, broker=self.ledger,
-                    strategies=self.strategies)
-        out = [m for m in moments(h, data=self.data, now=now, since=now - timedelta(days=days),
+                    strategies=self.strategies, data=self.data, now=now)
+        out = [m for m in moments(h, now=now, since=now - timedelta(days=days),
                                   **kw) if m.verdict is not None and m.verdict.outcome]
         return [m for m in out if habit in (None, m.habit)]
 

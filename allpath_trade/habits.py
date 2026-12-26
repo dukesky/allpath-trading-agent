@@ -68,9 +68,10 @@ class PlansAt:
 
 @dataclass(frozen=True)
 class StopOut:
-    """A stop rule that sold the whole position, before this buy."""
+    """A stop rule that sold the whole position, before this buy. `day`
+    None: the owner reported the sale and its day is not known."""
 
-    day: date
+    day: date | None
     strategy_id: str
     rule_id: str
     bought_since: bool = False   # someone bought the stock back already
@@ -242,6 +243,8 @@ def judge_quick_rebuy(t: Trade) -> Verdict | None:
     REBUY_WINDOW_DAYS. Slipped: within REBUY_COOLDOWN_DAYS calendar days."""
     if t.side != "buy" or t.stop_out is None or t.stop_out.bought_since:
         return NOT_A_MOMENT
+    if t.stop_out.day is None:
+        return None
     days = (t.day - t.stop_out.day).days
     if days < 0 or days > REBUY_WINDOW_DAYS:
         return NOT_A_MOMENT
@@ -284,16 +287,18 @@ def judge_sell_early(t: Trade) -> Verdict | None:
 
 
 def judge_skip_stop(*, condition: str, action: str, status: str,
-                    sold_anyway: bool = False, strategy_id: str = "") -> Verdict | None:
+                    sold_anyway: bool = False, placed: bool = True, strategy_id: str = "") -> Verdict | None:
     """A rule fired and asked the owner. A moment only when that rule is a
     stop. `sold_anyway`: they turned the card down but sold the stock
-    themselves about then, so what they meant is not clear."""
+    themselves about then, so what they meant is not clear. `placed` False:
+    they approved it, but the order was refused or failed. Order cards do not
+    expire, so one left alone is still a question, not an answer."""
     if not is_stop(condition, action):
         return NOT_A_MOMENT
     facts = {"condition": condition, "answer": status, "strategy": strategy_id}
     if status == "approved":
-        return Verdict(KEPT, facts)
-    if status in ("rejected", "expired"):
+        return Verdict(KEPT, facts) if placed else None
+    if status == "rejected":
         return None if sold_anyway else Verdict(SLIPPED, facts)
     return NOT_A_MOMENT  # still waiting, or replaced by a newer card
 
@@ -346,12 +351,13 @@ def count(events: Iterable[dict], start: datetime, end: datetime) -> Count:
 
 
 def compare(now: Count, before: Count) -> str:
-    """`few` unless both periods have FEW moments; else `less`, `more` or
-    `same`: how often the owner slipped, now against before. A difference
-    under one moment in five is `same`."""
+    """`few` unless both periods have FEW moments; else `less` or `more` when
+    the slips differ by at least two and the share of moments slipped moved
+    the same way (6 of 20 is not "more often" than 4 of 5); else `same`."""
     if now.total < FEW or before.total < FEW:
         return "few"
-    change = Decimal(now.slipped) / now.total - Decimal(before.slipped) / before.total
-    if abs(change) < Decimal("0.2"):
-        return "same"
-    return "less" if change < 0 else "more"
+    slips = now.slipped - before.slipped
+    share = now.slipped * before.total - before.slipped * now.total
+    if slips <= -2 and share < 0:
+        return "less"
+    return "more" if slips >= 2 and share > 0 else "same"

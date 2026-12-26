@@ -33,8 +33,7 @@ ABOUT = {
                     "buy that none of your strategy's buy rules called for at that price.",
     "no_plan": "Looks at each stock you buy. A slip is a buy with no active strategy for the "
                "stock at that moment.",
-    "skip_stop": "Looks at each time a stop rule asks you. A slip is a stop you rejected or "
-                 "left unanswered until it expired.",
+    "skip_stop": "Looks at each time a stop rule asks you. A slip is a stop you rejected.",
     "quick_rebuy": "Looks at the first buy of a stock within 30 days after a stop sold it. A "
                    "slip is a buy within 5 days.",
     "sell_early": "Looks at sales at a gain of a stock whose strategy has a take-profit price. "
@@ -59,6 +58,19 @@ def day(value: Any, lang: str = "en") -> str:
     if isinstance(value, datetime):
         value = value.astimezone(ET).date()
     return f"{value.month}月{value.day}日" if lang == "zh" else f"{value:%b} {value.day}"
+
+
+def when(event: dict, lang: str = "en") -> str:
+    """The date said with a moment. A trade the owner reported without a
+    known day is dated by the report, and says so."""
+    label = day(event["ts"], lang)
+    if not event["facts"].get("reported"):
+        return label
+    return i18n.tr(lang, "reported {day}", day=label)
+
+
+def cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 def _move(facts: dict, lang: str) -> str:
@@ -118,9 +130,6 @@ def happened(event: dict, lang: str = "en") -> str:
         rule = plain_condition(f.get("condition", ""), lang)
         if not slip:
             return t("Your stop on {ticker} fired ({rule}) and you acted on it.", rule=rule)
-        if f.get("answer") == "expired":
-            return t("Your stop on {ticker} fired ({rule}) and expired without an answer.",
-                     rule=rule)
         return t("Your stop on {ticker} fired ({rule}) and you rejected it.", rule=rule)
     if code == "quick_rebuy":
         at = _at(price, lang)
@@ -193,7 +202,7 @@ def reminder(note: dict, lang: str = "en", *, decide: bool = True) -> str:
     last = note.get("last")
     return _join([
         t("The habit you are working on ({name}):", name=title), now_is(note, lang),
-        t("Last time, {day}: {what}", day=day(last["ts"], lang), what=happened(last, lang))
+        t("Last time, {day}: {what}", day=when(last, lang), what=happened(last, lang))
         if last else "",
         t("In your words: “{words}”.", words=note["own_words"].rstrip(" .。")) if note.get("own_words") else "",
         t("It is your decision.") if decide else ""], lang)
@@ -235,7 +244,7 @@ def settled(p: dict, lang: str = "en") -> str:
 def suggestion(s: dict, lang: str = "en") -> str:
     """At most one, with the last two occurrences."""
     t = lambda _s, **kw: i18n.tr(lang, _s, **kw)
-    shown = _join([t("{day}: {what}", day=day(e["ts"], lang), what=happened(e, lang))
+    shown = _join([t("{day}: {what}", day=cap(when(e, lang)), what=happened(e, lang))
                    for e in reversed(s["slips"][:2])], lang)
     return _join([
         t("A habit you could work on: {name}. In the last 60 days this happened {n} times.",
@@ -249,7 +258,8 @@ def brief_line(focus: dict, events: list[dict], lang: str = "en") -> str:
     return _join([
         t("The habit you are working on ({name}):",
           name=name(focus["habit"], focus["direction"], lang)),
-        *(happened(e, lang) for e in events[:3]),
+        *(t("{day}: {what}", day=cap(when(e, lang)), what=happened(e, lang))
+          if e["facts"].get("reported") else happened(e, lang) for e in events[:3]),
         t("If this one should not count, mark it on the Habits page.") if slipped else
         t("This fits what you set out to do.")], lang)
 
@@ -270,7 +280,7 @@ def weekly_lines(p: dict | None, week: list[dict], s: dict | None, lang: str = "
     # A full week shows its slips before its good moments, in order of time.
     week = sorted(sorted(week, key=lambda e: e["outcome"] != SLIPPED)[:4], key=lambda e: e["at"])
     this_week = (_join([t("this week:"), *(
-        t("{day}: {what}", day=day(e["ts"], lang), what=happened(e, lang)) for e in week),
+        t("{day}: {what}", day=cap(when(e, lang)), what=happened(e, lang)) for e in week),
         t("And {n} more.", n=total - 4) if total > 4 else ""], lang)
         if week else t("no such moment this week."))
     lines = [_join([title, this_week], lang), progress(p, lang)]
@@ -331,8 +341,6 @@ def _zh() -> dict[str, str]:
             "你买入了 {ticker}{at}，当时有策略 {strategy} 覆盖它。",
         "Your stop on {ticker} fired ({rule}) and you acted on it.":
             "{ticker} 的止损触发（{rule}），你执行了。",
-        "Your stop on {ticker} fired ({rule}) and expired without an answer.":
-            "{ticker} 的止损触发（{rule}），到期前没有回复。",
         "Your stop on {ticker} fired ({rule}) and you rejected it.":
             "{ticker} 的止损触发（{rule}），你拒绝了。",
         "You bought {ticker} back{at}, {after} your stop sold it.":
@@ -384,6 +392,7 @@ def _zh() -> dict[str, str]:
         "{n} moments in the last four weeks and no slip. You can keep going, or choose another "
         "habit on the Habits page.":
             "最近四周遇到 {n} 次，每次都做到了。你可以继续，也可以在 Habits 页面换一个习惯。",
+        "reported {day}": "{day}报告",
         "{day}: {what}": "{day}：{what}",
         "A habit you could work on: {name}. In the last 60 days this happened {n} times.":
             "可以考虑改进的一个习惯：{name}。最近 60 天出现了 {n} 次。",

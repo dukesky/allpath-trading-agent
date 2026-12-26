@@ -3,7 +3,7 @@
 {% macro moment(m) %}
 <li class="{{ '' if m.counts else 'aside' }}" id="moment-{{ m.id }}">
   <div><span class="hdot {{ m.outcome }}" aria-hidden="true"></span>{{ m.text }}
-    <p class="s mute">{{ m.day }}, <a href="{{ m.link }}">{{ m.label }}</a>, {{ m.outcome }}{% if not m.counts %}, set aside{% endif %}</p></div>
+    <p class="s mute">{{ m.day[:1]|upper }}{{ m.day[1:] }}, <a href="{{ m.link }}">{{ m.label }}</a>, {{ m.outcome }}{% if not m.counts %}, set aside{% endif %}</p></div>
   <form method="post" action="/habits/moments/{{ m.id }}/counts" class="r"><input type="hidden" name="counts" value="{{ 0 if m.counts else 1 }}"><button class="link s" type="submit">{{ 'Does not count' if m.counts else 'Count it again' }}</button></form>
 </li>
 {% endmacro %}
@@ -24,6 +24,8 @@
   <div class="page-head"><h1>Habits</h1><span class="mute">{{ account_label }}</span></div>
   {% if notice %}<p class="flash-ok">{{ notice }}</p>{% endif %}
 
+  {% if h.looking == 'now' %}<p class="waitline" id="habits-looking">Looking at your past trades. Reload the page in a moment to see what was found.</p>
+  {% elif h.looking == 'tonight' %}<p class="waitline" id="habits-looking">Your past trades have not been looked at yet. That happens tonight, after the close.</p>{% endif %}
   {% for p in h.proposals %}
   <div class="edit-row" id="habit-proposal-{{ p.id }}">
     <div><b>Habit proposal {{ p.id }}</b> <span class="mute">from your chat</span>

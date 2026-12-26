@@ -10,7 +10,13 @@ resolved, holdings syncs, hand edits, opening balances, options.
 
 One trade can sit in `trades`, `shadow_orders` and `pending_reviews`. It is
 listed once: a trade reported with the owner's own fill replaces the order it
-answers. Several buys (or sells) of one stock on one day are one moment.
+answers, and when it is not clear whether two records are the same trade they
+count as one. Several buys (or sells) of one stock on one day are one moment.
+
+A reported trade is dated by evidence only (`_reported_day`): the day the
+owner gave, or something else on record that points to the day they reported
+it. Without that the day is unknown: nothing that needs it is judged, and the
+rest only when the answer is the same for every time it could have been.
 
 Whatever cannot be read for certain is None and the judge then skips. In
 particular:
@@ -24,17 +30,19 @@ Reads only."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import re
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from allpath_trade import habits
 from allpath_trade.habits import NOT_A_MOMENT, Held, PlansAt, StopOut, Trade, Verdict
-from allpath_trade.market_hours import ET, is_us_market_open
+from allpath_trade.market_hours import ET, OPEN, is_us_market_open
 
 LOOKBACK_DAYS = 90
 _OCC = re.compile(r"\d{6}[CP]\d{8}$")
@@ -42,8 +50,10 @@ _STOCK = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 _RULE_REASON = re.compile(r"^strategy (\S+) rule ([^:]+): (.*) -> (.*)$", re.DOTALL)
 _SET = re.compile(r"^set_position \S+: .* -> ([0-9.E+\-]+)@([0-9.E+\-]+)$")
 _REAL = "real fill reported by the owner"
-_SAME_QTY = Decimal("0.02")          # a reported fill answers an order of about its size
-_ANSWER_DAYS = 3                     # ... placed at most this long before
+_SAME_SIZE = Decimal("0.10")         # a dollar order and its real fill differ about this much
+_ANSWER_DAYS = 7                     # a reported fill and its order card lie this close
+_UNKNOWN_DAYS = 5                    # an undated trade may be this many trading days old
+_MOMENT_BEFORE = timedelta(microseconds=1)
 
 
 def dec(value: Any) -> Decimal | None:
@@ -92,6 +102,13 @@ class Fill:
     rule_text: tuple[str, str] = ("", "")  # (condition, action)
     snapshot: dict = field(default_factory=dict)
     decided: datetime | None = None      # when it was placed, if not at the fill
+    reported: datetime | None = None     # when the owner told us (a trade of their own)
+    day: date | None = None              # a reported trade's day, None: not known
+    own_keys: frozenset = frozenset()    # book rows that are this same trade
+
+    @property
+    def undated(self) -> bool:
+        return self.reported is not None and self.day is None
 
 
 # ---------------------------------------------------------------------------
@@ -108,6 +125,34 @@ class _Book:
         self.opened: dict[str, tuple[date, Decimal]] = {}
         self.before: dict[Any, tuple[str, Held]] = {}
         self.bad: set[str] = set()
+        # Every change of a ticker: (when, key, state before, state after).
+        self.line: dict[str, list[tuple[datetime | None, Any, tuple, tuple]]] = {}
+
+    def _state(self, ticker: str) -> tuple[Decimal, Decimal | None]:
+        have, avg = self.pos.get(ticker, (Decimal(0), None))
+        return have, (avg if have > 0 and ticker not in self.unknown else None)
+
+    @contextlib.contextmanager
+    def change(self, ticker: str, at: datetime | None, key: Any = None) -> Iterator[None]:
+        before = self._state(ticker)
+        yield
+        self.line.setdefault(ticker, []).append((at, key, before, self._state(ticker)))
+
+    def held_at(self, ticker: str, t: datetime, own: frozenset) -> Held | None:
+        """The position at `t` without the trade itself (`own` rows)."""
+        line = self.line.get(ticker, [])
+        if ticker in self.bad or not line or any(e[0] is None for e in line):
+            return None
+        mine = next((e for e in line if e[1] in own and e[0] <= t), None)
+        others = [e for e in line if e[1] not in own and e[0] <= t]
+        if mine is not None:
+            if any(e[0] >= mine[0] for e in others):
+                return None  # later changes were booked on top of the trade itself
+            qty, avg = mine[2]
+        else:
+            qty, avg = others[-1][3] if others else line[0][2]
+        opened = next((e[2][0] for e in others if et_day(e[0]) == et_day(t)), qty)
+        return Held(qty, avg, min(opened, qty))
 
     def fill(self, key: Any, ticker: str, side: str, qty: Decimal | None,
              price: Decimal | None, at: datetime | None) -> None:
@@ -121,6 +166,11 @@ class _Book:
         earlier = min(self.opened[ticker][1], have)
         known = avg if ticker not in self.unknown else None
         self.before[key] = (ticker, Held(have, known if have > 0 else None, earlier))
+        with self.change(ticker, at, key):
+            self._book(ticker, side, qty, price, have, avg)
+
+    def _book(self, ticker: str, side: str, qty: Decimal, price: Decimal, have: Decimal,
+              avg: Decimal | None) -> None:
         if side == "buy":
             total = have + qty
             cost = (have * avg if avg is not None else Decimal(0)) + qty * price
@@ -154,6 +204,20 @@ class _Book:
         return None if held is None or ticker in self.bad else held
 
 
+def _by_hand(book: _Book, ticker: str, note: str) -> None:
+    if note.startswith("set_position "):
+        m = _SET.match(note)
+        qty, avg = (dec(m.group(1)), dec(m.group(2))) if m else (None, None)
+        if qty is None or avg is None:
+            book.bad.add(ticker)
+        else:
+            book.pos[ticker] = (qty, avg)
+    elif note.startswith("remove_position "):
+        book.clear(ticker)
+    else:
+        (book.unknown.add if "unknown" in note else book.unknown.discard)(ticker)
+
+
 def _ledger_book(ledger: Any) -> tuple[_Book, dict[int, Any]]:
     """The Shadow (or practice) ledger, from its own order rows."""
     book, orders = _Book(), {}
@@ -167,19 +231,13 @@ def _ledger_book(ledger: Any) -> tuple[_Book, dict[int, Any]]:
             book.fill(int(r["id"]), ticker, r["side"], dec(r["qty"]), dec(r["fill_price"]),
                       when(r["filled_at"] or r["ts"]))
         elif note.startswith("practice account reset"):
-            book.pos.clear()
+            for held in list(book.pos):
+                with book.change(held, when(r["ts"])):
+                    book.clear(held)
             book.unknown.clear()
-        elif note.startswith("set_position "):
-            m = _SET.match(note)
-            qty, avg = (dec(m.group(1)), dec(m.group(2))) if m else (None, None)
-            if qty is None or avg is None:
-                book.bad.add(ticker)
-            else:
-                book.pos[ticker] = (qty, avg)
-        elif note.startswith("remove_position "):
-            book.clear(ticker)
-        elif note.startswith("cost basis of "):
-            (book.unknown.add if "unknown" in note else book.unknown.discard)(ticker)
+        elif note.startswith(("set_position ", "remove_position ", "cost basis of ")):
+            with book.change(ticker, when(r["ts"])):
+                _by_hand(book, ticker, note)
     actual = {}
     for r in conn.execute("SELECT * FROM shadow_positions"):
         actual[r["ticker"]] = (dec(r["qty"]) or Decimal(0), dec(r["avg_cost"]))
@@ -292,6 +350,13 @@ class Plans:
                 docs.append(doc)
         return PlansAt(tuple(docs), complete)
 
+    def changes(self, ticker: str) -> list[datetime]:
+        """When a strategy that ever covered the stock was written."""
+        return [at for sid in set(self._versions) | set(self._born)
+                if self._ever_covers(sid, ticker)
+                for at in [*(when(r["ts"]) for r in self._versions.get(sid, [])),
+                           self._born.get(sid)] if at is not None]
+
     def auto(self, sid: str, at: datetime) -> bool:
         """Whether the strategy may have run by itself then."""
         from allpath_trade.strategy.model import Authorization
@@ -352,6 +417,21 @@ class Closes:
         return Decimal(str(close)) if math.isfinite(close) and close > 0 else None
 
 
+    def only_on(self, ticker: str, day: date, price: Decimal) -> bool:
+        """`price` traded on `day` and on none of the three trading days
+        before it."""
+        if self._data is None:
+            return False
+        bars = self._by_day(ticker, day)
+        own, earlier = bars.get(day), sorted(d for d in bars if d < day)[-3:]
+        if own is None or len(earlier) < 3 or (day - earlier[0]).days > 8 or not all(
+                math.isfinite(x) for d in (day, *earlier) for x in (bars[d].low, bars[d].high)):
+            return False
+        p = float(price)
+        return own.low <= p <= own.high and not any(
+            bars[d].low * 0.99 <= p <= bars[d].high * 1.01 for d in earlier)
+
+
 def _bar_day(ts: datetime) -> date:
     """A daily bar stamped at midnight (naive or UTC) names its own day."""
     if ts.tzinfo is None or (ts.utcoffset() == timedelta(0) and ts.hour == ts.minute == 0):
@@ -369,7 +449,8 @@ class History:
     book: _Book
     plans: Plans
     stops: list[dict]                 # stop cards that asked the owner
-    replaced: list[Fill]              # orders a reported fill now stands for
+    replaced: list[tuple[Fill, str]]  # another record of a trade, and the ref that stands for it
+    closes: Closes
 
 
 def _is_ledger(broker: Any) -> bool:
@@ -390,7 +471,8 @@ def _who(review: Any, plans: Plans) -> str:
     return "owner"
 
 
-def history(*, conn: Any, account: str, broker: Any, strategies: Any) -> History:
+def history(*, conn: Any, account: str, broker: Any, strategies: Any, data: Any = None,
+            now: datetime | None = None) -> History:
     plans = Plans(strategies, conn, account)
     rows = list(conn.execute(
         "SELECT * FROM trades WHERE account=? AND side IN ('buy', 'sell')"
@@ -441,22 +523,54 @@ def history(*, conn: Any, account: str, broker: Any, strategies: Any) -> History
         else:
             f.by = "owner"
         fills.append(f)
-    replaced: list[Fill] = []
+    replaced: list[tuple[Fill, str]] = []
+    closes = Closes(data, et_day(now or datetime.now(UTC)))
     if ledger:
-        fills, replaced = _with_real_fills(fills, reviews, orders)
+        told = _told(conn, account, reviews)
+        fills, replaced = _with_real_fills(fills, reviews, orders, told, closes)
     fills.sort(key=lambda f: f.at)
-    return History(fills, book, plans, _stop_cards(reviews, plans, fills), replaced)
+    return History(fills, book, plans, _stop_cards(reviews, plans, fills), replaced, closes)
 
 
-def _with_real_fills(fills: list[Fill], reviews: list[Any],
-                     orders: dict[int, Any]) -> tuple[list[Fill], list[Fill]]:
-    """Add the trades the owner reported. One that answers an order already
-    listed (same stock, side and about the same size, within a few days)
-    replaces it, at the owner's price and time. `(all fills, the replaced
-    ones)`."""
+def _told(conn: Any, account: str, reviews: list[Any]) -> set[tuple[str, str, date]]:
+    """`(stock, side, New York day)` of every pre-trade check and order card."""
+    out = set()
+    for r in conn.execute("SELECT ts, ticker, side FROM trade_consults WHERE account=?",
+                          (account,)):
+        if at := when(r["ts"]):
+            out.add((str(r["ticker"]).upper(), str(r["side"]).lower(), et_day(at)))
+    for r in reviews:
+        intent = _loads(r["intent"]) if r["kind"] == "order" else None
+        if isinstance(intent, dict) and (at := when(r["ts"])):
+            out.add((str(r["ticker"]).upper(), str(intent.get("side") or "").lower(),
+                     et_day(at)))
+    return out
+
+
+def _reported_day(args: dict, reported: datetime, price: Decimal, fills: list[Fill],
+                  told: set, closes: Closes) -> date | None:
+    """The New York day of a reported trade, None when nothing shows it. What
+    the owner said counts; else the day they reported it, if a check or an
+    order card for it is from that day, or the price traded only that day."""
+    try:
+        return date.fromisoformat(str(args["trade_date"]))
+    except (KeyError, ValueError):
+        pass
+    local, day = reported.astimezone(ET), et_day(reported)
+    ticker, side = str(args["ticker"]).upper(), args["side"]
+    if local.weekday() >= 5 or local.time() < OPEN:
+        return None  # nothing traded yet that day: it was an earlier one
+    if (ticker, side, day) in told or any(
+            f.ticker == ticker and f.side == side and et_day(f.at) == day for f in fills):
+        return day
+    return day if closes.only_on(ticker, day, price) else None
+
+
+def _real_fills(fills: list[Fill], reviews: list[Any], orders: dict[int, Any], told: set,
+                closes: Closes) -> list[Fill]:
+    """The trades the owner reported and confirmed."""
     used: set[int] = set()
-    replaced: list[Fill] = []
-    out = list(fills)
+    out = []
     for r in reviews:
         snap = _loads(r["snapshot"])
         if r["kind"] != "shadow_edit" or r["status"] != "approved" \
@@ -464,54 +578,106 @@ def _with_real_fills(fills: list[Fill], reviews: list[Any],
             continue
         if (_loads(r["execution_result"]) or {}).get("applied") is not True:
             continue
-        args, at = snap.get("args") or {}, when(r["resolved_ts"])
+        args, confirmed = snap.get("args") or {}, when(r["resolved_ts"])
+        reported = when(r["ts"])
         ticker, side = str(args.get("ticker") or "").upper(), str(args.get("side") or "")
         qty, price = dec(args.get("qty")), dec(args.get("price"))
-        if at is None or qty is None or price is None or side not in ("buy", "sell") \
-                or not is_stock(ticker):
+        if confirmed is None or reported is None or qty is None or price is None \
+                or side not in ("buy", "sell") or not is_stock(ticker):
             continue
         key = None
         for oid, row in sorted(orders.items()):
             booked = when(row["ts"])
             if oid not in used and row["note"] == _REAL and row["side"] == side \
                     and str(row["ticker"]).upper() == ticker and dec(row["qty"]) == qty \
-                    and booked is not None and booked >= at:
+                    and booked is not None and booked >= confirmed:
                 key = oid
                 used.add(oid)
                 price = dec(row["fill_price"]) or price
                 break
-        fill = Fill(f"review:{int(r['id'])}", at, ticker, side, qty, price, "owner", key)
-        for f in out:
-            if f.ref.startswith("trade:") and f.ticker == ticker \
-                    and f.side == side and abs(f.qty - qty) <= qty * _SAME_QTY \
-                    and timedelta(0) <= at - f.at <= timedelta(days=_ANSWER_DAYS):
-                if f.by == "auto":
-                    fill.by = "auto"  # the rule's own order, reported by hand
-                fill.book_key, fill.rule = f.book_key, f.rule
-                fill.rule_text, fill.snapshot = f.rule_text, f.snapshot
-                out.remove(f)
-                replaced.append(f)
-                break
+        day = _reported_day(args, reported, price, fills, told, closes)
+        at = reported if day in (None, et_day(reported)) else datetime.combine(
+            day, time(12), tzinfo=ET).astimezone(UTC)
+        out.append(Fill(f"review:{int(r['id'])}", at, ticker, side, qty, price, "owner", key,
+                        reported=reported, day=day,
+                        own_keys=frozenset(() if key is None else (key,))))
+    return out
+
+
+def _with_real_fills(fills: list[Fill], reviews: list[Any], orders: dict[int, Any], told: set,
+                     closes: Closes) -> tuple[list[Fill], list[tuple[Fill, str]]]:
+    """Add the trades the owner reported. One that answers an order already
+    listed (same stock and side, within _ANSWER_DAYS either way) stands for
+    it, at the owner's price. Orders of about its size are matched first;
+    then, because it is not clear they are two trades, any order not yet
+    answered in full. Two reports of one order are parts of one trade.
+    `(all fills, the records another one now stands for)`."""
+    reals = _real_fills(fills, reviews, orders, told, closes)
+    left = {f.ref: f.qty for f in fills}
+    answers: dict[str, list[Fill]] = {}
+
+    def slack(card: Fill) -> Decimal:
+        return max(card.qty * _SAME_SIZE, Decimal(1))
+
+    waiting = list(reals)
+    for same_size in (True, False):
+        for real in list(waiting):
+            near = [f for f in fills if f.ticker == real.ticker and f.side == real.side
+                    and abs((et_day(f.at) - et_day(real.at)).days) <= _ANSWER_DAYS
+                    and (f.ref not in answers or left[f.ref] > f.qty * _SAME_SIZE)
+                    and (not same_size or abs(left[f.ref] - real.qty) <= slack(f))]
+            if near:
+                card = min(near, key=lambda f: (abs(left[f.ref] - real.qty) > slack(f),
+                                                abs(f.at - real.at)))
+                answers.setdefault(card.ref, []).append(real)
+                left[card.ref] -= real.qty
+                waiting.remove(real)
+    replaced: list[tuple[Fill, str]] = []
+    out = list(waiting)
+    for card in fills:
+        parts = answers.get(card.ref)
+        if not parts:
+            out.append(card)
+            continue
+        fill = next((p for p in parts if p.day is not None), parts[0])
+        if card.by == "auto":
+            fill.by = "auto"  # the rule's own order, reported by hand
+        fill.rule, fill.rule_text, fill.snapshot = card.rule, card.rule_text, card.snapshot
+        fill.own_keys = frozenset(k for p in parts for k in p.own_keys) | {card.book_key}
         out.append(fill)
+        replaced += [(f, fill.ref) for f in (card, *parts) if f is not fill]
     return out, replaced
+
+
+def _placed(raw: Any) -> bool:
+    """Whether an approved card's order was taken: not refused by the safety
+    limits, and no error."""
+    done = _loads(raw)
+    if not isinstance(done, dict) or done.get("submitted") is not True:
+        return False
+    order = done.get("order")
+    return isinstance(order, dict) and order.get("status") not in (
+        "rejected", "canceled", "expired", "error")
 
 
 def _stop_cards(reviews: list[Any], plans: Plans, fills: list[Fill]) -> list[dict]:
     out = []
     for r in reviews:
         if r["kind"] != "order" or r["source"] != "sentinel" or not is_stock(r["ticker"]) \
-                or r["status"] not in ("approved", "rejected", "expired"):
+                or r["status"] not in ("approved", "rejected"):
             continue
         asked, answered = when(r["ts"]), when(r["resolved_ts"])
         if asked is None or _who(r, plans) != "owner":
             continue
         answered = answered or asked
         sold = any(f.side == "sell" and f.ticker == str(r["ticker"]).upper()
-                   and asked <= f.at <= answered + timedelta(days=1) for f in fills)
+                   and asked <= f.at <= answered + timedelta(days=_ANSWER_DAYS if f.undated else 1)
+                   for f in fills)
         out.append({"ref": f"review:{int(r['id'])}", "at": answered, "asked": asked,
                     "ticker": str(r["ticker"]).upper(), "status": r["status"],
                     "condition": r["condition"], "action": r["action"],
-                    "strategy": r["strategy_id"], "rule": r["rule_id"], "sold_anyway": sold})
+                    "strategy": r["strategy_id"], "rule": r["rule_id"], "sold_anyway": sold,
+                    "placed": _placed(r["execution_result"])})
     return out
 
 
@@ -526,6 +692,7 @@ class Moment:
     at: datetime
     ticker: str
     verdict: Verdict | None        # None: not known; NOT_A_MOMENT: known, none
+    instead: str = ""              # none, because this ref stands for the same moment
 
 
 def stop_out(fills: list[Fill], ticker: str, at: datetime) -> StopOut | None:
@@ -535,11 +702,11 @@ def stop_out(fills: list[Fill], ticker: str, at: datetime) -> StopOut | None:
                  and habits.is_stop(*f.rule_text, whole=True)), None)
     if last is None:
         return None
-    return StopOut(et_day(last.at), last.rule[0], last.rule[1],
+    return StopOut(None if last.undated else et_day(last.at), last.rule[0], last.rule[1],
                    bought_since=any(f.side == "buy" and f.at > last.at for f in earlier))
 
 
-def _trade(f: Fill, h: History, closes: Closes, *, need_close: bool) -> Trade:
+def _trade(f: Fill, h: History, *, need_close: bool) -> Trade:
     day = et_day(f.at)
     decided = f.decided or f.at
     if et_day(decided) != day or (f.at - decided > timedelta(minutes=30)):
@@ -548,19 +715,56 @@ def _trade(f: Fill, h: History, closes: Closes, *, need_close: bool) -> Trade:
     weight = dec(f.snapshot.get("position_weight")) if f.snapshot else None
     return Trade(
         ticker=f.ticker, side=f.side, day=day, price=f.price, held=held,
-        previous_close=(closes.before(f.ticker, day, f.price)
+        previous_close=(h.closes.before(f.ticker, day, f.price)
                         if need_close and f.price else None),
         plans=h.plans.at(f.ticker, min(decided, f.at)), stop_out=stop_out(h.fills, f.ticker, f.at),
         from_rule=f.rule, weight=weight)
 
 
-def moments(h: History, *, data: Any, now: datetime, since: datetime,
+def _back(day: date, trading_days: int) -> date:
+    while trading_days:
+        day -= timedelta(days=1)
+        trading_days -= day.weekday() < 5
+    return day
+
+
+def _judge(code: str, f: Fill, h: History) -> Verdict | None:
+    if f.reported is None:
+        return habits.JUDGES[code](_trade(f, h, need_close=code == "chase"))
+    # A trade the owner told us about: its hour is not known, and maybe not
+    # its day.
+    trade = _trade(f, h, need_close=code == "chase" and f.day is not None)
+    if code in ("chase", "quick_rebuy"):
+        if f.day is None or (code == "quick_rebuy" and trade.stop_out is not None
+                             and trade.stop_out.day == f.day):
+            return None
+        return habits.JUDGES[code](trade)
+    first = f.day or _back(et_day(f.reported), _UNKNOWN_DAYS)
+    start = datetime.combine(first, time(), tzinfo=ET).astimezone(UTC)
+    end = f.reported if f.day in (None, et_day(f.reported)) else start + timedelta(days=1)
+    changes = h.plans.changes(f.ticker) + [
+        e[0] for e in h.book.line.get(f.ticker, []) if e[0] is not None and e[1] not in f.own_keys]
+    times = {start, end} | {t for c in changes if start < c <= end
+                            for t in (c, c - _MOMENT_BEFORE)}
+    found = []
+    for t in sorted(times, reverse=True):
+        held = h.book.held_at(f.ticker, t, f.own_keys)
+        found.append(habits.JUDGES[code](
+            replace(trade, held=held, plans=h.plans.at(f.ticker, t))))
+        if found[-1] is None or found[-1] != found[0]:
+            return None
+    verdict = found[0]
+    if verdict.outcome and f.day is None:
+        return Verdict(verdict.outcome, {**verdict.facts, "reported": "1"})
+    return verdict
+
+
+def moments(h: History, *, now: datetime, since: datetime,
             known_close: dict[str, str] | None = None) -> list[Moment]:
     """Every moment of every habit from `since` on, with those that turned
     out to be none (so a stored one can be taken back). `known_close`:
     `{ref: price}` of `chase` events already stored at that price; their
     prices are not fetched again."""
-    closes = Closes(data, et_day(now))
     known_close = known_close or {}
     out: list[Moment] = []
     groups: dict[tuple, list[Fill]] = {}
@@ -575,11 +779,10 @@ def moments(h: History, *, data: Any, now: datetime, since: datetime,
                 continue
             found = []
             for f in group:
-                trade = _trade(f, h, closes, need_close=code == "chase")
-                found.append((f, habits.JUDGES[code](trade)))
+                found.append((f, _judge(code, f, h)))
             out.extend(_one_per_day(code, ticker, found))
-    out.extend(Moment(code, f.ref, f.at, f.ticker, NOT_A_MOMENT)
-               for f in h.replaced for code in habits.JUDGES)
+    out.extend(Moment(code, f.ref, f.at, f.ticker, NOT_A_MOMENT, instead=ref)
+               for f, ref in h.replaced for code in habits.JUDGES)
     out.extend(_stop_moments(h, since))
     return out
 
@@ -594,7 +797,8 @@ def _one_per_day(code: str, ticker: str,
         pick = None  # the one that cannot be read might have been the slip
         found = [(f, None) for f, _v in found]
     return [Moment(code, f.ref, f.at, ticker,
-                   v if v is None or (pick and f is pick[0]) else NOT_A_MOMENT)
+                   v if v is None or (pick and f is pick[0]) else NOT_A_MOMENT,
+                   instead=pick[0].ref if pick and f is not pick[0] else "")
             for f, v in found]
 
 
@@ -606,7 +810,7 @@ def _stop_moments(h: History, since: datetime) -> list[Moment]:
             continue
         verdict = habits.judge_skip_stop(
             condition=s["condition"], action=s["action"], status=s["status"],
-            sold_anyway=s["sold_anyway"], strategy_id=s["strategy"])
+            sold_anyway=s["sold_anyway"], placed=s["placed"], strategy_id=s["strategy"])
         days.setdefault((s["strategy"], s["rule"], et_day(s["asked"])), []).append((s, verdict))
     out = []
     for cards in days.values():
@@ -616,7 +820,8 @@ def _stop_moments(h: History, since: datetime) -> list[Moment]:
             pick and pick[1].outcome == habits.KEPT)
         for s, v in cards:
             verdict = None if unclear else v if pick and s is pick[0] else NOT_A_MOMENT
-            out.append(Moment("skip_stop", s["ref"], s["at"], s["ticker"], verdict))
+            out.append(Moment("skip_stop", s["ref"], s["at"], s["ticker"], verdict,
+                              instead=pick[0]["ref"] if pick and s is not pick[0] else ""))
     return out
 
 

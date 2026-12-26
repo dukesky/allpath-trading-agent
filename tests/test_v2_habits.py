@@ -106,7 +106,7 @@ def test_a_stored_moment_stays_when_prices_cannot_be_read_later(w):
 def test_an_order_reported_as_done_later_replaces_its_own_moment(w):
     w.order(NOW - 2 * DAY, "AAAA", "buy", 1, 100)
     habit_store.scan(w.bundle, now=NOW)
-    ref = w.real(NOW - DAY, "AAAA", "buy", 1, 106)
+    ref = w.real(NOW - DAY, "AAAA", "buy", 1, 106, day=(NOW - DAY).astimezone(ET).date())
     habit_store.scan(w.bundle, now=NOW)
     assert [(e["ref"], e["outcome"]) for e in store(w).events("chase")] == [(ref, SLIPPED)]
 
@@ -218,8 +218,7 @@ FACTS = {
     "average_down": [{"price": "95", "avg": "100", "strategy": "aaaa-plan"},
                      {"price": "95", "avg": "100"}],
     "no_plan": [{"price": "95", "strategy": "aaaa-plan"}, {"strategy": "aaaa-plan"}],
-    "skip_stop": [{"condition": "price < 80", "answer": "rejected", "strategy": "aaaa-plan"},
-                  {"condition": "price < 80", "answer": "expired", "strategy": "aaaa-plan"}],
+    "skip_stop": [{"condition": "price < 80", "answer": "rejected", "strategy": "aaaa-plan"}],
     "quick_rebuy": [{"price": "95", "days": str(n), "stop_day": "2026-11-01"}
                     for n in (0, 1, 3)],
     "sell_early": [{"price": "120", "avg": "100", "target": "140", "strategy": "aaaa-plan"},
@@ -398,12 +397,12 @@ def test_a_stop_card_reminds_without_judging(w):
     w.ledger.set_cash(1000)
     w.order(NOW - 20 * DAY, "AAAA", "buy", 5, 100)
     store(w).start("skip_stop", via="web")
-    put(w, "skip_stop", SLIPPED, NOW - 9 * DAY, ticker="BBBB", facts=FACTS["skip_stop"][1])
+    put(w, "skip_stop", SLIPPED, NOW - 9 * DAY, ticker="BBBB", facts=FACTS["skip_stop"][0])
     notifier = _run_rule(w, plan(dip="price < 10"), "79")
     [(_s, body)] = notifier.sent
     assert ("The habit you are working on (Passing over your own stops): Your stop on AAAA fired "
             "(price < $80) and waits for your answer. Last time, Nov 11: Your stop on BBBB fired "
-            "(price < $80) and expired without an answer. It is your decision.") in body
+            "(price < $80) and you rejected it. It is your decision.") in body
 
 
 def test_an_entry_card_says_a_good_moment_is_good(w):
@@ -572,6 +571,157 @@ def test_a_proposal_that_was_never_shown_is_withdrawn_not_declined(w, chat):
     assert store(w).proposal(1)["status"] == "expired" and store(w).suggestion(NOW)
 
 
+NOT_A_NO = ["Not bad, let's do it", "不错，试试这个", "I'm not sure, tell me more", "how is my week?",
+            "Yes please, do not wait", "thanks", "no?", "别的呢", "不如试试", "no problem"]
+
+
+@pytest.mark.parametrize("text", NOT_A_NO)
+def test_only_a_plain_no_turns_something_down(w, chat, text):
+    now = datetime.now(UTC)
+    for i in (1, 2):
+        put(w, "chase", SLIPPED, now - i * DAY)
+    chat.say(text)
+    assert chat.call("decline_habit", habit="chase").startswith("not noted")
+    chat.call("propose_habit_focus", habit="chase")
+    assert chat.call("decline_habit", proposal_id=1).startswith("not noted")  # nothing said since
+    chat.say(text)
+    assert chat.call("decline_habit", proposal_id=1).startswith("not noted")
+    assert store(w).proposal(1)["status"] == "proposed" and store(w).suggestion()
+
+
+@pytest.mark.parametrize("text", ["no", "No thanks.", "no, not this one", "不要", "算了，谢谢",
+                                  "decline habit 1", "I’d rather not"])
+def test_a_plain_no_is_noted(w, chat, text):
+    for i in (1, 2):
+        put(w, "chase", SLIPPED, datetime.now(UTC) - i * DAY)
+    chat.say("hm")
+    chat.call("propose_habit_focus", habit="chase")
+    chat.say(text)
+    assert "dropped" in chat.call("decline_habit", proposal_id=1)
+    assert store(w).suggestion() is None
+
+
+def test_a_bare_no_is_not_about_the_suggestion_while_something_else_waits(w, chat):
+    for i in (1, 2):
+        put(w, "chase", SLIPPED, datetime.now(UTC) - i * DAY)
+    w.conn.execute("INSERT INTO trade_cooloffs (account, ts, ticker, side, reason, conflicts)"
+                   " VALUES ('shadow', ?, 'AAAA', 'buy', 'x', '[]')", (NOW.isoformat(),))
+    chat.say("no")
+    assert chat.call("decline_habit", habit="chase").startswith("not noted")
+    chat.say("no habit")
+    assert chat.call("decline_habit", habit="chase").startswith("Noted")
+
+
+def test_the_mark_moves_to_the_record_that_takes_over(w):
+    day = (NOW - 7 * DAY).astimezone(ET).date()
+    w.data.closes[("AAAA", day - DAY)] = 100
+    w.order(NOW - 7 * DAY, "AAAA", "buy", 10, 106)
+    habit_store.scan(w.bundle, now=NOW)
+    for e in store(w).events():
+        store(w).set_counts(e["id"], False)
+    ref = w.real(NOW - 7 * DAY + timedelta(hours=1), "AAAA", "buy", 10, 106)
+    for _ in range(2):
+        habit_store.scan(w.bundle, now=NOW)
+        assert {(e["habit"], e["ref"], e["counts"]) for e in store(w).events()} == {
+            ("chase", ref, 0), ("no_plan", ref, 0)}
+    store(w).set_counts(store(w).events("chase")[0]["id"], True)
+    habit_store.scan(w.bundle, now=NOW)
+    assert store(w).events("chase")[0]["counts"] == 1
+
+
+def test_the_agent_reads_new_york_days_and_how_many_it_was_not_shown(w, chat):
+    late = datetime(2026, 12, 23, 1, 30, tzinfo=UTC)      # Dec 22 in New York
+    assert late < datetime.now(UTC)
+    for i in range(5):
+        put(w, "no_plan", SLIPPED, late - i * DAY)
+    out = chat.call("get_habits")
+    assert "- 2026-12-22, slipped" in out and "2026-12-23" not in out
+    assert "- 2 earlier ones are not listed here" in out
+    store(w).start("no_plan", via="web", now=late)
+    out = chat.call("get_habits")
+    assert "since 2026-12-22" in out and "not listed" not in out
+
+
+def test_an_undated_trade_never_claims_a_day(w, tmp_path, chat):
+    at = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
+    put(w, "no_plan", SLIPPED, at, facts={"price": "100", "reported": "1"})
+    event = store(w).events()[0]
+    assert habit_words.when(event) == "reported Nov 24"
+    assert habit_words.when(event, "zh") == "11月24日报告"
+    note = {**event, "direction": "break", "last": event, "own_words": ""}
+    assert "Last time, reported Nov 24: You bought" in habit_words.reminder(note)
+    store(w).start("no_plan", via="web")
+    c = _bundle(w, tmp_path)
+    assert "Reported Nov 24: You bought" in day_brief.day_brief(c, "2026-11-24")["text"]
+    m = habit_report.moment(event)
+    assert m["day_known"] is False and m["day"] == "reported Nov 24"
+    assert "reported 2026-11-24 (the trade day is not known)" in chat.call("get_habits")
+
+
+def test_no_error_reaches_the_guard(w, monkeypatch, capsys):
+    store(w).start("no_plan", via="web")
+    w.conn.execute("DROP TABLE trade_cooloffs")
+    assert habit_watch.second_look(w.queue, broker=w.ledger, strategies=w.strategies,
+                                   data=w.data, ticker="AAAA", side="buy") == ("", "")
+    assert "no second look" in capsys.readouterr().err
+
+
+# --- the date of a reported trade -------------------------------------------
+
+def _advisor(w, notifier=None):
+    reg = ToolRegistry()
+    advisor.register_advisor_tools(
+        reg, ledger=w.ledger, conn=w.conn, queue=w.queue, data=w.data, strategies=w.strategies,
+        views=ViewStore(w.conn, "shadow"), settings=make_settings(), conversation_id_fn=lambda: 1,
+        notifier=notifier)
+    return reg
+
+
+def _record(reg, **kw):
+    return reg.execute(ToolCall(id="1", name="record_real_trade", arguments={
+        "ticker": "AAAA", "side": "buy", "qty": "2", "price": "100", **kw}))
+
+
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_the_trade_date_is_on_the_card_and_in_the_record(w, lang):
+    w.ledger.set_cash(5000)
+    w.queue.language = lang
+    notifier = SpyNotifier()
+    day = datetime.now(UTC).astimezone(ET).date() - 2 * DAY
+    out = _record(_advisor(w, notifier), trade_date=day.isoformat())
+    says = f", traded {day:%a %b} {day.day}" if lang == "en" else f"，成交日 {day.month}月{day.day}日"
+    assert says in out and says in notifier.sent[0][1] and says in w.queue.get(1)["action"]
+    assert json.loads(w.queue.get(1)["snapshot"])["args"]["trade_date"] == day.isoformat()
+
+
+def test_a_bad_trade_date_is_refused(w):
+    w.ledger.set_cash(5000)
+    reg, today = _advisor(w), datetime.now(UTC).astimezone(ET).date()
+    for bad in ((today + DAY).isoformat(), (today - 31 * DAY).isoformat(), "last week",
+                f"{today:%A}", "2026-02-31"):
+        assert _record(reg, trade_date=bad).startswith("error: trade_date"), bad
+    assert w.queue.list() == []
+    for good in (today.isoformat(), (today - 30 * DAY).isoformat(), ""):
+        assert _record(reg, trade_date=good).startswith("QUEUED")
+
+
+def test_relative_days_are_worked_out_in_code():
+    late = datetime(2026, 12, 23, 1, 30, tzinfo=UTC)  # still Tuesday, Dec 22 in New York
+    for text, day in (("today", 22), ("Yesterday", 21), ("monday", 21), ("wednesday", 16)):
+        assert advisor.parse_trade_date(text, late).day == day
+
+
+def test_without_the_flag_the_trade_tool_is_as_before(w):
+    w.ledger.set_cash(5000)
+    spec = lambda: next(s for s in _advisor(w).specs() if s.name == "record_real_trade")
+    assert "trade_date" in json.dumps(spec().parameters)
+    w.queue.habits = False
+    assert "trade_date" not in json.dumps(spec().parameters)
+    out = _record(_advisor(w))
+    assert "traded" not in out
+    assert "trade_date" not in w.queue.get(1)["snapshot"]
+
+
 def test_the_model_cannot_silence_a_suggestion_by_itself(w, chat):
     now = datetime.now(UTC)
     for i in (1, 2):
@@ -594,6 +744,54 @@ def test_get_habits_reports_only_what_code_found(w, chat):
 
 
 # --- page and API -----------------------------------------------------------
+
+def test_a_first_visit_does_not_wait_and_scans_once(client, monkeypatch):
+    import threading
+
+    go, calls = threading.Event(), []
+
+    def slow(bundle, data):
+        calls.append(threading.current_thread() is threading.main_thread())
+        go.wait(10)
+
+    monkeypatch.setattr("allpath_trade.web.api.habits.first_scan", slow)
+    assert "Looking at your past trades" in client.get("/habits").text
+    assert client.get("/api/v1/habits").json()["looking"] == "now"
+    assert calls == [False]
+    go.set()
+    client.app.state.habit_scans["paper"].join(10)
+    assert "That happens tonight" in client.get("/habits").text  # tried, no result: not again
+    assert len(calls) == 1
+
+
+def test_a_first_visit_finds_the_past_trades(client):
+    client.get("/habits")
+    client.app.state.habit_scans["paper"].join(10)
+    w = _w(client)
+    assert habit_store.last_scan(w.conn, "paper") and habit_store.tried(w.conn, "paper")
+    assert "habits-looking" not in client.get("/habits").text
+
+
+def test_reading_writes_nothing(client):
+    w = _w(client)
+    client.get("/habits")
+    client.app.state.habit_scans["paper"].join(10)
+    old = datetime.now(UTC) - 20 * DAY
+    store(w).propose("start", "chase")
+    w.conn.execute("UPDATE habit_proposals SET ts=?", (old.isoformat(),))
+    w.conn.commit()
+    tables = ("habit_events", "habit_focus", "habit_proposals")
+    dump = lambda: [tuple(r) for t in tables for r in w.conn.execute(f"SELECT * FROM {t}")]
+    before = dump()
+    assert "Habit proposal" not in client.get("/habits").text
+    assert client.get("/api/v1/habits").json()["proposals"] == []
+    assert dump() == before
+
+
+def test_an_unknown_habit_is_named_as_such(client):
+    r = client.post("/habits/focus", data={"habit": "revenge"})
+    assert "not one of the habits" in r.text and "own words to one short" not in r.text
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):

@@ -24,9 +24,6 @@ i18n.register({
         "想这样做就回复“确认习惯 {id}”，或者直接说不要。也可以在 Habits 页面上决定。",
 })
 
-_NO = re.compile(r"\b(no|nope|not|don'?t|skip|leave it|rather not|pass)\b|不|别|算了|没兴趣",
-                 re.IGNORECASE)
-
 HABITS_NOTE = """\
 
 ## The owner's habits
@@ -46,13 +43,30 @@ habit they chose to work on.
 """
 
 
+def _date(ts: str) -> str:
+    """The New York day, like everywhere else the owner reads a date."""
+    from allpath_trade.habit_facts import et_day, when
+
+    at = when(ts)
+    return et_day(at).isoformat() if at else ""
+
+
+def _listed(moments: list[dict], n: int, indent: str = "") -> list[str]:
+    """The latest `n`, and how many are left out."""
+    out = [f"{indent}{_moment(m)}" for m in moments[:n]]
+    if (more := len(moments) - n) > 0:
+        out.append(f"{indent}- {more} earlier {'one is' if more == 1 else 'ones are'} not listed "
+                   "here; the Habits page shows every one.")
+    return out
+
+
 def focus_line(store: HabitStore) -> str:
     focus = store.focus()
     if focus is None:
         return "The owner is not working on a habit now."
     said = f" In their words: {fence_external(focus['own_words'])}" if focus["own_words"] else ""
     return (f"The owner is working on: {habit_words.name(focus['habit'], focus['direction'])} "
-            f"({focus['habit']}, {focus['direction']}), since {focus['started_ts'][:10]}.{said}")
+            f"({focus['habit']}, {focus['direction']}), since {_date(focus['started_ts'])}.{said}")
 
 
 def prompt_section(store: HabitStore) -> str:
@@ -87,7 +101,7 @@ def _report(store: HabitStore) -> str:
     if v["focus"]:
         f = v["focus"]
         out += [f["about"], f["progress"], *([f["settled"]] if f["settled"] else [])]
-        out += [_moment(m) for m in f["moments"][:8]]
+        out += _listed(f["moments"], 8)
     elif v["suggestion"]:
         out.append("The app's suggestion (theirs to take or leave): " + v["suggestion"]["text"])
     out.append("Other moments of the last 90 days:" if v["focus"] else
@@ -97,7 +111,7 @@ def _report(store: HabitStore) -> str:
             continue
         out.append(f"- {h['name']} ({h['habit']}): slipped {h['slipped']} of {h['total']}. "
                    f"{h['about']}")
-        out += [f"  {_moment(m)}" for m in h["moments"][:3]]
+        out += _listed(h["moments"], 3, "  ")
     if not any(h["total"] for h in v["habits"]) and not v["focus"]:
         out.append("- none found yet")
     out.append("Checked each night after the close. Only the owner's own decisions count.")
@@ -106,7 +120,8 @@ def _report(store: HabitStore) -> str:
 
 def _moment(m: dict) -> str:
     aside = " (the owner set this one aside; it is not counted)" if not m["counts"] else ""
-    return f"- {m['ts'][:10]}, {m['outcome']}, {m['label']}: {m['text']}{aside}"
+    date = m["date"] if m["day_known"] else f"reported {m['date']} (the trade day is not known)"
+    return f"- {date}, {m['outcome']}, {m['label']}: {m['text']}{aside}"
 
 
 def register_habit_tools(registry: ToolRegistry, *, store: HabitStore, conversations: Any,
@@ -182,21 +197,43 @@ def register_habit_tools(registry: ToolRegistry, *, store: HabitStore, conversat
         return (f"Set: the owner is now working on “{name}”. The app will mention it when the "
                 "moment comes, in the daily brief and in the weekly review.")
 
+    def _said_no(item: dict | None = None) -> bool:
+        """The owner's latest message is a plain no to this: read from their
+        own words, never from the model."""
+        turn, text = owner_confirm.latest_owner_turn(conversations, conversation_id)
+        if item is not None:
+            if item["conversation_id"] is not None and item["conversation_id"] != conversation_id:
+                return False
+            if turn <= int(item["after_turn_id"] or 0):
+                return False  # nothing said since they were shown it
+            text = re.sub(rf"#?(?<!\d){item['id']}(?!\d)", " ", text)
+        # "decline habit 2": the kind word may ride along, and is needed when
+        # something else is waiting too.
+        core = re.sub(r"\bhabit proposal\b|\bhabit\b|习惯", " ", text, flags=re.IGNORECASE)
+        waiting = sum(int(store._conn.execute(
+            f"SELECT COUNT(*) AS n FROM {table} WHERE account=? AND status=?",
+            (store.account, status)).fetchone()["n"])
+            for table, status in owner_confirm.waiting_tables())
+        if waiting > (item is not None) and core == text:
+            return False
+        return owner_confirm.says_no(core)
+
     def decline_habit(habit: str = "", proposal_id: Any = None) -> str:
         """The owner said no: to an open proposal, or to a suggestion."""
         number = _number(proposal_id)
-        if number is not None:
-            return (f"Habit proposal {number} dropped; nothing changed."
-                    if store.decline(number, via="chat") else
-                    f"error: no open habit proposal {number}")
-        suggestion = store.suggestion()
-        if suggestion is None or suggestion["habit"] != str(habit).strip().lower():
+        item = store.proposal(number) if number is not None else None
+        if number is not None and (item is None or item["status"] != "proposed"):
+            return f"error: no open habit proposal {number}"
+        suggestion = store.suggestion() if item is None else None
+        if item is None and (suggestion is None
+                             or suggestion["habit"] != str(habit).strip().lower()):
             return "error: that habit is not suggested now"
-        # Their own latest message has to say no; the model cannot silence a
-        # suggestion for 60 days on its own.
-        if not _NO.search(owner_confirm.latest_owner_turn(conversations, conversation_id)[1]):
-            return ("not noted: the owner's latest message does not say no. They can also press "
-                    "\"Not now\" on the Habits page.")
+        if not _said_no(item):
+            return ("not noted: the owner's latest message is not a plain no to this. Do not "
+                    "assume; ask them, or they can decide on the Habits page.")
+        if item is not None:
+            store.decline(item["id"], via="chat")
+            return f"Habit proposal {item['id']} dropped; nothing changed."
         store.decline_suggestion(habit, via="chat")
         return "Noted: this habit is not suggested again for 60 days."
 

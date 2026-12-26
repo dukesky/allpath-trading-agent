@@ -40,7 +40,8 @@ def moment(e: dict, lang: str = "en") -> dict:
     kind, _sep, number = e["ref"].partition(":")
     return {"id": e["id"], "habit": e["habit"], "ref": e["ref"],
             "label": f"{'order card' if kind == 'review' else 'trade'} {number}",
-            "ts": e["ts"], "day": habit_words.day(e["ts"], lang), "ticker": e["ticker"],
+            "ts": e["ts"], "date": et_day(e["at"]).isoformat(),
+            "day": habit_words.when(e, lang), "day_known": not e["facts"].get("reported"), "ticker": e["ticker"],
             "outcome": e["outcome"], "counts": bool(e["counts"]), "facts": e["facts"],
             "text": habit_words.happened(e, lang),
             "link": f"/day/{et_day(e['at']).isoformat()}?account={e['account']}"}
