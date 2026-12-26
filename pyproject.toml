@@ -83,11 +83,6 @@ replacement = '](https://github.com/dukesky/allpath-trading-agent/blob/main/\1)'
 pattern = 'href="(?!https?:|#|mailto:)([^"]+)"'
 replacement = 'href="https://github.com/dukesky/allpath-trading-agent/blob/main/\1"'
 
-# Someone reading the page on PyPI can install by name.
-[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
-pattern = 'uvx --from git\+https://github\.com/dukesky/allpath-trading-agent allpath-trade'
-replacement = 'uvx allpath-trade'
-
 [tool.pytest.ini_options]
 markers = ["integration: touches real network services; skipped unless credentials configured"]
 addopts = "-m 'not integration'"

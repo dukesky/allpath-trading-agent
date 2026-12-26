@@ -36,6 +36,7 @@ A personal stock assistant that runs on your own computer. You talk to it, it wr
 
 ## News
 
+- **2026-12-25** AllPath is on [PyPI](https://pypi.org/project/allpath-trade/): one short command runs the demo, `uvx allpath-trade demo`.
 - **2026-12-24** The agent asks instead of guessing which stock or account you mean, and each card says what approving would do at the current price. [Changelog](CHANGELOG.md)
 - **2026-12-23** [Version 2.0.0](https://github.com/dukesky/allpath-trading-agent/releases/tag/v2.0.0): a new interface, a demo in one command, and an advisor that remembers why you bought. [What changed](#whats-new-in-v2)
 - **2026-10** The AllPath paper was accepted to the AI4F workshop at ACM ICAIF 2026. [arXiv](https://arxiv.org/abs/2610.26662)
@@ -45,7 +46,7 @@ A personal stock assistant that runs on your own computer. You talk to it, it wr
 No account, no API key, nothing to clone. You need [uv](https://docs.astral.sh/uv/getting-started/installation/), a small tool that installs and runs the app.
 
 ```bash
-uvx --from git+https://github.com/dukesky/allpath-trading-agent allpath-trade demo
+uvx allpath-trade demo
 ```
 
 It opens in your browser, already signed in, on a sample portfolio: a rule has just fired, an order is waiting for your decision, and last night's review wants to move a stop. Approve something, reject something, ask why. The demo runs in its own temporary folder on sample prices, and nothing reaches a broker. With no AI key in your shell, the chat answers a few suggested questions from a script.

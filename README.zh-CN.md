@@ -37,6 +37,7 @@
 
 ## 最新动态
 
+- **2026-12-25** AllPath 上了 [PyPI](https://pypi.org/project/allpath-trade/)：一条短命令就能试用，`uvx allpath-trade demo`。
 - **2026-12-24** 听不清你说的是哪只股票、哪个账户时，agent 会先问，不再猜；每张卡片都写明按现价批准会发生什么。[更新记录](CHANGELOG.md)
 - **2026-12-23** [2.0.0 版](https://github.com/dukesky/allpath-trading-agent/releases/tag/v2.0.0)：全新界面、一条命令试用、会记得你为什么买的顾问。[改了什么](#v2-更新了什么)
 - **2026-10** AllPath 论文被 ACM ICAIF 2026 的 AI4F workshop 接收。[arXiv](https://arxiv.org/abs/2610.26662)
@@ -46,7 +47,7 @@
 不用注册账户，不用 API 密钥，也不用克隆仓库。只需要先装好 [uv](https://docs.astral.sh/uv/getting-started/installation/)：一个用来安装和运行本应用的小工具。
 
 ```bash
-uvx --from git+https://github.com/dukesky/allpath-trading-agent allpath-trade demo
+uvx allpath-trade demo
 ```
 
 它会在浏览器里打开，并且已经登录好。里面是一个示例组合：一条规则刚刚触发，一笔订单在等你决定，昨晚的复盘还想调整一个止损。你可以批准、拒绝，也可以问它为什么。demo 跑在独立的临时目录里，用的是示例行情，不会有任何请求到达券商。如果终端里没有设置 AI 密钥，聊天会按预设脚本回答几条建议问题。应用界面是英文的。
