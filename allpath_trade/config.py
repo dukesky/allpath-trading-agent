@@ -365,6 +365,12 @@ class Settings(BaseSettings):
     # shown to chat and the reflection; the owner can retire one.
     lessons: bool = False
     shadow_lessons: bool | None = None
+    # HABITS: moments of a few fixed trading habits, found in code from the
+    # owner's own decisions (allpath_trade/habits.py). The owner may choose
+    # one to work on; it is mentioned when the moment comes again, in the
+    # daily brief and in the weekly review. Reminds, never blocks.
+    habits: bool = False
+    shadow_habits: bool | None = None
     agent_language: str = "en"
     shadow_agent_language: str | None = None
 

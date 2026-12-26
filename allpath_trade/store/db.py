@@ -469,6 +469,60 @@ CREATE TABLE IF NOT EXISTS weekly_reviews (
     sent_ts TEXT,
     UNIQUE (account, week_end)
 );
+
+-- HABITS (allpath_trade/habits.py): one row per moment a habit could have
+-- happened, kept or slipped, found in code from the owner's own decisions.
+-- `ref` points at the decision ('trade:12' | 'review:40'); a repeated scan
+-- updates the row it already wrote. `counts` = 0: the owner said this one
+-- does not count.
+CREATE TABLE IF NOT EXISTS habit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    habit TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    ts TEXT NOT NULL,                         -- when the decision happened (UTC)
+    ticker TEXT NOT NULL,
+    outcome TEXT NOT NULL,                    -- 'kept' | 'slipped'
+    facts TEXT NOT NULL DEFAULT '{}',
+    catalogue INTEGER NOT NULL,               -- habits.VERSION that judged it
+    counts INTEGER NOT NULL DEFAULT 1,
+    found_ts TEXT NOT NULL,
+    UNIQUE (account, habit, ref)
+);
+
+-- The habit the owner chose to work on. At most one row per account has no
+-- `ended_ts`.
+CREATE TABLE IF NOT EXISTS habit_focus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    habit TEXT NOT NULL,
+    direction TEXT NOT NULL,                  -- 'break' | 'build'
+    own_words TEXT NOT NULL DEFAULT '',
+    started_ts TEXT NOT NULL,
+    started_via TEXT NOT NULL,                -- 'web' | 'chat'
+    ended_ts TEXT,
+    ended_how TEXT,                           -- 'done' | 'stopped' | 'switched'
+    ended_via TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS habit_focus_one ON habit_focus (account)
+    WHERE ended_ts IS NULL;
+
+-- What the agent proposed in chat (start or end a focus) and suggestions the
+-- owner turned down. Nothing here takes effect until the owner says so.
+CREATE TABLE IF NOT EXISTS habit_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,                       -- 'start' | 'end'
+    habit TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'break',
+    own_words TEXT NOT NULL DEFAULT '',
+    conversation_id INTEGER,
+    after_turn_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'proposed',  -- proposed|accepted|declined|expired
+    resolved_ts TEXT,
+    resolved_via TEXT
+);
 """
 
 
@@ -881,7 +935,7 @@ class MigrationError(RuntimeError):
 # them with IF NOT EXISTS); checked after migrating, with every column the
 # ALTERs in _MIGRATIONS add.
 _REQUIRED_TABLES = ("plan_profiles", "plan_edits", "trade_cooloffs", "lessons",
-                    "weekly_reviews")
+                    "weekly_reviews", "habit_events", "habit_focus", "habit_proposals")
 
 
 def _added_column(stmt: str) -> tuple[str, str] | None:

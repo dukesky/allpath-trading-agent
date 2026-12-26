@@ -130,7 +130,15 @@ class YFinanceSource(DataSource):
 
     def get_bars(self, ticker: str, days: int = 365) -> list[Bar]:
         ticker = ticker.strip().upper()
-        df = self._ticker(ticker).history(period=f"{days}d", interval="1d")
+        return self._bars(self._ticker(ticker).history(period=f"{days}d", interval="1d"))
+
+    def get_traded_bars(self, ticker: str, days: int = 365) -> list[Bar]:
+        ticker = ticker.strip().upper()
+        return self._bars(self._ticker(ticker).history(
+            period=f"{days}d", interval="1d", auto_adjust=False))
+
+    @staticmethod
+    def _bars(df) -> list[Bar]:
         return [
             Bar(ts=ts.to_pydatetime(), open=float(r["Open"]), high=float(r["High"]),
                 low=float(r["Low"]), close=float(r["Close"]), volume=int(r["Volume"]))

@@ -260,10 +260,12 @@ def _build_account_components(account: str, *, settings: Settings,
         queue.act_card_recorder = OrderThreadStore(conn, account).add_card
     if any(account_flag(settings, f, account) for f in
            ("daily_brief", "decision_cards", "catch_up", "reflection_decision_history",
-            "revision_lifecycle", "reject_reasons", "weekly_review")):
+            "revision_lifecycle", "reject_reasons", "weekly_review", "habits")):
         queue.record_resolver = True  # V2 track B: owner vs agent decisions
     if account_flag(settings, "impulse_guard", account):
         queue.impulse_guard = True  # IMPULSE_GUARD (allpath_trade/impulse_guard.py)
+    if account_flag(settings, "habits", account):
+        queue.habits = True  # HABITS (allpath_trade/habits.py)
     if account_flag(settings, "plan_profile", account):
         # PLAN_PROFILE (V2 track D): every proposal of this account gets a
         # plan check stored on it (allpath_trade/plan_check.py).

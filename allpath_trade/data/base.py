@@ -38,3 +38,9 @@ class DataSource(ABC):
 
     @abstractmethod
     def get_bars(self, ticker: str, days: int = 365) -> list[Bar]: ...
+
+    def get_traded_bars(self, ticker: str, days: int = 365) -> list[Bar]:
+        """Daily bars at the prices that were traded, not lowered for later
+        dividends (HABITS compares a fill with the close before it). A source
+        whose `get_bars` is adjusted overrides this."""
+        return self.get_bars(ticker, days)

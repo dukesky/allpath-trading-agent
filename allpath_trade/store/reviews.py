@@ -170,6 +170,9 @@ class ReviewQueue:
         # check on their snapshot (allpath_trade/plan_check.py). Off = no
         # snapshot ever gains a key.
         self.plan_profile: bool = False
+        # HABITS: this account's order cards may carry one line about the
+        # habit the owner is working on (allpath_trade/habit_watch.py).
+        self.habits: bool = False
 
     def set_telegram_card_recorder(self, fn: Callable[[int, str, int], None]) -> None:
         self._telegram_card_recorder = fn
