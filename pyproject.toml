@@ -1,6 +1,6 @@
 [project]
 name = "allpath-trade"
-version = "2.0.0"
+version = "2.0.1"
 description = "Self-hosted stock assistant: it watches your stocks against rules you agreed to, explains each suggestion, and leaves the decision to you unless you say otherwise. Simulated accounts only."
 dynamic = ["readme"]
 authors = [{ name = "Tian Zhang" }]
@@ -82,6 +82,11 @@ replacement = '](https://github.com/dukesky/allpath-trading-agent/blob/main/\1)'
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = 'href="(?!https?:|#|mailto:)([^"]+)"'
 replacement = 'href="https://github.com/dukesky/allpath-trading-agent/blob/main/\1"'
+
+# Someone reading the page on PyPI can install by name.
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'uvx --from git\+https://github\.com/dukesky/allpath-trading-agent allpath-trade'
+replacement = 'uvx allpath-trade'
 
 [tool.pytest.ini_options]
 markers = ["integration: touches real network services; skipped unless credentials configured"]
