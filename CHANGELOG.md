@@ -3,6 +3,19 @@
 All notable changes to allpath-trade. Dates are merge dates to `main`.
 
 
+## Unreleased
+
+### Added
+- **Habits** (`HABITS` / `SHADOW_HABITS`, off by default; on in a new practice
+  install). The app looks at your own trades for six fixed patterns, such as
+  buying after a jump or passing over your own stops. You choose one to work
+  on. It is then mentioned once when the moment comes again, on the day it
+  happened in the daily brief, and in the weekly review with counts for the
+  last four weeks and the four before. A new Habits page, linked from Your
+  plan, shows every moment with its date and price, and lets you set one
+  aside. Code finds and counts the moments; the agent can only propose a
+  habit to work on. It never stops a trade.
+
 ## Version 2.0.1 — 2026-12-25
 
 The first version on PyPI: `uvx allpath-trade demo`.

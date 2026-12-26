@@ -7,7 +7,7 @@
   <form method="post" action="/habits/moments/{{ m.id }}/counts" class="r"><input type="hidden" name="counts" value="{{ 0 if m.counts else 1 }}"><button class="link s" type="submit">{{ 'Does not count' if m.counts else 'Count it again' }}</button></form>
 </li>
 {% endmacro %}
-{% macro choose(row, label) %}
+{% macro choose(row, label, suggested=false) %}
 <form method="post" action="/habits/focus" class="habit-choose">
   <input type="hidden" name="habit" value="{{ row.habit }}">
   <div class="row">
@@ -15,7 +15,7 @@
     <label class="pill"><input type="radio" name="direction" value="build"> Build: {{ row.build_name|lower }}</label>
   </div>
   <label class="s mute">In your own words (optional)<input type="text" name="own_words" maxlength="160" autocomplete="off" placeholder="What you want to do when it comes up"></label>
-  <button class="btn small" type="submit">{{ label }}</button>
+  <div class="row"><button class="btn small{{ ' pri' if suggested else '' }}" type="submit">{{ label }}</button>{% if suggested %}<button class="btn small" type="submit" form="habit-decline">Not now</button>{% endif %}</div>
 </form>
 {% endmacro %}
 {% block content %}
@@ -61,15 +61,15 @@
   <section id="habit-suggestion">
     <h2>A suggestion</h2>
     <p>{{ h.suggestion.text }}</p>
-    {% for row in h.habits if row.habit == h.suggestion.habit %}{{ choose(row, 'Work on this') }}{% endfor %}
-    <form method="post" action="/habits/decline"><input type="hidden" name="habit" value="{{ h.suggestion.habit }}"><button class="btn small" type="submit">Not now</button></form>
+    {% for row in h.habits if row.habit == h.suggestion.habit %}{{ choose(row, 'Work on this', true) }}{% endfor %}
+    <form method="post" action="/habits/decline" id="habit-decline"><input type="hidden" name="habit" value="{{ h.suggestion.habit }}"></form>
   </section>
   {% endif %}
   {% endif %}
 
   <section class="sec" id="habit-others">
     <h2>{{ 'Other habits' if h.focus else 'What the app looks at' }}</h2>
-    <p class="mute">Counted over the last 90 days. They are not mentioned anywhere else unless you choose one.</p>
+    <p class="mute">Counted over the last 90 days. You get no reminders about these unless you choose one.</p>
     {% for row in h.habits %}
     <details class="fold habit-row" id="habit-{{ row.habit }}">
       <summary><span>{{ row.name }}</span> <span class="mute">{% if row.total %}slipped {{ row.slipped }} of {{ row.total }}{% else %}no such moment{% endif %}</span></summary>
@@ -88,6 +88,6 @@
   </section>
   {% endif %}
 
-  <p class="hint">Checked each night after the close{% if h.last_scan %}, last on {{ h.last_scan|local_date }}{% endif %}. Only your own decisions count: orders you approved, trades you reported, and stops that asked you. Orders placed by a strategy that runs by itself, and holdings you entered or synced, are left out, and so is any moment where a fact is missing.</p>
+  <p class="hint habit-foot">Checked each night after the close{% if h.last_scan %}, last on {{ h.last_scan|local_date }}{% endif %}. Only your own decisions count: orders you approved, trades you reported, and stops that asked you. Orders placed by a strategy that runs by itself, and holdings you entered or synced, are left out, and so is any moment where a fact is missing.</p>
 </main>
 {% endblock %}

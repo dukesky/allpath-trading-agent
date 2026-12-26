@@ -103,6 +103,7 @@ Put `SHADOW_` in front of a name to set it for the Shadow account only.
 | `REFLECTION_DECISION_HISTORY` | Remember my answers | The nightly review remembers what you rejected and does not ask again without new facts. |
 | `REVISION_LIFECYCLE` | Tidy proposals | A newer proposal for a strategy replaces the older one, and unanswered ones expire after a few days. |
 | `REJECT_REASONS` | Reject reasons | When you reject something you can say why in one tap, so the advisor learns from it. |
+| `HABITS` | Habits | Find patterns in your own decisions, let you choose one to work on, and mention it when the moment comes again. |
 
 ## Key configuration (`.env`)
 
