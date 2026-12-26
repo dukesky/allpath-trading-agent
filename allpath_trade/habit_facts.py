@@ -670,8 +670,13 @@ def _stop_cards(reviews: list[Any], plans: Plans, fills: list[Fill]) -> list[dic
         if asked is None or _who(r, plans) != "owner":
             continue
         answered = answered or asked
+        week = timedelta(days=_ANSWER_DAYS)
+        # A sale they had made already and told us about after the card came
+        # up is an answer to it too, whichever day it is dated.
         sold = any(f.side == "sell" and f.ticker == str(r["ticker"]).upper()
-                   and asked <= f.at <= answered + timedelta(days=_ANSWER_DAYS if f.undated else 1)
+                   and (asked <= f.at <= answered + timedelta(days=1)
+                        or (f.reported is not None and asked <= f.reported <= answered + week
+                            and f.at >= asked - week))
                    for f in fills)
         out.append({"ref": f"review:{int(r['id'])}", "at": answered, "asked": asked,
                     "ticker": str(r["ticker"]).upper(), "status": r["status"],

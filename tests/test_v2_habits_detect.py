@@ -541,3 +541,16 @@ def test_a_turned_down_stop_sold_by_hand_and_told_later_is_left_out(tmp_path):
              condition="price < 80", action="sell all", source="sentinel")
     w.real(et(FRI + timedelta(days=5)), "AAAA", "sell", 10, 78)
     assert w.found("skip_stop") == []
+
+
+def test_a_sale_made_before_the_stop_card_and_reported_after_it_is_no_rejection(tmp_path):
+    w = World(tmp_path)
+    w.strategy("s1", plan("AAAA"))
+    w._ledger(et(date(2026, 10, 1)), "AAAA", "buy", 100, 100)
+    fri = date(2026, 11, 13)
+    w.review(et(fri, 10), "AAAA", sid="s1", rule="stop", rule_type="hard",
+             condition="price < 80", action="sell all", status="rejected",
+             answered=et(fri, 10, 5), source="sentinel")
+    assert [o for _r, o in w.outcomes("skip_stop")] == [SLIPPED]
+    w.real(et(fri, 10, 30), "AAAA", "sell", 100, 79, day=date(2026, 11, 12))
+    assert w.found("skip_stop") == []

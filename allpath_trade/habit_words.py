@@ -399,8 +399,8 @@ def _zh() -> dict[str, str]:
         "If this one should not count, mark it on the Habits page.":
             "如果这一次不该算，可以在 Habits 页面标记。",
         "To work on it, choose it on the Habits page or tell me here. If you would rather not, "
-        "say so and I will not suggest it again for 60 days.":
-            "想改进它，可以在 Habits 页面选择，或者直接告诉我。不想的话说一声，60 天内我不会再提。",
+        "reply \"no habit\" and I will not suggest it again for 60 days.":
+            "想改进它，可以在 Habits 页面选择，或者直接告诉我。不想的话回复“不改这个习惯”，60 天内我不会再提。",
         "this week:": "本周：",
         "no such moment this week.": "本周没有遇到这样的情况。",
         "And {n} more.": "另有 {n} 次。",

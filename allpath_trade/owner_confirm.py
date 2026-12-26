@@ -42,6 +42,16 @@ _YES = {
 }
 
 
+# Choosing a habit to work on moves no money and changes no plan, so the
+# everyday ways to agree count for it as well.
+_YES_HABIT = {
+    "set it", "yes set it", "ok set it", "please set it", "let's do it", "yes let's do it",
+    "ok let's do it", "sounds good",
+    "可以", "可以的", "行", "行的", "没问题", "设置吧", "设定吧", "设吧", "帮我设置", "就这样",
+    "就这么办", "开始吧", "来吧", "好呀", "好啊", "嗯",
+}
+
+
 def owner_text(message: dict) -> str:
     """The owner's own words in a stored user turn, or "" when the turn is
     not a plain message of theirs. A web turn keeps what they typed in
@@ -60,14 +70,26 @@ def owner_text(message: dict) -> str:
     return stripped
 
 
-def says_yes(text: str) -> bool:
+def says_yes(text: str, kind: str = "") -> bool:
     """The message is a plain yes and nothing else."""
     raw = str(text or "").lower().replace("’", "'")
     if "?" in raw or "？" in raw or re.search(r"\d", raw):
         return False  # a question, or a number that is not this item's
     core = " ".join(re.sub(r"[^a-z'\u4e00-\u9fff ]+", " ", raw).split())
     core = re.sub(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])", "", core)
-    return core in _YES
+    if core in _YES:
+        return True
+    if kind != "habit":
+        return False
+    parts = [_core(p) for p in re.split(r"[,.;!，。；！、\n]+", raw)]
+    parts = [p for p in parts if p]
+    return bool(parts) and all(p in _YES or p in _YES_HABIT for p in parts)
+
+
+def _core(text: str) -> str:
+    """Letters only, with no space between Chinese characters."""
+    core = " ".join(re.sub(r"[^a-z'\u4e00-\u9fff ]+", " ", text).split())
+    return re.sub(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])", "", core)
 
 
 # The same narrow rule for a no: the message is nothing but these.
@@ -82,6 +104,9 @@ _NO = {
     "不", "不要", "不用", "不用了", "不要了", "不了", "不想", "不想要", "算了", "先不", "先不用",
     "先不要", "暂时不用", "不需要", "没兴趣", "不感兴趣", "拒绝", "谢谢", "不谢谢", "不用谢谢",
     "不要这个", "不想改", "别再提了", "不要再提了",
+    "不想改了", "不想改这个", "不想改这个了", "不想设置", "不设置", "不设置了", "不想跟进",
+    "不想跟进了", "不想再跟进", "不想再跟进了", "不想跟进这个", "不想跟进这个了",
+    "不想再跟进这个", "不想再跟进这个了", "不改了", "不改", "不改这个", "不改这个了", "取消", "取消吧",
 }
 
 
@@ -91,7 +116,7 @@ def says_no(text: str) -> bool:
     raw = str(text or "").lower().replace("’", "'")
     if "?" in raw or "？" in raw or re.search(r"\d", raw):
         return False
-    parts = [" ".join(re.sub(r"[^a-z'\u4e00-\u9fff ]+", " ", p).split())
+    parts = [re.sub(r"^我(?=不|想取消)", "", _core(p))
              for p in re.split(r"[,.;!，。；！、\n]+", raw)]
     parts = [p for p in parts if p]
     return all(p in _NO for p in parts) and any(
@@ -220,7 +245,7 @@ def confirmed_later(conversations: Any, conversation_id: int | None,
                        "not their direct reply to the notice, or more than one thing is "
                        f"waiting). Do not assume; ask them to reply \"confirm {ref}\" if "
                        "they want it")
-    if not says_yes(core):
+    if not says_yes(core, kind):
         return False, ("the owner's latest message is not a plain yes of their own (a reply "
                        "to a card, a forwarded message, a question, a thanks or a condition "
                        f"does not count). Do not assume; ask them to reply \"confirm {ref}\" "

@@ -39,6 +39,8 @@ habit they chose to work on.
 - When they want to work on one, or to stop, call propose_habit_focus or
   propose_end_habit_focus. It takes effect only when they confirm. When they
   turn a suggestion down, call decline_habit.
+- A habit proposal waits on the Habits page (from Plan) and in this chat. It
+  is not under Action needed; never send them there for it.
 - When the app shows them a line about their habit, do not repeat it.
 """
 
@@ -214,8 +216,11 @@ def register_habit_tools(registry: ToolRegistry, *, store: HabitStore, conversat
             f"SELECT COUNT(*) AS n FROM {table} WHERE account=? AND status=?",
             (store.account, status)).fetchone()["n"])
             for table, status in owner_confirm.waiting_tables())
-        if waiting > (item is not None) and core == text:
-            return False
+        if core == text and (item is None or waiting > 1):
+            return False  # a suggestion has no notice a bare "no" could answer
+        if item is not None and item["kind"] == "end" \
+                and re.search(r"跟进|改|取消|\bcancel\b|\bdrop\b", core, re.IGNORECASE):
+            return False  # "I am done with it" agrees to stop; it does not refuse
         return owner_confirm.says_no(core)
 
     def decline_habit(habit: str = "", proposal_id: Any = None) -> str:
@@ -230,7 +235,9 @@ def register_habit_tools(registry: ToolRegistry, *, store: HabitStore, conversat
             return "error: that habit is not suggested now"
         if not _said_no(item):
             return ("not noted: the owner's latest message is not a plain no to this. Do not "
-                    "assume; ask them, or they can decide on the Habits page.")
+                    "assume; ask them to reply \"no habit"
+                    + (f" {item['id']}" if item is not None else "") + "\", or they can "
+                    "decide on the Habits page.")
         if item is not None:
             store.decline(item["id"], via="chat")
             return f"Habit proposal {item['id']} dropped; nothing changed."

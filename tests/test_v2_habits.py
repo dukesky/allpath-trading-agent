@@ -590,7 +590,8 @@ def test_only_a_plain_no_turns_something_down(w, chat, text):
 
 
 @pytest.mark.parametrize("text", ["no", "No thanks.", "no, not this one", "不要", "算了，谢谢",
-                                  "decline habit 1", "I’d rather not"])
+                                  "decline habit 1", "I’d rather not", "我不想再跟进这个习惯了",
+                                  "不要习惯 1"])
 def test_a_plain_no_is_noted(w, chat, text):
     for i in (1, 2):
         put(w, "chase", SLIPPED, datetime.now(UTC) - i * DAY)
@@ -599,6 +600,49 @@ def test_a_plain_no_is_noted(w, chat, text):
     chat.say(text)
     assert "dropped" in chat.call("decline_habit", proposal_id=1)
     assert store(w).suggestion() is None
+
+
+def test_a_no_to_something_else_does_not_silence_a_suggestion(w, chat):
+    for i in (1, 2):
+        put(w, "chase", SLIPPED, datetime.now(UTC) - i * DAY)
+    chat.say("should I sell AAAA today?")
+    chat.say("no")
+    assert "no habit" in chat.call("decline_habit", habit="chase")
+    assert store(w).suggestion()
+    chat.say("这个习惯不想改")
+    assert chat.call("decline_habit", habit="chase").startswith("not noted")
+    chat.say("不想改这个习惯")
+    assert chat.call("decline_habit", habit="chase").startswith("Noted")
+
+
+@pytest.mark.parametrize("text", ["可以，设置吧", "可以", "好的，开始吧", "Sounds good, set it",
+                                  "确认习惯 1"])
+def test_everyday_ways_to_agree_set_a_habit_only(w, chat, text):
+    from allpath_trade import owner_confirm
+
+    chat.say("hm")
+    chat.call("propose_habit_focus", habit="chase")
+    chat.say(text)
+    assert chat.call("confirm_habit", proposal_id=1).startswith("Set:")
+    if "确认" not in text:
+        assert not owner_confirm.says_yes(text)  # an order or a plan edit still needs more
+
+
+@pytest.mark.parametrize("text", ["可以吗？", "可以等等再说", "不可以", "设置了会怎样", "可以，但是先别"])
+def test_half_a_yes_sets_nothing(w, chat, text):
+    chat.say("hm")
+    chat.call("propose_habit_focus", habit="chase")
+    chat.say(text)
+    assert chat.call("confirm_habit", proposal_id=1).startswith("not set")
+
+
+@pytest.mark.parametrize("text", ["我不想再跟进这个习惯了", "取消"])
+def test_done_with_it_is_no_refusal_to_stop(w, chat, text):
+    store(w).start("chase", via="web")
+    chat.say("hm")
+    chat.call("propose_end_habit_focus")
+    chat.say(text)
+    assert chat.call("decline_habit", proposal_id=1).startswith("not noted")
 
 
 def test_a_bare_no_is_not_about_the_suggestion_while_something_else_waits(w, chat):
@@ -729,7 +773,12 @@ def test_the_model_cannot_silence_a_suggestion_by_itself(w, chat):
     chat.say("how is my week?")
     assert chat.call("decline_habit", habit="chase").startswith("not noted")
     assert store(w).suggestion()
-    chat.say("no, not this one")
+    for text in ("no habit", "不改这个习惯"):  # what the suggestion tells them to reply
+        chat.say(text)
+        assert chat.call("decline_habit", habit="chase").startswith("Noted")
+        w.conn.execute("DELETE FROM habit_proposals")
+        w.conn.commit()
+    chat.say("no habit")
     assert chat.call("decline_habit", habit="chase").startswith("Noted")
     assert store(w).suggestion() is None
 
