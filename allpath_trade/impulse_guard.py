@@ -303,6 +303,15 @@ def find_conflicts(*, queue: Any, strategies: Any, broker: Any, data: Any, ticke
         check = None
     if str(side).lower() == "buy":
         found.extend(rejected_recently(queue, ticker))
+    if getattr(queue, "habits", False) is True:
+        # HABITS: a would-be slip of the habit the owner is working on.
+        from allpath_trade import habit_watch
+
+        line, habit = habit_watch.second_look(queue, broker=broker, strategies=strategies,
+                                              data=data, ticker=ticker, side=str(side).lower())
+        if habit == "no_plan":  # it says the same, with the last time
+            found = [f for f in found if not f.startswith("No active strategy ")]
+        found.extend([line] if line else [])
     return found, check
 
 

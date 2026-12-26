@@ -545,7 +545,8 @@ def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, qu
                            strategies: Any, views: Any, conn: Any, settings: Any,
                            conversation_id_fn: Any, account: str = "shadow",
                            notifier: Any = None, web_base_url: str = "",
-                           app_state: Any = None, telegram_bot_token: str = "") -> None:
+                           app_state: Any = None, telegram_bot_token: str = "",
+                           notify_owner: Any = None) -> None:
     """`pre_trade_check` and `record_real_trade` for the shadow chat registry."""
     from allpath_trade.agent.shadow_tools import _parse_money, _valid_ticker, full_snapshot
     from allpath_trade.notify import events
@@ -570,7 +571,19 @@ def register_advisor_tools(registry: ToolRegistry, *, ledger: Any, data: Any, qu
                          min_cash_reserve=limits.min_cash_reserve)
         result.consult_id = log_consult(conn, result, account=account,
                                         conversation_id=conversation_id_fn())
-        return render_consult(result)
+        text = render_consult(result)
+        if notify_owner is not None and getattr(queue, "habits", False) is True:
+            # HABITS: code shows the owner the line under the reply.
+            from allpath_trade import habit_watch, habit_words
+
+            note = habit_watch.note_for(queue, broker=ledger, strategies=strategies, data=data,
+                                        ticker=symbol, side=side_ok, price=price)
+            if note is not None:
+                notify_owner(habit_words.reminder(note, i18n.of(queue)), key="habit",
+                             on_lost=lambda: habit_watch.forget(queue, note))
+                text += ("\nThe app shows the owner a line about the habit they are working on "
+                         "under your reply. Do not repeat it or judge it.")
+        return text
 
     def record_real_trade(ticker: str, side: str, qty: str, price: str,
                           consult_id: str = "") -> str:

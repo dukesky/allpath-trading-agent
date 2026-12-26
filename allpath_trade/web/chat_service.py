@@ -266,7 +266,8 @@ class ChatService:
                 settings=c.settings, conversation_id_fn=lambda: conversation_id,
                 account=self.account, notifier=c.notifier,
                 web_base_url=c.settings.web_base_url, app_state=c.app_state,
-                telegram_bot_token=c.settings.telegram_bot_token)
+                telegram_bot_token=c.settings.telegram_bot_token,
+                notify_owner=self.notices.add)
 
         plan_on = account_flag(c.settings, "plan_profile", self.account)
         if plan_on:
@@ -294,6 +295,18 @@ class ChatService:
 
             register_lesson_tools(
                 registry, lessons=LessonStore(c.conn, self.account), conversations=store,
+                conversation_id=conversation_id, notify_owner=self.notices.add,
+                on_changed=self.invalidate, lang=i18n.of(b.queue))
+
+        habits_on = account_flag(c.settings, "habits", self.account)
+        if habits_on:
+            # HABITS (allpath_trade/habits.py): read what code found, propose
+            # a focus or ending one, report the owner's answer.
+            from allpath_trade.agent.habit_tools import register_habit_tools
+            from allpath_trade.habit_store import HabitStore
+
+            register_habit_tools(
+                registry, store=HabitStore(c.conn, self.account), conversations=store,
                 conversation_id=conversation_id, notify_owner=self.notices.add,
                 on_changed=self.invalidate, lang=i18n.of(b.queue))
 
@@ -353,6 +366,10 @@ class ChatService:
 
             prompt = (f"{prompt}\n"
                       f"{_lessons.prompt_section(_lessons.LessonStore(c.conn, self.account))}")
+        if habits_on:
+            from allpath_trade.agent import habit_tools
+
+            prompt = f"{prompt}\n{habit_tools.prompt_section(HabitStore(c.conn, self.account))}"
         if account_flag(c.settings, "telegram_order_threads", self.account):
             from allpath_trade.order_threads import ORDER_THREAD_CHAT_NOTE
 

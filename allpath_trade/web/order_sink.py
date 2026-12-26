@@ -101,7 +101,17 @@ class QueueingOrderSink:
             brief = card_brief.store(
                 self.queue, int(review_id), card_brief.Checked(brief, "", brief_drop),
                 log="order_sink")
-        self._notify_queued(review_id, intent, brief)
+        habit_lines: list[str] = []
+        if getattr(self.queue, "habits", False) is True and self.strategies is not None:
+            from allpath_trade import habit_watch  # HABITS
+
+            habit_lines = habit_watch.on_card(self.queue, review_id, habit_watch.note_for(
+                self.queue, broker=self.broker, strategies=self.strategies, data=self.data,
+                ticker=intent.ticker, side=intent.side.value))
+            if habit_lines:
+                also = "\n".join(x for x in (also, habit_watch.TOLD) if x)
+        self._notify_queued(review_id, intent, brief,
+                            **({"notes": habit_lines} if habit_lines else {}))
         return (f"queued for the user's approval (#{review_id}). "
                 f"Risk pre-check: {preview}"
                 + (f"\n{plan_line}\nTell the owner this plan check in one line."
@@ -109,7 +119,7 @@ class QueueingOrderSink:
                 + (f"\n{also}" if also else ""))
 
     def _notify_queued(self, review_id: int, intent: OrderIntent,
-                       brief: dict | None = None) -> None:
+                       brief: dict | None = None, notes: list[str] | None = None) -> None:
         # Best-effort, never breaks the proposal: the row above is already
         # committed by the time this runs, same reasoning as
         # action_tools.py's `_notify_chat_draft_queued`. Not gated on any
@@ -122,7 +132,7 @@ class QueueingOrderSink:
             subject, body = events.review_queued(
                 account=self.account, review_id=review_id, ticker=intent.ticker,
                 action=intent.reason, strategy_id="", approve_url=approve_url,
-                brief=brief,
+                brief=brief, **({"notes": notes} if notes else {}),
                 **({"compact": {"side": intent.side.value, "notional": intent.notional,
                                 "qty": intent.qty, "source": "chat",
                                 **self._decision_kw(review_id, intent)}}

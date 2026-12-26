@@ -30,6 +30,10 @@
       <p class="waitline">{{ lessons.proposed|length }} proposed lesson{{ 's' if lessons.proposed|length != 1 }} waiting for you. <a href="/plan#plan-lessons">Review</a></p>
     {% endif %}
   {% endif %}
+  {% if flags.habits %}
+    <h2 style="margin-top:20px">Habits</h2>
+    <p>{% if habit_focus %}You are working on: {{ habit_focus }}. {% endif %}<a href="/habits">{{ 'See how it is going' if habit_focus else 'See the patterns in your own decisions' }}</a></p>
+  {% endif %}
   {% if cooloffs %}
     <p class="waitline">{{ cooloffs|length }} order{{ 's' if cooloffs|length != 1 }} paused because {{ 'they conflict' if cooloffs|length != 1 else 'it conflicts' }} with your plan. <a href="/plan#plan-cooloffs">Review</a></p>
   {% endif %}

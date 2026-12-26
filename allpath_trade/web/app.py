@@ -466,9 +466,12 @@ def create_app(settings: Settings, broker: Broker | None = None,
     app.include_router(api_router)
     app.include_router(v2_routes.router)
     # V2 track D: /plan and /partials/plan (404 unless a track D flag is on).
+    from allpath_trade.web.routes import habits as habit_routes
     from allpath_trade.web.routes import plan as plan_routes
 
     app.include_router(plan_routes.router)
+    # HABITS: 404 unless the flag is on for the account.
+    app.include_router(habit_routes.router)
 
     @app.get("/healthz")
     def healthz() -> dict:

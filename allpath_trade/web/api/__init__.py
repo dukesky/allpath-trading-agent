@@ -20,6 +20,7 @@ from allpath_trade.web.api import (
     activity,
     benchmarks,
     chat,
+    habits,
     market,
     memory,
     onboarding,
@@ -31,9 +32,10 @@ from allpath_trade.web.api import (
 )
 
 router = APIRouter(prefix="/api/v1")
-# `plan` (V2 track D) answers 404 unless PLAN_PROFILE is on for the account.
+# `plan` (V2 track D) answers 404 unless PLAN_PROFILE is on for the account,
+# `habits` unless HABITS is.
 for module in (portfolio, benchmarks, strategies, reviews, activity, market, chat, stream,
-               onboarding, plan, memory):
+               onboarding, plan, memory, habits):
     router.include_router(module.router)
 
 

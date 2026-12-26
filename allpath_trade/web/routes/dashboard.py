@@ -117,7 +117,8 @@ def _v2_nav_extras(c, request: Request, current: str, missing: list[str]) -> dic
     from allpath_trade.config import account_flag
 
     settings = c.settings
-    extras: dict = {"plan_nav": account_flag(settings, "plan_profile", current),
+    extras: dict = {"plan_nav": (account_flag(settings, "plan_profile", current)
+                                 or account_flag(settings, "habits", current)),
                     "weekly_on": account_flag(settings, "weekly_review", current),
                     "weekly_latest": None, "setup_chrome": False, "shadow_hidden": False}
     if extras["weekly_on"]:

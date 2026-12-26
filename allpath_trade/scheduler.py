@@ -798,6 +798,16 @@ def run_daily_jobs(components, verbose: bool = False) -> bool:
         print(f"[checkin:shadow] failed: {exc}", file=sys.stderr)
         ok = False
 
+    try:  # HABITS (off unless the flag is on for an account): before the
+        # brief and the weekly review, which read what this stores.
+        if any(account_flag(components.settings, "habits", a) for a in components.accounts):
+            from allpath_trade.habit_store import run_nightly
+
+            ok = run_nightly(components, verbose=verbose) and ok
+    except Exception as exc:  # noqa: BLE001 — a failed scan must not stop the rest
+        print(f"[habits] failed: {exc}", file=sys.stderr)
+        ok = False
+
     try:  # V2 daily brief (off unless DAILY_BRIEF for an account)
         from allpath_trade.day_brief import send_day_briefs
 

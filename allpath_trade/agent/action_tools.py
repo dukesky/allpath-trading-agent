@@ -369,10 +369,17 @@ def register_action_tools(registry: ToolRegistry, *, strategies: StrategyStore,
                     if notify_owner is not None:
                         # Keyed by ticker and side: a request that replaces
                         # another replaces its notice too.
+                        def _lost() -> None:
+                            cooloffs.drop(record["id"], via="never shown")
+                            if getattr(guard_q, "habits", False) is True:
+                                from allpath_trade import habit_watch
+
+                                habit_watch.unsaid(guard_q, intent.ticker, intent.side.value)
+
                         notify_owner(
                             impulse_guard.notice(record, i18n.of(guard_q), safety=safety),
                             key=f"cooloff:{intent.ticker}:{intent.side.value}",
-                            on_lost=lambda: cooloffs.drop(record["id"], via="never shown"))
+                            on_lost=_lost)
                     refused = impulse_guard.refusal(found, record["id"], safety=safety)
                     from allpath_trade import plan_check
 

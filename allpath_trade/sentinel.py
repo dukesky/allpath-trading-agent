@@ -1095,6 +1095,13 @@ class Sentinel:
                 self.queue.merge_snapshot(int(review_id), {"why_now": self._why_now})
             if text := card_notes.why_now(self._why_now, i18n.of(self.queue)):
                 notes = [text]
+        if kind == "order" and intent is not None and getattr(self.queue, "habits", False) is True:
+            # HABITS: one line when this is a moment of the owner's focus.
+            from allpath_trade import habit_watch
+
+            notes += habit_watch.on_rule_card(
+                self.queue, review_id, broker=self.broker, strategies=self.strategies,
+                data=self.data, ticker=ticker, side=intent.side.value, price=price)
         # Part B: the price context available at the instant this item was
         # queued -- the exact sample the rule triggered on, not a second,
         # separately re-fetched "live" quote (see review_queued's

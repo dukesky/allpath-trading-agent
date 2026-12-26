@@ -453,3 +453,8 @@ body.plain .v-banner { padding-inline:max(20px, calc((100% - 620px) / 2)); paddi
 @media (max-width:860px) { .sl .vals > div { min-width:0; } .slot:has(.nothing) { display:none; } #slot-port:has(.nothing) { display:block; }
   #focus-facts .facts { margin-top:18px; } #v-asset .slot { margin-top:18px; scroll-margin-top:12px; } }
 .story h3 .wait { margin-left:6px; white-space:nowrap; }
+/* Habits (HABITS): a filled dot is a slip, a ring is a moment kept; the word stands beside it */
+.hdot { display:inline-block; width:9px; height:9px; margin-right:7px; border-radius:50%; border:2px solid var(--ink-3); box-sizing:border-box; } .hdot.slipped { background:var(--ink-2); border-color:var(--ink-2); }
+#habits-page .rows > li.aside { opacity:.65; } #habits-page section h2 { margin-top:22px; } .habit-progress { margin-top:12px; font-weight:500; }
+.habit-weeks { width:100%; margin-top:14px; border-collapse:collapse; font-variant-numeric:tabular-nums; } .habit-weeks :is(th, td) { padding:6px 10px 6px 0; text-align:left; border-bottom:1px solid var(--line); font-weight:400; } .habit-weeks th { font-size:12px; color:var(--ink-3); }
+.habit-choose { margin:14px 0; } .habit-choose label.s { margin-top:12px; } .habit-choose input[type=text] { margin-top:6px; } .habit-choose .btn { margin-top:12px; } .habit-end { margin-top:16px; }

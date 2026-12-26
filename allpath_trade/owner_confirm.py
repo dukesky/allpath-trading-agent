@@ -109,14 +109,14 @@ def owner_turns_after(conversations: Any, conversation_id: int | None,
 # "confirm paused order 2" and "confirm plan edit 1" (what the notices call
 # them) work as well as "confirm order 2".
 KINDS = {"plan": ("plan edit", "plan", "计划"), "order": ("paused order", "order", "订单"),
-         "lesson": ("lesson", "经验")}
+         "lesson": ("lesson", "经验"), "habit": ("habit proposal", "habit", "习惯")}
 _OPEN = {"plan": ("plan_edits", "proposed"), "order": ("trade_cooloffs", "open"),
-         "lesson": ("lessons", "proposed")}
+         "lesson": ("lessons", "proposed"), "habit": ("habit_proposals", "proposed")}
 
 
 def needs_number(conn: Any, account: str, after_turn_id: int | None) -> bool:
     """Whether a bare yes could mean more than one thing: more than one item
-    of ANY kind (plan edit, paused order, lesson) is waiting, or more than
+    of ANY kind (plan edit, paused order, lesson, habit) is waiting, or more than
     one was recorded in the same owner turn."""
     waiting = same = 0
     for table, status in _OPEN.values():

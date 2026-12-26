@@ -214,6 +214,12 @@ def day_brief(bundle: Any, day: str, *, web_base_url: str = "",
         "link": f"{web_base_url}/day/{day}?account={account}" if web_base_url else "",
     }
     data["paragraphs"] = _paragraphs(data, lang)
+    if getattr(bundle.queue, "habits", False) is True:
+        # HABITS: one line on a day with a moment of the owner's focus.
+        from allpath_trade.habit_report import brief_line
+
+        if line := brief_line(conn, account, start, end, lang):
+            data["habit"] = line
     data["text"] = render(data, lang)
     return data
 
@@ -323,6 +329,8 @@ def render(d: dict, lang: str = "en", *, catch_up: str = "") -> str:
     t = lambda _s, **kw: i18n.tr(lang, _s, **kw)
     blocks = [catch_up] if catch_up else []
     blocks += list(d["paragraphs"])
+    if d.get("habit"):
+        blocks.append(d["habit"])
     tail = []
     if d.get("lesson") and not d["quiet"]:
         tail.append(t("Lesson: {text}", text=d["lesson"]))

@@ -282,6 +282,14 @@ def facts(bundle: Any, week_end: str, *, data: Any = None, settings: Any = None)
         habits.append({"code": "waiting", "n": len(waiting), "days": WAITING_DAYS})
     if no_reason:
         habits.append({"code": "no_reason", "n": no_reason})
+    if settings is not None and account_flag(settings, "habits", account):
+        # HABITS has its own part of the review: these become "Also this
+        # week", and with a focus the paused orders are not told twice.
+        from allpath_trade.habit_store import HabitStore
+
+        out["habits_also"] = True
+        if HabitStore(conn, account).focus() is not None:
+            habits = [h for h in habits if h["code"] != "cooloffs"]
     out["habits"] = habits[:2]
     suggestions: list[dict] = []
     equity = state["equity"] if state else None
@@ -391,7 +399,8 @@ def fact_lines(f: dict, lang: str = "en") -> list[str]:
             habits.append(t("You rejected {n} proposal(s) without saying why; a word of reason "
                             "helps the agent stop repeating itself.", n=h["n"]))
     if habits:
-        lines.append(t("Habits: {items}", items=" ".join(habits)))
+        lines.append(t("Also this week: {items}" if f.get("habits_also") else
+                       "Habits: {items}", items=" ".join(habits)))
     sugg = []
     for g in f.get("suggestions", []):
         if g["code"] == "trim":
@@ -619,6 +628,11 @@ def build_review(bundle: Any, week_end: str, *, settings: Any, data: Any = None,
     f = facts(bundle, week_end, data=data, settings=settings)
     lines = fact_lines(f, lang)
     prose, status = write_prose(llm, f, lines, lang)
+    if account_flag(settings, "habits", bundle.account):
+        # HABITS: after the model's part, so it neither reads nor rewords it.
+        from allpath_trade.habit_report import weekly_lines
+
+        lines += weekly_lines(bundle.conn, bundle.account, week_end, lang)
     base = getattr(settings, "web_base_url", "") or ""
     link = f"{base}/review/week/{week_end}" if base else ""
     # Stored first, so a lesson can point at this review.

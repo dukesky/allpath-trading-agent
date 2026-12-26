@@ -1,0 +1,93 @@
+{% extends "base_v2.html" %}
+{% block title %}Habits · AllPath Trade{% endblock %}
+{% macro moment(m) %}
+<li class="{{ '' if m.counts else 'aside' }}" id="moment-{{ m.id }}">
+  <div><span class="hdot {{ m.outcome }}" aria-hidden="true"></span>{{ m.text }}
+    <p class="s mute">{{ m.day }}, <a href="{{ m.link }}">{{ m.label }}</a>, {{ m.outcome }}{% if not m.counts %}, set aside{% endif %}</p></div>
+  <form method="post" action="/habits/moments/{{ m.id }}/counts" class="r"><input type="hidden" name="counts" value="{{ 0 if m.counts else 1 }}"><button class="link s" type="submit">{{ 'Does not count' if m.counts else 'Count it again' }}</button></form>
+</li>
+{% endmacro %}
+{% macro choose(row, label) %}
+<form method="post" action="/habits/focus" class="habit-choose">
+  <input type="hidden" name="habit" value="{{ row.habit }}">
+  <div class="row">
+    <label class="pill"><input type="radio" name="direction" value="break" checked> Drop: {{ row.name|lower }}</label>
+    <label class="pill"><input type="radio" name="direction" value="build"> Build: {{ row.build_name|lower }}</label>
+  </div>
+  <label class="s mute">In your own words (optional)<input type="text" name="own_words" maxlength="160" autocomplete="off" placeholder="What you want to do when it comes up"></label>
+  <button class="btn small" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<main class="page narrow" id="habits-page">
+  <a class="crumb" href="/plan">Your plan</a>
+  <div class="page-head"><h1>Habits</h1><span class="mute">{{ account_label }}</span></div>
+  {% if notice %}<p class="flash-ok">{{ notice }}</p>{% endif %}
+
+  {% for p in h.proposals %}
+  <div class="edit-row" id="habit-proposal-{{ p.id }}">
+    <div><b>Habit proposal {{ p.id }}</b> <span class="mute">from your chat</span>
+      <p>{{ 'Stop working on' if p.kind == 'end' else 'Work on' }}: {{ p.name }}</p>
+      {% if p.own_words %}<p class="mute">“{{ p.own_words }}”</p>{% endif %}</div>
+    <form method="post" action="/habits/proposals/{{ p.id }}/accept"><button class="btn small pri" type="submit">Accept</button></form>
+    <form method="post" action="/habits/proposals/{{ p.id }}/decline"><button class="btn small" type="submit">Decline</button></form>
+  </div>
+  {% endfor %}
+
+  {% if h.focus %}
+  {% set f = h.focus %}
+  <section id="habit-focus">
+    <h2>You are working on: {{ f.name }}</h2>
+    <p class="mute">Since {{ f.started }}. {{ f.about }}</p>
+    {% if f.own_words %}<p>“{{ f.own_words }}”</p>{% endif %}
+    <p class="habit-progress">{{ f.progress }}</p>
+    {% if f.settled %}<p class="waitline">{{ f.settled }}</p>{% endif %}
+    <table class="habit-weeks">
+      <thead><tr><th scope="col">Week of</th><th scope="col">Moments</th><th scope="col">Kept</th><th scope="col">Slipped</th></tr></thead>
+      <tbody>{% for w in f.weeks %}<tr>
+        <td>{{ w.label }}</td>
+        <td>{% for e in w.events %}<span class="hdot {{ e.outcome }}" title="{{ e.text }}"></span>{% else %}<span class="mute">none</span>{% endfor %}</td>
+        <td>{{ w.kept or '' }}</td><td>{{ w.slipped or '' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% if f.moments %}<details class="fold"><summary>Every moment ({{ f.moments|length }})</summary><ul class="rows">{% for m in f.moments %}{{ moment(m) }}{% endfor %}</ul></details>{% endif %}
+    <div class="row habit-end">
+      <form method="post" action="/habits/focus/end"><input type="hidden" name="how" value="done"><button class="btn small" type="submit">I have this one now</button></form>
+      <form method="post" action="/habits/focus/end"><input type="hidden" name="how" value="stopped"><button class="btn small" type="submit">Stop working on it</button></form>
+    </div>
+  </section>
+  {% else %}
+  <p class="lead">Pick one habit to work on. The app then mentions it when the moment comes again, in the daily brief and in the weekly review. It reminds you; it never stops a trade.</p>
+  {% if h.suggestion %}
+  <section id="habit-suggestion">
+    <h2>A suggestion</h2>
+    <p>{{ h.suggestion.text }}</p>
+    {% for row in h.habits if row.habit == h.suggestion.habit %}{{ choose(row, 'Work on this') }}{% endfor %}
+    <form method="post" action="/habits/decline"><input type="hidden" name="habit" value="{{ h.suggestion.habit }}"><button class="btn small" type="submit">Not now</button></form>
+  </section>
+  {% endif %}
+  {% endif %}
+
+  <section class="sec" id="habit-others">
+    <h2>{{ 'Other habits' if h.focus else 'What the app looks at' }}</h2>
+    <p class="mute">Counted over the last 90 days. They are not mentioned anywhere else unless you choose one.</p>
+    {% for row in h.habits %}
+    <details class="fold habit-row" id="habit-{{ row.habit }}">
+      <summary><span>{{ row.name }}</span> <span class="mute">{% if row.total %}slipped {{ row.slipped }} of {{ row.total }}{% else %}no such moment{% endif %}</span></summary>
+      <div>
+        <p class="mute">{{ row.about }}</p>
+        {% if row.moments %}<ul class="rows">{% for m in row.moments %}{{ moment(m) }}{% endfor %}</ul>{% endif %}
+        {% if not (h.suggestion and h.suggestion.habit == row.habit) %}{{ choose(row, 'Work on this instead' if h.focus else 'Work on this') }}{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+
+  {% if h.past %}
+  <section class="sec"><h2>Earlier</h2>
+    <ul class="plan-lines">{% for x in h.past %}<li>{{ x.name }} <span class="s mute">{{ x.started_ts|local_date }} to {{ x.ended_ts|local_date }}{% if x.how == 'done' %}, done{% elif x.how == 'switched' %}, changed to another{% endif %}</span></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  <p class="hint">Checked each night after the close{% if h.last_scan %}, last on {{ h.last_scan|local_date }}{% endif %}. Only your own decisions count: orders you approved, trades you reported, and stops that asked you. Orders placed by a strategy that runs by itself, and holdings you entered or synced, are left out, and so is any moment where a fact is missing.</p>
+</main>
+{% endblock %}

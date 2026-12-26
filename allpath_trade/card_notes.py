@@ -133,4 +133,8 @@ def for_card(item: dict, *, queue: Any, data: Any = None) -> list[str]:
                     if text else "")
     elif item.get("kind") in ("order", "option_order"):
         lines.append(why_now(snap.get("why_now")))
+        if snap.get("habit_note"):  # HABITS
+            from allpath_trade import habit_watch
+
+            lines.append(habit_watch.card_line(snap))
     return [line for line in lines if line]

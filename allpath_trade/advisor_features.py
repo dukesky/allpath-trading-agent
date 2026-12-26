@@ -44,6 +44,9 @@ FEATURES: tuple[tuple[str, str, str], ...] = (
      "after a few days.")),
     ("reject_reasons", "Reject reasons",
      "When you reject something you can say why in one tap, so the advisor learns from it."),
+    ("habits", "Habits",
+     ("Find patterns in your own decisions, let you choose one to work on, and mention it when "
+     "the moment comes again.")),
 )
 FIELDS = tuple(f for f, _label, _line in FEATURES)
 

@@ -22,7 +22,7 @@ from allpath_trade.web.templating import templates
 
 router = APIRouter()
 
-PAGE_FLAGS = ("plan_profile", "impulse_guard", "lessons", "weekly_review")
+PAGE_FLAGS = ("plan_profile", "impulse_guard", "lessons", "weekly_review", "habits")
 
 
 def plan_view(request: Request) -> dict:
@@ -66,6 +66,13 @@ def plan_view(request: Request) -> dict:
         from allpath_trade import weekly_review
 
         view["weekly"] = weekly_review.WeeklyStore(c.conn, account).list(limit=4)
+    if flags["habits"]:
+        from allpath_trade import habit_words
+        from allpath_trade.habit_store import HabitStore
+
+        focus = HabitStore(c.conn, account).focus()
+        view["habit_focus"] = (habit_words.name(focus["habit"], focus["direction"])
+                               if focus else "")
     del b
     return view
 
