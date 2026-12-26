@@ -313,8 +313,8 @@ def _zh() -> dict[str, str]:
         "{pct}% below the previous close of {close}": "比前一日收盘价 {close} 低 {pct}%",
         "about the previous close of {close}": "与前一日收盘价 {close} 基本持平",
         "on the day": "当天", "earlier today": "今天早些时候",
-        "1 day after": "1 天后", "{n} days after": "{n} 天后",
-        "1 day ago": "1 天前", "{n} days ago": "{n} 天前",
+        "1 day after": " 1 天后", "{n} days after": " {n} 天后",
+        "1 day ago": " 1 天前", "{n} days ago": " {n} 天前",
         "You bought {ticker} at {price}, {move}.": "你以 {price} 买入 {ticker}，{move}。",
         "You bought more {ticker} at {price}, below your average cost of {avg}, and a buy rule "
         "of {strategy} called for it.":
@@ -357,7 +357,7 @@ def _zh() -> dict[str, str]:
         "{strategy} covers {ticker}.": "策略 {strategy} 覆盖 {ticker}。",
         "Your stop on {ticker} fired ({rule}) and waits for your answer.":
             "{ticker} 的止损触发（{rule}），等你决定。",
-        "Your stop sold {ticker} {ago}.": "你的止损{ago}卖出了 {ticker}。",
+        "Your stop sold {ticker} {ago}.": "你的止损{ago}已卖出 {ticker}。",
         "{ticker} is at {price}, below your take-profit price of {target}, and no sell rule of "
         "{strategy} calls for a sale.":
             "{ticker} 现价 {price}，低于你的止盈价 {target}，{strategy} 没有卖出规则要求卖出。",
