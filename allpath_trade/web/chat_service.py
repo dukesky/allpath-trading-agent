@@ -23,6 +23,7 @@ from allpath_trade.agent.context import (
 )
 from allpath_trade.agent.loop import AgentSession
 from allpath_trade.agent.memory_tools import register_memory_tools
+from allpath_trade.agent.mentions_tools import register_mentions_tools
 from allpath_trade.agent.readonly_tools import register_readonly_tools
 from allpath_trade.agent.tools import ToolRegistry, fence_external
 from allpath_trade.config import account_flag
@@ -174,6 +175,8 @@ class ChatService:
                                 journal=b.journal, strategies=b.strategies,
                                 queue=b.queue)
         register_memory_tools(registry, memory=b.memory, search=b.search)
+        register_mentions_tools(registry, api_key=c.settings.assetfeed_api_key,
+                                days=c.settings.assetfeed_days)
         register_action_tools(
             registry, strategies=b.strategies, executor=b.executor,
             confirm=lambda _prompt: False,
