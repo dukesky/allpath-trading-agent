@@ -30,9 +30,9 @@ A personal stock assistant that runs on your own computer. You talk to it, it wr
 ---
 
 <p align="center">
-  <img src="docs/images/demo/desk-tour-en.gif" alt="NVDA falls through the buy level at 215 on the chart; an order card appears with the rule and the agent's reasons; the user presses Approve; the card says Filled and the fill shows up on the chart." width="880">
+  <a href="https://trading.all-path.com/trading/film/allpath-intro-en.mp4"><img src="docs/images/demo/intro-film-en.jpg" alt="Watch the introduction film: a chat with the agent turns an idea about NVDA into a plan with a target, a buy price and a stop." width="880"></a>
 </p>
-<p align="center"><sub>Recorded from the demo below: sample data, simulated account.</sub></p>
+<p align="center"><sub>Click to watch the introduction (54 seconds, sample data, simulated account).</sub></p>
 
 ## News
 
@@ -50,6 +50,11 @@ uvx allpath-trade demo
 ```
 
 It opens in your browser, already signed in, on a sample portfolio: a rule has just fired, an order is waiting for your decision, and last night's review wants to move a stop. Approve something, reject something, ask why. The demo runs in its own temporary folder on sample prices, and nothing reaches a broker. With no AI key in your shell, the chat answers a few suggested questions from a script.
+
+<p align="center">
+  <img src="docs/images/demo/desk-tour-en.gif" alt="NVDA falls through the buy level at 215 on the chart; an order card appears with the rule and the agent's reasons; the user presses Approve; the card says Filled and the fill shows up on the chart." width="880">
+</p>
+<p align="center"><sub>Recorded from this demo: sample data, simulated account.</sub></p>
 
 <p align="center">
   <img src="docs/images/demo/desk.png" alt="The Desk: the menu and holdings on the left; in the middle the account's value, total return, performance against the S&P 500 and Nasdaq 100, holdings, and where prices sit against the rules; on the right an order waiting for Approve or Reject. Sample data." width="900">

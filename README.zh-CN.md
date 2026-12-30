@@ -31,9 +31,9 @@
 ---
 
 <p align="center">
-  <img src="docs/images/demo/desk-tour-zh.gif" alt="图上 NVDA 跌破 215 的买入线；出现一张订单卡片，写着规则和 agent 的理由；用户点 Approve；卡片显示已成交，成交点出现在图上。" width="880">
+  <a href="https://trading.all-path.com/trading/film/allpath-intro-zh.mp4"><img src="docs/images/demo/intro-film-zh.jpg" alt="观看介绍视频：跟 agent 聊一个关于 NVDA 的想法，得到一份有目标价、买入价和止损价的计划。" width="880"></a>
 </p>
-<p align="center"><sub>录自下面的 demo：示例数据，模拟账户。</sub></p>
+<p align="center"><sub>点击观看介绍视频（54 秒，示例数据，模拟账户）。</sub></p>
 
 ## 最新动态
 
@@ -51,6 +51,11 @@ uvx allpath-trade demo
 ```
 
 它会在浏览器里打开，并且已经登录好。里面是一个示例组合：一条规则刚刚触发，一笔订单在等你决定，昨晚的复盘还想调整一个止损。你可以批准、拒绝，也可以问它为什么。demo 跑在独立的临时目录里，用的是示例行情，不会有任何请求到达券商。如果终端里没有设置 AI 密钥，聊天会按预设脚本回答几条建议问题。应用界面是英文的。
+
+<p align="center">
+  <img src="docs/images/demo/desk-tour-zh.gif" alt="图上 NVDA 跌破 215 的买入线；出现一张订单卡片，写着规则和 agent 的理由；用户点 Approve；卡片显示已成交，成交点出现在图上。" width="880">
+</p>
+<p align="center"><sub>录自这个 demo：示例数据，模拟账户。</sub></p>
 
 <p align="center">
   <img src="docs/images/demo/desk.png" alt="Desk 页面：左边是菜单和持仓列表；中间是账户净值、总收益、与标普 500 和纳斯达克 100 的走势对比、持仓，以及价格离各条规则有多远；右边是一笔等你点 Approve 或 Reject 的订单。示例数据。" width="900">
