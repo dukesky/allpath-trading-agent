@@ -1119,7 +1119,9 @@ def test_a_number_or_a_claim_the_facts_do_not_have_drops_the_question(make, chan
     ("Close the position", ("Plan to close the position", "sell")), ("清仓", ("打算清仓", "sell")),
     ("先平仓", ("打算平仓", "sell")), ("补仓 5 股", ("打算补仓 5 股", "buy")), ("不清仓", ("不清仓", "")),
     ("Don't exit yet", ("Don't exit yet", "")), ("Hold until the close", ("Hold until the close", "")),
-    ("Double down", ("Plan to double down", "buy")), ("Address it later", ("Address it later", ""))])
+    ("Double down", ("Plan to double down", "buy")), ("Address it later", ("Address it later", "")),
+    ("Closing half", None), ("先平一半", ("打算平一半", "sell")), ("不抄底", ("不抄底", "")),
+    ("Build the case", ("Build the case", "")), ("Close the app", ("Close the app", ""))])
 def test_a_model_answer_about_a_trade_is_a_plan_with_a_size(label, want):
     assert morning_asks._trade(label) == want
 
@@ -1134,7 +1136,16 @@ def test_a_model_answer_about_a_trade_is_a_plan_with_a_size(label, want):
     ("The sell-off went on", True), ("AAAA cut its forecast", True), ("还没到卖出的价格", True),
     ("AAAA 已经跌到你的买入价附近", True), ("成交量放大", True),
     ("AAAA 已经超卖了", True), ("已经到了你定的卖出规则", True), ("你已经把 AAAA 卖了一半", False),
-    ("昨天已减仓", False)])
+    ("昨天已减仓", False), ("Sell orders in the book rose", True), ("trade talks in Asia", True),
+    ("AAAA trimmed guidance", True), ("Insiders sold shares last week", True),
+    ("The company purchased a rival", True), ("The stock has been sold off", True),
+    ("机构已减仓", True), ("大股东减持了", True), ("还没卖掉", True), ("Not sold yet", True),
+    ("Shares closed at an all-time high", True), ("已经买不到了", True),
+    ("You added 10 shares", False), ("Half of AAAA was sold", False), ("Position closed", False),
+    ("Executed the sale", False), ("The trade went through", False), ("Took profits", False),
+    ("Reduced the position", False), ("Up 5%. Sold half", False), ("订单已提交", False),
+    ("卖出一半了", False), ("平了仓", False), ("AAAA 跌了，已卖出 5 股", False),
+    ("You already sold it", False), ("Cut half", False)])
 def test_a_model_text_never_says_a_trade_was_made(make, text, kept):
     m = make()
     assert bool(morning_asks._checked(text, 200, "", m.deck.ctx)) is kept
