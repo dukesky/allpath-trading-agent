@@ -379,6 +379,15 @@ def send_day_briefs(components: Any, *, verbose: bool = False,
     for account, acc in components.accounts.items():
         if not account_flag(settings, FLAG, account) or _is_unconfigured(acc):
             continue
+        if account_flag(settings, "morning_note", account):
+            # MORNING_NOTE says it before the open; the day page and the
+            # expiry of old proposals stay as they are.
+            if account_flag(settings, "revision_lifecycle", account):
+                from allpath_trade.decision_memory import sweep
+
+                sweep(acc.queue, trading_days=int(
+                    getattr(settings, "revision_expiry_trading_days", 3) or 3))
+            continue
         key = SENT_KEY.format(account=account)
         if components.app_state.get(key) == today:
             continue

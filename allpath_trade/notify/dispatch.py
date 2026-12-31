@@ -128,6 +128,11 @@ def push_telegram_review_queued(*, queue: ReviewQueue, app_state: AppState | Non
             # Act-prompt cards: Done @ price / Skipped / Discuss on the same
             # rv: callbacks (Done = approve, Skipped = reject).
             keyboard = advisor.act_keyboard(review_id, nonce, advisor.trigger_price(row), lang)
+        if getattr(queue, "morning_note", False) is True:
+            # MORNING_NOTE: two more buttons for a rule turned down repeatedly.
+            from allpath_trade import repeat_rules
+
+            keyboard["inline_keyboard"] += repeat_rules.extra_buttons(queue, row, nonce)
         recorder = getattr(queue, "telegram_card_recorder", None)
         act_recorder = (getattr(queue, "act_card_recorder", None)
                         if advisor.is_act_row(queue, row) else None)

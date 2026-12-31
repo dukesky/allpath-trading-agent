@@ -314,7 +314,8 @@ def _maybe_run_daily(daily_job: Callable[[], object] | None, state: dict) -> Non
 def run_daemon(get_accounts: Callable[[], dict], interval_minutes: int,
                scheduler_cls: type = BlockingScheduler,
                daily_job: Callable[[], None] | None = None,
-               app_state: AppState | None = None) -> None:
+               app_state: AppState | None = None,
+               morning_job: Callable[[], None] | None = None) -> None:
     """The headless `allpath-trade run` daemon -- shadow-dual-active T4:
     `get_accounts` returns the current `dict[str, app.AccountComponents]`
     (a callable, like `build_jobs`'s `holder.get()`, so a future live
@@ -341,6 +342,8 @@ def run_daemon(get_accounts: Callable[[], dict], interval_minutes: int,
                            on_report=report_progress)
 
     def daily() -> None:
+        if morning_job is not None:
+            morning_job()
         _maybe_run_daily(daily_job, state)
 
     scheduler = scheduler_cls()
@@ -816,6 +819,16 @@ def run_daily_jobs(components, verbose: bool = False) -> bool:
         print(f"[brief] failed: {exc}", file=sys.stderr)
         ok = False
 
+    try:  # MORNING_NOTE (off unless the flag is on for an account): tomorrow's
+        # headline and at most one extra question. Never fails the night.
+        if any(account_flag(components.settings, "morning_note", a)
+               for a in components.accounts):
+            from allpath_trade.morning_note import prepare
+
+            prepare(components, verbose=verbose)
+    except Exception as exc:  # noqa: BLE001 — the note goes out without it
+        print(f"[morning-note] prepare failed: {exc}", file=sys.stderr)
+
     try:  # V2 weekly review (off unless WEEKLY_REVIEW for an account; Fridays)
         if any(account_flag(components.settings, "weekly_review", a)
                for a in components.accounts):
@@ -832,6 +845,19 @@ def run_daily_jobs(components, verbose: bool = False) -> bool:
         print(f"[publish] failed: {exc}", file=sys.stderr)
         ok = False
     return ok
+
+
+def send_morning_notes(components, verbose: bool = False) -> None:
+    """MORNING_NOTE on the daily job's tick; nothing at all with the flag off
+    for every account. Never raises: the nightly chain shares the tick."""
+    try:
+        if any(account_flag(components.settings, "morning_note", a)
+               for a in components.accounts):
+            from allpath_trade.morning_note import send_due
+
+            send_due(components, verbose=verbose)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[morning-note] failed: {exc}", file=sys.stderr)
 
 
 def build_jobs(scheduler, holder) -> None:
@@ -867,6 +893,7 @@ def build_jobs(scheduler, holder) -> None:
 
     def daily() -> None:
         components = holder.get()
+        send_morning_notes(components)
         _maybe_run_daily(lambda: run_daily_jobs(components), state)
 
     scheduler.add_job(job, "interval",

@@ -310,7 +310,9 @@ class ChatService:
                 conversation_id=conversation_id, notify_owner=self.notices.add,
                 on_changed=self.invalidate, lang=i18n.of(b.queue))
 
-        checkin = self.account == "shadow" and c.settings.shadow_daily_checkin
+        morning_note_on = account_flag(c.settings, "morning_note", self.account)
+        checkin = morning_note_on or (
+            self.account == "shadow" and c.settings.shadow_daily_checkin)
         if checkin:
             # Shadow check-in pilot (spec 2026-11-06-shadow-checkin-design.md):
             # shadow-only and flag-gated, so with the flag off -- and on paper
@@ -332,6 +334,9 @@ class ChatService:
         self._lang = i18n.of(b.queue)
         if checkin:
             from allpath_trade.checkin import CHECKIN_CHAT_NOTE
+
+            if morning_note_on:  # the note asks, not the evening check-in
+                from allpath_trade.morning_note import CHAT_NOTE as CHECKIN_CHAT_NOTE
 
             prompt = f"{prompt}\n{CHECKIN_CHAT_NOTE}"
         from allpath_trade.named_stock import WHICH_STOCK_NOTE

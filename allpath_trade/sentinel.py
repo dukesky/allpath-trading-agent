@@ -411,6 +411,8 @@ class Sentinel:
                 # execution.refresh_pending_fills's own docstring on DAY
                 # orders queued overnight), so they keep today's behavior.
                 continue
+            if self._quiet(doc, rule, quote.price):
+                continue
             # Finding 6 (fix pass 2026-09-26): log the fire BEFORE the
             # one-shot TRIGGERED write, both still before any execution
             # attempt. If `record_fire` raises, the rule stays ARMED (and
@@ -428,6 +430,41 @@ class Sentinel:
                     f"{doc.id}/{rule.id} {rule.condition} -> {rule.action}: "
                     f"{outcome.disposition} {outcome.detail}".strip(),
                     subject=doc.position.ticker)
+
+    def _quiet(self, doc: StrategyDoc, rule: Rule, price: Decimal) -> bool:
+        """MORNING_NOTE: the owner asked not to hear about this rule for a
+        while (allpath_trade/repeat_rules.py). The rule stays armed. Any
+        failure asks as usual: a lost question is worse than one too many."""
+        if getattr(self.queue, "morning_note", False) is not True:
+            return False
+        from allpath_trade import repeat_rules
+        from allpath_trade.store.asks import QuietStore
+
+        try:
+            skip, line = repeat_rules.held_back(
+                QuietStore(self.queue._conn, self.account), doc, rule, price, _now())
+            if line and self.observations is not None:
+                self.observations.add("quiet_rule", line, subject=doc.position.ticker)
+            return skip
+        except Exception as exc:  # noqa: BLE001
+            print(f"[sentinel] quiet check failed for {doc.id}/{rule.id}: {exc}",
+                  file=sys.stderr)
+            return False
+
+    def _question_card(self, doc: StrategyDoc, review_id: int, ticker: str, action: str,
+                       recommendation: str, **kw) -> str | None:
+        """MORNING_NOTE: the card that opens with the question; None when it
+        cannot be built, and the usual card goes out."""
+        from allpath_trade import repeat_rules
+
+        try:
+            return repeat_rules.order_card(
+                self.queue, review_id, account=self.account, doc=doc, ticker=ticker,
+                action=action, recommendation=recommendation, **kw)
+        except Exception as exc:  # noqa: BLE001 — never lose a card over its layout
+            print(f"[sentinel] question card failed for #{int(review_id)}: {exc}",
+                  file=sys.stderr)
+            return None
 
     def _first_check_since_change(self, strategy_id: str) -> dict | None:
         """`{"kind": "first_check", "since": iso}` when the strategy's newest
@@ -1136,6 +1173,14 @@ class Sentinel:
                 **self._decision_kw(doc, review_id, ticker, intent, price, confidence)}}
                if compact_cards.enabled(self.queue) else {}),
             **i18n.lang_kw(self.queue), **self._act_kw(kind, price))
+        if (kind == "order" and intent is not None
+                and getattr(self.queue, "morning_note", False) is True):
+            body = self._question_card(
+                doc, review_id, ticker, action, recommendation, intent=intent, price=price,
+                brief=brief, no_analysis_reason=no_analysis_reason, notes=notes,
+                stop_warning=(self._stop_warning(doc) if intent.side == OrderSide.BUY else ""),
+                approve_url=approve_url, **self._act_kw(kind, price),
+                **self._decision_kw(doc, review_id, ticker, intent, price, confidence)) or body
         # notify_email gates the email/ntfy leg only (see _send's own
         # docstring) -- notify_review_queued (notify/dispatch.py) is the
         # shared choke point this method now shares with order_sink.py's

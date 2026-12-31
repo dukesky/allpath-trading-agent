@@ -427,6 +427,40 @@ class TelegramAPI:
         except Exception:  # noqa: BLE001, S110 — best-effort, swallow everything
             pass
 
+    def edit_message_text(self, chat_id: str, message_id: int, html: str,
+                          reply_markup: dict[str, Any] | None = None) -> bool:
+        """Replace a sent message's text and buttons (the morning note moves
+        through its questions in one message). HTML, then one plain retry on
+        a 400. True when the message shows `html`, which includes Telegram's
+        "message is not modified". Never raises."""
+        for text, parse_mode in ((html, "HTML"), (strip_telegram_html_to_plain(html), None)):
+            payload: dict[str, Any] = {
+                "chat_id": chat_id, "message_id": message_id, "text": text,
+                "reply_markup": reply_markup or {"inline_keyboard": []}}
+            if parse_mode:
+                payload["parse_mode"] = parse_mode
+            try:
+                with self._urlopen(self._request("editMessageText", payload),
+                                   timeout=_SEND_TIMEOUT_SECONDS) as resp:
+                    data = json.loads(resp.read())
+                return isinstance(data, dict) and data.get("ok") is True
+            except urllib.error.HTTPError as exc:
+                try:
+                    said = exc.read().decode("utf-8", "replace")
+                except Exception:  # noqa: BLE001
+                    said = ""
+                if exc.code == 400 and "not modified" in said:
+                    return True
+                print(f"[telegram] editMessageText failed: {self._scrub(str(exc))}",
+                      file=sys.stderr)
+                if exc.code != 400:
+                    return False
+            except Exception as exc:  # noqa: BLE001 — transport must never raise
+                print(f"[telegram] editMessageText failed: {self._scrub(str(exc))}",
+                      file=sys.stderr)
+                return False
+        return False
+
 
 # Backoff for `TelegramPoller.run_forever`'s retry loop: 5s to start, doubling
 # on each consecutive failure, capped at 60s -- reset to the base the moment a
@@ -930,6 +964,14 @@ class TelegramPoller:
             self._handle_chat_text(chat_id, brief_reply[1], account=brief_reply[0])
             return None
 
+        from allpath_trade import morning_note
+
+        note_reply = morning_note.reply_turn(self.holder.get(), message, text, chat_id=chat_id)
+        if note_reply is not None:  # MORNING_NOTE: a reply to the note
+            self._handle_chat_text(chat_id, note_reply[1], account=note_reply[0])
+            morning_note.after_chat(self.holder.get(), note_reply[0], self.api)
+            return None
+
         framed = checkin_reply_text(self.holder.get(), message, text, self._log_error)
         if framed is not None:  # shadow check-in pilot: a reply to the check-in
             self._handle_chat_text(chat_id, framed, account=CHECKIN_ACCOUNT)
@@ -1207,6 +1249,12 @@ class TelegramPoller:
             return True
         if reject_reasons.handle_callback(self, data, chat_id, message_id, callback_id):
             return True  # REJECT_REASONS (only reached by its own buttons)
+        if data.startswith(("mn:", "mq:")):  # MORNING_NOTE's own buttons
+            from allpath_trade import morning_note, repeat_rules
+
+            if (morning_note.handle_callback(self, data, chat_id, message, callback_id)
+                    or repeat_rules.handle_callback(self, data, chat_id, message, callback_id)):
+                return True
 
         match = _CALLBACK_RE.match(data)
         if not match:

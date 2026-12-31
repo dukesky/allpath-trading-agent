@@ -15,6 +15,7 @@ from allpath_trade.agent.review import _json_candidates
 from allpath_trade.agent.tools import fence_external
 from allpath_trade.agent.view_tools import format_view
 from allpath_trade.checkin_facts import live_snapshot
+from allpath_trade.config import account_flag
 from allpath_trade.i18n import language_instruction, tr
 from allpath_trade.i18n import of as lang_of
 from allpath_trade.llm.base import LLMClient
@@ -264,6 +265,8 @@ def run_checkin_step(components: Any, *, verbose: bool) -> bool:
     settings = components.settings
     if not getattr(settings, "shadow_daily_checkin", False):
         return True
+    if account_flag(settings, "morning_note", CHECKIN_ACCOUNT):
+        return True  # MORNING_NOTE asks before the open instead
     acc = components.accounts.get(CHECKIN_ACCOUNT)
     chat_id = components.app_state.get(TELEGRAM_CHAT_ID_KEY)
     token = getattr(settings, "telegram_bot_token", "")
@@ -278,7 +281,6 @@ def run_checkin_step(components: Any, *, verbose: bool) -> bool:
     checkin = DailyCheckin(
         llm=build_llm(settings, tier="chat", usage_store=components.llm_usage),
         acc=acc, api=TelegramAPI(token), chat_id=chat_id)
-    from allpath_trade.config import account_flag
 
     if account_flag(settings, "holdings_sync", CHECKIN_ACCOUNT):
         # Holdings sync: ask for a fresh screenshot once the last sync is old.

@@ -197,6 +197,9 @@ def prepare_demo(workdir: Path, host: str):
     token = store.get("WEB_TOKEN") or demo_token(host)
     if not store.get("WEB_TOKEN"):
         store.set("WEB_TOKEN", token)
+    if not store.get("MORNING_NOTE"):
+        # The Desk's questions, so a visitor can answer one (demo.py seeds them).
+        store.set("MORNING_NOTE", "true")
     settings = store.load()
     broker = DemoBroker()
     conn = connect(settings.db_path)
@@ -1433,7 +1436,7 @@ def main(argv: list[str] | None = None,
     if args.command == "check":
         return cmd_check(sentinel)
     if args.command == "run":
-        from allpath_trade.scheduler import run_daemon, run_daily_jobs
+        from allpath_trade.scheduler import run_daemon, run_daily_jobs, send_morning_notes
 
         # Same daily sequence as `serve`'s build_jobs -- digest, then each
         # account's gated reflection + gated consolidation -- via the
@@ -1452,7 +1455,8 @@ def main(argv: list[str] | None = None,
         try:
             run_daemon(lambda: components.accounts, settings.sentinel_interval_minutes,
                        daily_job=lambda: run_daily_jobs(components, verbose=True),
-                       app_state=components.app_state)
+                       app_state=components.app_state,
+                       morning_job=lambda: send_morning_notes(components, verbose=True))
         finally:
             run_lock.release()
         return 0

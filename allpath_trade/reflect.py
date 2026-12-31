@@ -704,7 +704,9 @@ class Reflector:
             if not send_report(self.notifier, subject, summary, full_body):
                 print(f"[reflection] notification failed ({et_date})",
                      file=sys.stderr)
-        if revision_cards and proposed_rids:
+        # MORNING_NOTE: the note asks about them in the morning instead.
+        if revision_cards and proposed_rids and not account_flag(
+                self.settings, "morning_note", c.account):
             self._send_revision_cards(proposed_rids)
         return f"ok: report #{report_id} ({et_date})"
 
@@ -875,8 +877,12 @@ class Reflector:
     def _views(self) -> ViewStore | None:
         """The owner's views ledger when the shadow check-in pilot applies
         to this account (spec 2026-11-06-shadow-checkin-design.md), else
-        None -- paper never, and shadow only with SHADOW_DAILY_CHECKIN on."""
+        None -- paper never, and shadow only with SHADOW_DAILY_CHECKIN on.
+        MORNING_NOTE files the owner's answers there too, so it reads them
+        for whichever account has it on."""
         c = self.components
+        if account_flag(self.settings, "morning_note", c.account):
+            return ViewStore(c.conn, c.account)
         if c.account != "shadow" or not self.settings.shadow_daily_checkin:
             return None
         return ViewStore(c.conn, c.account)
