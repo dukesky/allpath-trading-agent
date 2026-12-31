@@ -12,7 +12,8 @@
     {% if desk_notice %}<p class="{{ 'flash-err' if desk_notice_bad else 'flash-ok' }}" role="status">{{ desk_notice }}</p>{% endif %}
     <div class="setup" id="setup-list" hidden></div>
 
-    <section id="v-port" aria-label="Portfolio">
+    <section id="v-port" aria-label="Portfolio">{% if desk_today %}
+      <section class="today" id="today" aria-label="Today" hidden></section>{% endif %}
       <div class="hero" id="strip">
         <div>
           <div class="lab" id="s-equity-k">Equity</div>

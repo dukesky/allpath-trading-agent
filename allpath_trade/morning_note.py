@@ -701,7 +701,9 @@ def _send_one(deck: Deck, et: datetime, api_factory: Any, verbose: bool) -> None
         return
     token = getattr(deck.components.settings, "telegram_bot_token", "")
     chat_id = app_state.get(TELEGRAM_CHAT_ID_KEY)
-    if et.time() >= SEND_UNTIL or not (token and chat_id):
+    if et.time() < SEND_UNTIL and not (token and chat_id):
+        return  # it may still be connected this morning
+    if et.time() >= SEND_UNTIL:
         raw = json.loads(app_state.get(f"morning_note_error:{account}") or '["", ""]')
         reason = ("Telegram is not connected" if not (token and chat_id)
                   else raw[1] if raw[0] == deck.today else

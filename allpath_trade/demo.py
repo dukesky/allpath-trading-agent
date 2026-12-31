@@ -38,6 +38,7 @@ from collections.abc import MutableMapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from allpath_trade.broker.base import (
@@ -442,6 +443,30 @@ def _seed_strategies(strategies_root: Path) -> None:
         (paper / f"{sid}.yaml").write_text(text)
 
 
+def _seed_morning_asks(conn: sqlite3.Connection, queue) -> None:
+    """MORNING_NOTE: two invented questions for the Desk. The waiting AAPL
+    change is a third, which the app finds by itself."""
+    from allpath_trade.morning_asks import Ask, Ctx
+    from allpath_trade.store.asks import AskStore
+
+    now = datetime.now(UTC)
+    c = Ctx(SimpleNamespace(conn=conn, account="paper", queue=queue), now)
+    for ticker, stance, days in (("NVDA", "Sample view: buy only on pullbacks", 30),
+                                 ("MSFT", "Sample view: hold through the next earnings", 2)):
+        c.views.add(subject=ticker, stance=stance, horizon="not stated", conviction="not stated",
+                    invalidation="not stated", source="checkin", expires_days=days,
+                    now=now - timedelta(hours=20))
+    title = "NVDA: still buying only on pullbacks?"
+    AskStore(conn, "paper").save(Ask(
+        "view_conflict", "NVDA", title,
+        [("Sample question (demo data). Orders look strong and the price has not pulled back, so "
+          "your buy rule may not fire for a while.")],
+        [c.view_answer("m0", "NVDA", "Still only pullbacks", f"{title} Still only pullbacks"),
+         c.view_answer("m1", "NVDA", "Buy a little now", f"{title} Buy a little now")],
+        ticker="NVDA", said=c.said("NVDA"), sig=title,
+        due=(now + timedelta(days=14)).date().isoformat()), now)
+
+
 def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path) -> bool:
     """Write the sample data into a demo working directory. Idempotent: a
     second call on the same DB is a no-op and returns False."""
@@ -564,6 +589,8 @@ def seed_demo(conn: sqlite3.Connection, strategies_root: Path, memory_root: Path
         # From the file text, not `strategies.load` (which folds in SQLite
         # rule state): a snapshot must hold what the YAML says.
         strategies.snapshot_version(parse_strategy_text(sid, text), "sample version (demo data)")
+
+    _seed_morning_asks(conn, queue)
 
     app_state.set(SETUP_DISMISSED_KEY, "1")
     # V2 Track A: a first visit to the demo reads as "back after two days",

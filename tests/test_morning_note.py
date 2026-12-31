@@ -332,7 +332,10 @@ def test_unpaired_telegram_keeps_the_questions(make):
     m.app_state.delete("telegram_chat_id")
     m.trip()
     m.send()
+    assert m.note == {}  # it may be connected before noon
+    m.send(NOW + timedelta(hours=3))
     assert m.api.notes == {} and open_topics(m) == ["breaker"]
+    assert m.note["reason"] == "Telegram is not connected"
 
 
 def test_the_deck_moves_in_one_message_and_the_next_note_reports(make):

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from allpath_trade import owner_controls
+from allpath_trade.config import account_flag
 from allpath_trade.scheduler import today_et_date
 from allpath_trade.web.routes.dashboard import nav_context
 from allpath_trade.web.templating import templates
@@ -91,6 +92,11 @@ def desk(request: Request) -> HTMLResponse:
         from allpath_trade.web.routes.plan import plan_view
 
         ctx = {**ctx, **plan_view(request), "desk_plan": True}
+    from allpath_trade.web.account_ctx import current_account
+
+    if account_flag(request.app.state.holder.settings(), "morning_note",
+                    current_account(request)):
+        ctx = {**ctx, "desk_today": True}  # MORNING_NOTE: its questions on the Desk
     # A paused order confirmed or dropped from the Desk comes back here with
     # a fixed notice key (routes/plan.py `_back_from`); never free text.
     from allpath_trade.web.routes.plan import BAD_NOTICES, DESK_NOTICES

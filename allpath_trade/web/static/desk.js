@@ -718,7 +718,7 @@
     if (!S.live || S.live.id !== e.turn_id) return;
     S.live.text += e.text; S.live.body.textContent = S.live.text; scrollChat();
   });
-  V.on("chat.done", function () { markStepsDone(); setBusy(false); S.pendingUser = null; loadChat(); loadQueue(); loadOnboarding(); loadPlan(); });
+  V.on("chat.done", function () { markStepsDone(); setBusy(false); S.pendingUser = null; loadChat(); loadQueue(); loadOnboarding(); loadPlan(); loadToday(); });
   V.on("plan", function () { loadPlan(); });
   V.on("chat.error", function (e) { setBusy(false); flashChat("The agent could not answer: " + e.message); });
   V.on("chat.note", function () { if (!S.busy) loadChat(); });
@@ -799,6 +799,62 @@
     }).catch(function () {});
   }
 
+  /* ---- today: the morning note's questions (MORNING_NOTE; the element is only there with it on) ---- */
+  var T = { d: null, confirm: null, said: "", busy: false };
+  function loadToday() {
+    if (!$("today") || T.busy) return;
+    V.api("/today").then(function (d) { if (T.busy) return; if (T.confirm && !d.asks.some(function (a) { return a.id === T.confirm.id; })) T.confirm = null; T.d = d; renderToday(); }).catch(function () {});
+  }
+  var MOVED = { changed: "Something changed since you saw this. Here are the new facts.", closed: "This question is over: it is no longer the case.", already: "That was already answered." };
+  function tellToday(body) {
+    T.busy = true; renderToday();
+    V.api("/today/answer", { body: body }).then(function (r) {
+      T.busy = false; T.d = r.today; T.confirm = r.status === "confirm" ? { id: body.id, option: body.option } : null;
+      T.said = MOVED[r.status] || (r.status === "failed" ? r.text : ""); renderToday(true);
+    }).catch(function (e) { T.busy = false; T.said = "Not done: " + e.message; renderToday(true); });
+  }
+  function decideReview(ask, option) {
+    T.busy = true; renderToday();
+    V.resolveReview("/reviews/" + ask.review_id + "/" + option.key).then(function (res) { T.said = res.error || ""; })
+      .catch(function (e) { T.said = "Not done: " + e.message; }).then(function () { T.busy = false; T.confirm = null; loadToday(); loadQueue(); loadStrategies(); });
+  }
+  function renderToday(refocus) {
+    var box = $("today"), d = T.d; if (!box || !d) return;
+    var had = box.contains(document.activeElement); V.clear(box);
+    box.hidden = !(d.asks.length || d.answered.length || d.watching.length || d.quiet.length);
+    if (box.hidden) return;
+    var lang = d.lang === "zh" ? "zh-CN" : "en", total = d.asks.length + d.answered.length, ask = d.asks[0];
+    function btn(text, on, cls, chrome) { return h("button", { type: "button", class: cls || "btn", text: text, disabled: T.busy, lang: chrome ? null : lang, onclick: on }); }
+    box.appendChild(h("div", { class: "sech" }, h("h2", { text: "Today" }), total ? h("span", { class: "s mute", text: ask ? "Question " + (d.answered.length + 1) + " of " + total : "All answered" }) : null));
+    d.answered.forEach(function (a) {
+      box.appendChild(h("p", { class: "told", lang: lang }, a.text, " ", a.undo ? btn("Undo", function () { tellToday({ id: a.id, action: "undo" }); }, "link", true) : null));
+    });
+    if (T.said) box.appendChild(h("p", { class: "s", role: "status", text: T.said }));
+    if (ask) {
+      var opt = T.confirm && T.confirm.id === ask.id ? ask.options.filter(function (o) { return o.key === T.confirm.option; })[0] : null;
+      var card = h("div", { class: "ask", lang: lang }, h("h3", { tabindex: "-1", text: ask.title }));
+      (opt ? [opt.confirm] : ask.lines).forEach(function (x) { card.appendChild(h("p", { text: x })); });
+      card.appendChild(opt ? h("div", { class: "row" },
+        btn("Yes", function () { if (opt.kind === "review") decideReview(ask, opt); else tellToday({ id: ask.id, option: opt.key, confirm: true, seen: ask.seen }); }, "btn primary", true),
+        btn("Back", function () { T.confirm = null; renderToday(true); }, "btn", true)) :
+        h("div", { class: "row" }, ask.options.map(function (o) {
+          return btn(o.label, function () {
+            T.said = "";
+            if (o.kind === "talk") fillChat(o.talk);
+            else if (o.kind === "review") { T.confirm = { id: ask.id, option: o.key }; renderToday(true); }
+            else tellToday({ id: ask.id, option: o.key, seen: ask.seen });
+          });
+        }), ask.snooze ? btn(ask.snooze, function () { T.said = ""; tellToday({ id: ask.id, action: "snooze" }); }, "link") : null,
+        btn("Talk it over", function () { fillChat(ask.talk); }, "link", true)));
+      box.appendChild(card);
+    } else box.appendChild(h("p", { class: "s", lang: lang, text: d.closing }));
+    if (d.watching.length) box.appendChild(h("p", { class: "s mute", lang: lang }, h("b", { lang: "en", text: "Watching: " }), d.watching.join(lang === "en" ? "; " : "；")));
+    d.quiet.forEach(function (q) {
+      box.appendChild(h("p", { class: "s mute", lang: lang }, h("b", { lang: "en", text: "Quiet rule: " }), q.text, " ", btn("Ask me again", function () { V.api("/today/quiet/" + q.id + "/end", { body: {} }).then(function (r) { T.d = r.today; renderToday(true); }); }, "link", true)));
+    });
+    if (refocus && had) { var f = box.querySelector(".ask h3, button"); if (f) f.focus(); }
+  }
+
   /* ---- loading and live updates ------------------------------------------------------------------------ */
   function renderLists() { renderBook(); if (!S.ticker) { renderHoldings(); renderTracks(); } renderEmpty(); }
   function loadStrategies() { return V.api("/strategies").then(function (d) { S.strategies = d.strategies; S.drafts = (d.waiting_drafts || []).map(function (x) { return { id: x.id, ticker: x.ticker, name: x.name, status: "proposed", rules: [], review_id: x.review_id, price: x.price, day_change_pct: x.day_change_pct }; }); if (S.loaded) renderLists(); }); }
@@ -827,9 +883,9 @@
   });
   V.on("reviews", function (d) { loadOnboarding();
     var ids = d.pending_ids.slice().sort(function (a, b) { return b - a; }).join(",");
-    if (ids !== S.pendingIds) { loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); }
+    if (ids !== S.pendingIds) { loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); loadToday(); }
   });
-  V.on("activity", function () { refreshDone(); loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); loadOnboarding(); });
+  V.on("activity", function () { refreshDone(); loadQueue(); loadStrategies(); loadFocus(); loadCatchup(); loadOnboarding(); loadToday(); });
 
   document.addEventListener("DOMContentLoaded", function () {
     readHash(); place();
@@ -858,7 +914,8 @@
     $("chat-input").addEventListener("input", autosize);
     Promise.all([loadPortfolio(), loadStrategies(), loadQueue()]).then(function () { S.loaded = true; show(); })
       .catch(function (e) { $("s-broker").hidden = false; $("s-broker").textContent = "Could not load the desk: " + e.message; });
-    loadChat(); loadCatchup(); loadOnboarding(); loadReturn();
+    loadChat(); loadCatchup(); loadOnboarding(); loadReturn(); loadToday();
+    if ($("today")) { setInterval(function () { if (!document.hidden) loadToday(); }, 60 * 1000); document.addEventListener("visibilitychange", function () { if (!document.hidden) loadToday(); }); }
     setInterval(function () { if (!document.hidden) loadReturn(); }, 5 * 60 * 1000);
   });
 })();
