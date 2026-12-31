@@ -1137,7 +1137,8 @@ _SIZE = r"(?:half|all|everything|(?:a |one |two )?(?:third|quarter)s?|positions?
 _DONE = re.compile(
     # "Sold half", "You have now trimmed it", "Half of it was sold".
     rf"(?:^|[.;:!?,]\s+)(?:(?:just|already|now|fully) )?{_PAST}\b|"
-    rf"\b(?:you|we|i|the agent|allpath)(?:['’]ve| have| has| had)?(?: \w+ly| just| already| now)? {_PAST}\b|"
+    rf"\b(?:you|we|i|the agent|allpath)(?:['’]ve| have| has| had)?(?: \w+ly| just| already| now| went ahead and)? {_PAST}\b|"
+    rf"\b(?-i:[A-Z]{{1,5}}) (?:was|has been) (?:sold|bought)\b(?! (?:off|back|by))|"
     rf"\b{_SIZE}(?: \w+){{0,3}} (?:was|were|is|are|has been|have been|got)(?: now| already)? {_PAST}\b|"
     rf"\bpositions? {_PAST}\b(?! (?:by|up|down|higher|lower))|"
     # Orders: "The order was placed", "Your order is in", "Executed the sale".
@@ -1149,10 +1150,12 @@ _DONE = re.compile(
     r"已经?[^，。；、]{0,8}(?:(?<!超)[卖买抛](?:出|入|掉|完)?(?![出入掉完价点的区力盘方家线规条信目评不])|"
     r"[减加清平建补]仓(?![价点的区线规条信目])|出清|下单|提交|委托|成交(?![量价额]))|"
     r"(?:(?<!超)[卖买]|减仓|加仓|清仓|平仓|建仓|补仓|下单|成交|减持|增持)(?:出|入|掉|完|好)?了|"
-    r"[减平清]了仓|(?:卖出|买入|卖掉)(?:了?一半|\d+ ?[股张])了|[卖买](?:完|掉)(?!的话|之?前)|"
+    r"[减平清]了仓|[减平卖买]了(?:一半|\d+ ?[股张])|(?:[卖买][出入]|减仓|清仓|平仓|交易)成功|"
+    r"(?:卖出|买入|卖掉)(?:了?一半|\d+ ?[股张])了|[卖买](?:完|掉)(?!的话|之?前)|"
     r"(?:订单|交易|[卖买]单)(?:已|成交|完成)", re.IGNORECASE)
 _OTHERS = re.compile(
     r"[^，。；]*(?:机构|股东|内部人|高管|基金|外资|大户|散户|公司|分析师|投资者|董事|巴菲特)[^，。；]*|"
+    r"(?:不要?|不想|不会|别|先别|无需)(?:再|急着|先)?[卖买](?:完|掉)|"
     r"(?:还没有?|没有?|尚?未)(?:[卖买减加清平建补下成]\S?[掉出入仓单交]?)")
 
 

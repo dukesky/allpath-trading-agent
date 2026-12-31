@@ -1145,7 +1145,10 @@ def test_a_model_answer_about_a_trade_is_a_plan_with_a_size(label, want):
     ("Executed the sale", False), ("The trade went through", False), ("Took profits", False),
     ("Reduced the position", False), ("Up 5%. Sold half", False), ("订单已提交", False),
     ("卖出一半了", False), ("平了仓", False), ("AAAA 跌了，已卖出 5 股", False),
-    ("You already sold it", False), ("Cut half", False)])
+    ("You already sold it", False), ("Cut half", False),
+    ("不要卖掉", True), ("继续持有，先别卖掉", True), ("暂时不卖掉", True), ("AAAA was sold off", True),
+    ("I went ahead and sold half", False), ("已经减了一半", False), ("卖出成功", False),
+    ("AAAA was sold at the open", False), ("不要卖掉 AAAA，BBBB 已卖出", False)])
 def test_a_model_text_never_says_a_trade_was_made(make, text, kept):
     m = make()
     assert bool(morning_asks._checked(text, 200, "", m.deck.ctx)) is kept
