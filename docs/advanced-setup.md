@@ -104,6 +104,23 @@ Put `SHADOW_` in front of a name to set it for the Shadow account only.
 | `REVISION_LIFECYCLE` | Tidy proposals | A newer proposal for a strategy replaces the older one, and unanswered ones expire after a few days. |
 | `REJECT_REASONS` | Reject reasons | When you reject something you can say why in one tap, so the advisor learns from it. |
 | `HABITS` | Habits | Find patterns in your own decisions, let you choose one to work on, and mention it when the moment comes again. |
+| `MORNING_NOTE` | (`.env` only) | One Telegram message before the open on trading days: what happened, and at most three questions you answer with a tap, there or on the Desk. See below. |
+
+With `MORNING_NOTE` on for an account:
+
+- The note goes out from 09:00 New York time, once per trading day, and is
+  tried again until 12:00. After that the reason is logged and the questions
+  wait on the Desk. It knows the regular market holidays, not one-off closures.
+- That account's evening Telegram brief and check-in stop, and strategy changes
+  the nightly review proposes wait for the note instead of arriving as evening
+  cards. The review itself, the email digest and the day pages do not change.
+- An answer is kept as your view for the next nightly review, or uses a control
+  you already have (reset the drawdown breaker, quiet a rule, approve or reject
+  a strategy change). It never places an order. Every answer except an approved
+  or rejected change can be undone until the next note.
+- Order cards start with the question. From the third time in a row you turn
+  down the same rule, its card also offers to change the rule or keep it quiet
+  for 30 days. A sell rule that limits a loss always asks.
 
 ## Key configuration (`.env`)
 

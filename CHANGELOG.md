@@ -18,6 +18,21 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   When you report a trade you made elsewhere, you can say which day it was;
   the confirmation card shows it. Without a day, nothing that depends on the
   day is judged.
+- **Morning note** (`MORNING_NOTE` / `SHADOW_MORNING_NOTE`, off by default; on
+  in the demo). One Telegram message before the open on trading days, in place
+  of the evening brief and check-in: what happened in the last session and at
+  most three questions, each with its facts and two or three answers. You tap
+  through them in the same message, or on the Desk; an answer in one place
+  closes the question in the other, and can be undone until the next note.
+  Code finds the questions (options about to expire, a tripped drawdown
+  breaker, a price close to a rule, a position above its limit, a view running
+  out, a rule you keep turning down, a big move, a strategy change waiting for
+  you). A model may add one more, and a text with a number that is not in the
+  facts is dropped. No answer places an order.
+  Order cards of the account start with the question, and a rule you turned
+  down three times in a row can be changed or kept quiet for 30 days. Quiet
+  ends early when the price moves 10%, and never applies to a sell rule that
+  limits a loss.
 
 ## Version 2.0.1 — 2026-12-25
 

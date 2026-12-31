@@ -49,6 +49,7 @@ Most LLM trading projects stop at *"here's my analysis."* Most algorithmic frame
 | **Self-evolution** | A nightly reflection session reviews the day against every thesis, writes lessons to memory, re-arms spent triggers, and proposes (or, in experiment mode, applies) strategy revisions |
 | **Layered memory** | User profile, strategy history, per-stock dossiers, distilled lessons — curated markdown a human can read and audit, consolidated nightly |
 | **Habits** (optional) | Code checks your own buys, sells and answered stops against six fixed patterns, using the price, cost and strategy text of that moment, and skips any moment where a fact is missing. You choose one habit; it is mentioned before the next such trade, in the daily brief and in the weekly review, by count and never as a claim about returns |
+| **Morning note** (optional) | One Telegram message before the open: what happened, and at most three questions with concrete answers, found and worded from facts by code. Answer with a tap there or on the Desk; an answer is a view the next review has to respect, or one of your own controls, never an order. A quiet day says so |
 | **Defense in depth** | Deterministic risk gate, account-level drawdown circuit breaker, option expiry sweep, market-hours guards, byte-exact revision staleness checks — none of it bypassable by the model |
 | **Fully self-hosted** | Your keys, your data, your machine. SQLite + markdown on disk; no external services beyond your LLM provider and your brokerage |
 
