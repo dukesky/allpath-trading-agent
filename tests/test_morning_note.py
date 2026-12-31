@@ -794,3 +794,23 @@ def test_edit_message_text_retries_plain_and_accepts_an_unchanged_message():
     sent.clear()
     assert TelegramAPI("t", fails(b"message is not modified")).edit_message_text("1", 2, "x")
     assert len(sent) == 1
+
+
+# --- the scheduler ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_run_daemon_gets_the_morning_job_only_with_the_flag(make, monkeypatch, on):
+    from allpath_trade import cli, scheduler
+
+    m = make(shadow_morning_note=on)
+    seen = {}
+    monkeypatch.setattr(scheduler, "run_daemon", lambda *a, **kw: seen.update(kw))
+    monkeypatch.setattr(cli, "build_components", lambda *a, **kw: m.components, raising=False)
+    monkeypatch.setattr(cli.SettingsStore, "load", lambda self: m.components.settings)
+    monkeypatch.setattr("allpath_trade.app.build_components", lambda *a, **kw: m.components)
+    assert cli.main(["run"]) == 0
+    assert ("morning_job" in seen) is on
+    if on:
+        monkeypatch.setattr(morning_note, "send_due", lambda c, **kw: seen.update(sent=c))
+        seen["morning_job"]()
+        assert seen["sent"] is m.components

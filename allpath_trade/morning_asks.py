@@ -85,7 +85,7 @@ i18n.register({
     ("If you do nothing: past {strike} on {day} your broker may turn them into {n} shares; "
      "check with them."):
         "不处理的话：{day} 股价仍越过 {strike}，券商可能把它们换成 {n} 股的买卖，请先问清楚。",
-    "Sell half ({k} of {n})": "先卖一半（{k} 张）",
+    "Sell half ({k} of {n})": "先卖一半（{n} 张里的 {k} 张）",
     "Sell all {n}": "全部卖掉（{n} 张）", "Sell it": "卖掉这 1 张",
     "Hold to the end": "拿到到期",
     "{n} days left now": "现在还剩 {n} 天", "the last day is today": "今天是最后一天",

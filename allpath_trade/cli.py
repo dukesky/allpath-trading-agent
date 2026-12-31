@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from allpath_trade.agent.readonly_tools import _format_recent_trade
 from allpath_trade.agent.reflection_tools import apply_revision_factory
 from allpath_trade.broker.base import Broker
-from allpath_trade.config import Settings, SettingsStore, describe_validation_error
+from allpath_trade.config import Settings, SettingsStore, account_flag, describe_validation_error
 from allpath_trade.llm.base import LLMClient
 from allpath_trade.migrate_files import migrate_files
 from allpath_trade.store.db import connect
@@ -1452,11 +1452,14 @@ def main(argv: list[str] | None = None,
         # this particular `components` object never gets rebuilt within
         # one `run` process.
         # `run_lock` was taken above, before the components were built.
+        # MORNING_NOTE: passed only when an account has it on.
+        morning = ({"morning_job": lambda: send_morning_notes(components, verbose=True)}
+                   if any(account_flag(settings, "morning_note", a)
+                          for a in components.accounts) else {})
         try:
             run_daemon(lambda: components.accounts, settings.sentinel_interval_minutes,
                        daily_job=lambda: run_daily_jobs(components, verbose=True),
-                       app_state=components.app_state,
-                       morning_job=lambda: send_morning_notes(components, verbose=True))
+                       app_state=components.app_state, **morning)
         finally:
             run_lock.release()
         return 0
