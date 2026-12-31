@@ -518,6 +518,18 @@ def test_a_change_decided_on_its_own_card_closes_the_question(make):
     assert (row["status"], row["answer"]) == ("answered", "reject")
 
 
+def test_a_tap_after_the_change_was_decided_elsewhere_says_so(make):
+    old = plan("AAAA", STOP)
+    m = make(strategies={"aaaa": old})
+    rid = revision(m, old, old.replace("240", "280"))
+    m.send()
+    data = m.button("Approve")
+    m.queue.reject(rid)
+    assert "Already answered" in m.press(data)
+    row = m.ask("pending_revision")
+    assert (row["status"], row["answer"]) == ("answered", "reject")
+
+
 # --- one bad fact, stale buttons, nagging, undo ---------------------------------------------
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), 0.0])
@@ -813,10 +825,14 @@ def test_a_view_in_the_other_language_is_only_shown_where_it_is_needed(make):
     m.view("AAAA", LONG, expires_days=4)
     text, _ = m.send()
     assert "你说过" not in text and "Owner" not in text          # target_near does without
+    assert m.ask("view_expiring") is None                        # a line may still come tonight
+    m.now = NOW + 2 * DAY                                        # its last day but one
+    m.deck.refresh()
     said = m.ask("view_expiring")["said"]
     assert said.startswith("Owner is willing") and len(said) <= 160 and "He may" not in said
-    m.view("AAAA", "反弹到 400 先卖一半。其余不动。", expires_days=20)
-    m.send(NOW + DAY)
+    m.view("AAAA", "反弹到 400 先卖一半。其余不动。", expires_days=20, at=NOW - timedelta(hours=1))
+    m.send(NOW + 3 * DAY)
+    assert m.text().count("可以改天再说") <= 1
     assert "你之前的意思：反弹到 400 先卖一半。\n" in m.text() and "“反弹" not in m.text()
 
 
@@ -915,7 +931,8 @@ def test_a_waiting_change_takes_the_place_of_the_repeated_rule(make, after, touc
     far = (*FAR[:2], "price > 950", FAR[3])
     revision(m, old, plan("EEEE", *([after] if after else []), far, cap="90%"), sid="eeee")
     text, _ = m.send()
-    assert open_topics(m) == ["pending_revision"] and "Closed by itself" not in text
+    assert sorted(open_topics(m)) == ["pending_revision"] + ["rule_repeats"] * (not touches)
+    assert "Closed by itself" not in text
     assert ("It changes the rule you keep turning down." in text) is touches
     card, keys = m.fire()
     assert ("“EEEE plan” has a change waiting for your yes or no that would change this rule."
@@ -1095,9 +1112,55 @@ def test_a_number_or_a_claim_the_facts_do_not_have_drops_the_question(make, chan
     ("先卖一半", ("打算卖一半", "sell")), ("还是一股不卖", ("还是一股不卖", "")),
     ("Don't sell yet", ("Don't sell yet", "")), ("Buy 5 shares", ("Plan to buy 5 shares", "buy")),
     ("Plan to trim a third", ("Plan to trim a third", "sell")), ("卖一点", None),
-    ("Sell above $400", None)])
+    ("Sell above $400", None), ("Exit the position", ("Plan to exit the position", "sell")),
+    ("Exit", ("Plan to exit", "sell")), ("Liquidate half", ("Plan to liquidate half", "sell")),
+    ("Dump 10 shares", ("Plan to dump 10 shares", "sell")), ("Dump some", None),
+    ("Unload a third", ("Plan to unload a third", "sell")), ("Selling half", None),
+    ("Close the position", ("Plan to close the position", "sell")), ("清仓", ("打算清仓", "sell")),
+    ("先平仓", ("打算平仓", "sell")), ("补仓 5 股", ("打算补仓 5 股", "buy")), ("不清仓", ("不清仓", "")),
+    ("Don't exit yet", ("Don't exit yet", "")), ("Hold until the close", ("Hold until the close", "")),
+    ("Double down", ("Plan to double down", "buy")), ("Address it later", ("Address it later", ""))])
 def test_a_model_answer_about_a_trade_is_a_plan_with_a_size(label, want):
     assert morning_asks._trade(label) == want
+
+
+@pytest.mark.parametrize(("text", "kept"), [
+    ("Sold half of AAAA", False), ("You bought more AAAA", False), ("The order was placed", False),
+    ("Your order is in", False), ("Your sell order has been filled", False),
+    ("We have trimmed AAAA", False), ("Exited AAAA", False), ("You closed the position", False),
+    ("已卖出一半", False), ("已经下单", False), ("一半卖掉了", False), ("AAAA 买入了", False),
+    ("订单已成交", False), ("AAAA 清仓了", False), ("AAAA closed lower", True),
+    ("AAAA is oversold", True), ("Plan to sell half", True), ("打算卖一半", True),
+    ("The sell-off went on", True), ("AAAA cut its forecast", True), ("还没到卖出的价格", True),
+    ("AAAA 已经跌到你的买入价附近", True), ("成交量放大", True),
+    ("AAAA 已经超卖了", True), ("已经到了你定的卖出规则", True), ("你已经把 AAAA 卖了一半", False),
+    ("昨天已减仓", False)])
+def test_a_model_text_never_says_a_trade_was_made(make, text, kept):
+    m = make()
+    assert bool(morning_asks._checked(text, 200, "", m.deck.ctx)) is kept
+
+
+def test_what_can_wait_is_said_once(make):
+    m = make(lang="zh", strategies={"aaaa": plan("AAAA", TAKE, cap="80%")})
+    m.hold("AAAA", 10, 280, 386)
+    for day in range(3):
+        m.send(NOW + day * DAY)
+    assert m.text().count("可以改天再说") == 1               # shown twice, so it steps back
+
+
+def test_a_chat_answer_ends_with_one_full_stop(make):
+    m = make(lang="zh", strategies={"aaaa": plan("AAAA", TAKE, cap="80%")})
+    m.hold("AAAA", 10, 280, 386)
+    m.send()
+    m.view("AAAA", "先卖一半。", at=NOW + timedelta(hours=1))
+    m.send(NOW + DAY)
+    assert "先卖一半。" in m.text() and "。。" not in m.text()
+
+
+def test_a_past_tense_line_or_question_is_dropped(make):
+    m = prepared(make, {"headline": "Sold half of AAAA.", "ask": {**ASK, "why": "已卖出一半。"}})
+    text, _ = m.send()
+    assert open_topics(m) == [] and "Sold half" not in text
 
 
 @pytest.mark.parametrize(("text", "want"), [

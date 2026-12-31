@@ -344,9 +344,9 @@ class Ctx:
         self.views = ViewStore(bundle.conn, bundle.account)
         self.quiet = QuietStore(bundle.conn, bundle.account)
         self._lines: dict | None = None
-        # Pending strategy changes: the plans a waiting one belongs to, and
-        # those that cannot be a question, as {review id: (plan, why)}.
-        self.changing: set[str] = set()
+        # Pending strategy changes: the (plan, rule) pairs a waiting one would
+        # change, and those that cannot be a question, as {review id: (plan, why)}.
+        self.changing: set[tuple[str, str]] = set()
         self.stuck: dict[int, tuple[str, str]] = {}
 
     def t(self, text: str, /, **kw: Any) -> str:
@@ -455,6 +455,11 @@ class Ctx:
     def said(self, ticker: str) -> str:
         view = self.view(ticker)
         return self.view_line(view) if view is not None else ""
+
+    def covered(self, subject: str) -> bool:
+        """Whether a waiting change would change this "plan/rule"."""
+        sid, _, rule_id = subject.rpartition("/")
+        return (sid, rule_id) in self.changing
 
     def rule_text(self, rule: Any) -> str:
         return (f"{plain_condition(rule.condition, self.lang)} → "
@@ -804,6 +809,8 @@ def _views(c: Ctx, only: str | None) -> list[Ask]:
         ends = datetime.fromisoformat(v["expires_ts"]).astimezone(ET).date()
         if (ends - c.today).days > VIEW_DAYS:
             continue
+        if only is None and (ends - c.today).days > 1 and not c.view_line(v):
+            continue  # tonight's model step may still put it in the account's language
         subject = v["subject"]
         out.append(Ask(
             "view_expiring", str(v["id"]),
@@ -965,7 +972,9 @@ def _revisions(c: Ctx, only: str | None) -> list[Ask]:
         if not changes:
             c.stuck[r["id"]] = (name, c.t("it changes nothing that counts"))
             continue
-        c.changing.add(r["strategy_id"])
+        touched = [(d.id, rule) for d in c.docs if d.id == r["strategy_id"]
+                   for rule in d.rules if repeat_rules.changes_rule(snap, rule.id)]
+        c.changing.update((sid, rule.id) for sid, rule in touched)
         waited = (c.now - datetime.fromisoformat(r["ts"])).days
         if r["source"] != "reflection" and waited < 1:
             continue
@@ -975,9 +984,8 @@ def _revisions(c: Ctx, only: str | None) -> list[Ask]:
             listed.append(c.t("and 1 more change, on the Desk" if more == 1 else
                               "and {n} more changes, on the Desk", n=more))
         lines = list(listed)
-        if any(repeat_rules.streak(c.bundle.queue, d.id, rule.id) >= REPEATS
-               and repeat_rules.changes_rule(snap, rule.id)
-               for d in c.docs if d.id == r["strategy_id"] for rule in d.rules):
+        if any(repeat_rules.streak(c.bundle.queue, sid, rule.id) >= REPEATS
+               for sid, rule in touched):
             lines.append(c.t("It changes the rule you keep turning down."))
         note = json.loads(r.get("decision_brief") or "{}")
         if why := one_sentence(note.get("why") or snap.get("rationale")):
@@ -1036,9 +1044,8 @@ def detect(c: Ctx, topic: str, only: str | None = None) -> list[Ask]:
 
 def find_all(c: Ctx) -> list[Ask]:
     out = [a for topic in DETECTORS for a in detect(c, topic)]
-    # A change that waits for the plan is the question, not its rules.
-    out = [a for a in out if not (a.topic == "rule_repeats"
-                                  and a.subject.rpartition("/")[0] in c.changing)]
+    # A waiting change that touches the rule is the question, not the rule.
+    out = [a for a in out if not (a.topic == "rule_repeats" and c.covered(a.subject))]
     # A rule turned down again and again is one question, not two.
     repeats = {a.subject for a in out if a.topic == "rule_repeats"}
     return [a for a in out if not (a.topic == "target_near" and a.subject in repeats)]
@@ -1111,11 +1118,31 @@ _PRICE_WORD = (r"(?:\b(?:price|at|above|below|before|under|over|reach\w*|hits?)\
 _BARE_PRICE = re.compile(_PRICE_WORD + _FIGURE.pattern, re.IGNORECASE)
 _MONTH = re.compile(r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s$",
                     re.IGNORECASE)
-_SELL = re.compile(r"\b(?:sell|trim|reduc|cut|take (?:some|profit))\w*|卖|减", re.IGNORECASE)
-_BUY = re.compile(r"\b(?:buy|add)\w*|买|加仓", re.IGNORECASE)
-_NOT = re.compile(r"(?:\b(?:no|not|never|stop|without)|n['’]t)\s+(?:\w+\s+)?(?:sell|trim|reduc|cut|"
-                  r"buy|add)\w*|[不别没](?:再|要|急着|想|会|先)?[卖减买加]", re.IGNORECASE)
-_AMOUNT = re.compile(r"\d|\b(?:all|half|third|quarter|everything)\b|全|一半|分之|清仓", re.IGNORECASE)
+_SELL_VERBS = (r"sell|trim|reduce|cut|take (?:some|profits?)|exit|liquidate|dump|unload|offload|"
+               r"lighten|get (?:out|rid)|close (?:out|it|half|all|my|the|this|position)")
+_BUY_VERBS = (r"buy|add|purchase|accumulate|double down|average down|scale in|load up|top up|"
+              r"build|increase (?:my|the|this)")
+_SELL = re.compile(rf"\b(?:{_SELL_VERBS}|(?:sell|trimm|reduc|cutt|exit|liquidat|dump|unload)ing)\b|"
+                   r"[卖减抛]|清仓|平仓|平掉|出掉|离场", re.IGNORECASE)
+_BUY = re.compile(rf"\b(?:{_BUY_VERBS}|(?:buy|add|purchas)ing)\b|买|加仓|加码|补仓|建仓|抄底", re.IGNORECASE)
+_PLAIN = re.compile(rf"(?:{_SELL_VERBS}|{_BUY_VERBS})\b", re.IGNORECASE)
+_NOT = re.compile(rf"(?:\b(?:no|not|never|stop|without)|n['’]t)\s+(?:\w+\s+)?(?:{_SELL_VERBS}|"
+                  rf"{_BUY_VERBS}|selling|trimming|reducing|cutting|exiting|buying|adding)\b|"
+                  r"[不别没](?:再|要|急着|想|会|先)?(?:[卖减抛买加]|清仓|平仓|补仓|建仓)", re.IGNORECASE)
+# Words that say a trade happened. The model never reports one: the note's own
+# code does that, from the ledger.
+_DONE = re.compile(
+    r"\b(?:sold|bought|purchased|liquidated|exited|unloaded|dumped|offloaded|trimmed|"
+    r"(?:order|trade|sale|purchase)s? (?:\w+ ){0,2}(?:placed|sent|submitted|filled|executed|done|"
+    r"complete[d]?|in)|(?:placed|sent|submitted|filled|executed) (?:\w+ ){0,3}(?:order|trade)s?|"
+    r"closed (?:out|it|half|all|my|your|the position)|"
+    r"(?:you|i|we|agent|have|has|['’]ve) (?:\w+ )?(?:reduced|added|cut))\b|"
+    r"已经?[^，。；、]{0,8}(?:(?<!超)[卖买抛](?:出|入|掉|完)?(?![出入掉完价点的区力盘方家线规条信目评])|"
+    r"[减加清平建补]仓(?![价点的区线规条信目])|下单|成交(?!量))|"
+    r"(?:(?<!超)[卖买]|减仓|加仓|清仓|平仓|建仓|补仓|下单|成交|减持|增持)(?:出|入|掉|完|好)?了|"
+    r"[卖买](?:完|掉)|(?:[卖买]出?|订单|交易)?(?:成交|下单)(?:完|成功)", re.IGNORECASE)
+_AMOUNT = re.compile(r"\d|\b(?:all|half|third|quarter|everything)\b|全|一半|分之|清仓|平仓|离场|"
+                     r"\b(?:exit|liquidate|close (?:it|out|my|the|this))\b", re.IGNORECASE)
 
 
 def _tidy(text: str, c: Ctx) -> str:
@@ -1138,12 +1165,13 @@ def _checked(value: Any, limit: int, facts: str, c: Ctx, *, view: bool = False) 
     """One text from the model as it may be shown, or "": every number in it,
     as it came and as it is written here, is in `facts`, and it passes the
     same screen as a filed view. For a `view` in short, `facts` is that view:
-    today's date is no exception, and a number where a price belongs is one."""
+    today's date is no exception, and a number where a price belongs is one.
+    A text that says a trade was made is never shown."""
     from allpath_trade.card_brief import review_dates, ungrounded
     from allpath_trade.memory.guard import MemoryGuardError, scan_entry
 
     text = " ".join(value.split()) if isinstance(value, str) else ""
-    if not text or len(text) > limit or re.search(r"https?://|www\.", text):
+    if not text or len(text) > limit or re.search(r"https?://|www\.", text) or _DONE.search(text):
         return ""
     try:
         scan_entry(text)
@@ -1160,14 +1188,14 @@ def _checked(value: Any, limit: int, facts: str, c: Ctx, *, view: bool = False) 
 
 def to_word(c: Ctx, first: list[str], limit: int = 12) -> list[dict]:
     """The latest view on each subject that has no short line in the
-    account's language yet; those on the subjects in `first` lead."""
+    account's language yet; those on the subjects in `first` lead, then those that end soonest."""
     latest = {v["subject"]: v for v in c.views.active(c.now)}
     out = [v for v in latest.values()
            if (c.lines.get(str(v["id"])) or {}).get("stance") != v["stance"]
            or c.lines[str(v["id"])].get("lang") != c.lang]
     out = [v for v in out if not (in_language(v["stance"], c.lang)
                                   and brief(v["stance"], c.lang, zh=40, en=20))]
-    return sorted(out, key=lambda v: v["subject"] not in first)[:limit]
+    return sorted(out, key=lambda v: (v["subject"] not in first, v["expires_ts"]))[:limit]
 
 
 def keep_lines(raw: Any, asked: list[dict], c: Ctx) -> dict:
@@ -1207,9 +1235,9 @@ def _trade(label: str) -> tuple[str, str] | None:
         return None
     if not side or re.search(r"\bplan\b|打算", label, re.IGNORECASE):
         return label, side
-    if m := re.match(r"先?((?:全部|只)?[卖减买加].*)", label):
+    if m := re.match(r"先?((?:全部|只)?(?:[卖减买加抛]|清仓|平[仓掉]|补仓|建仓|出掉|离场|抄底).*)", label):
         return f"打算{m.group(1)}", side
-    if _SELL.match(label) or _BUY.match(label):
+    if _PLAIN.match(label):
         return f"Plan to {label[0].lower()}{label[1:]}", side
     return None
 

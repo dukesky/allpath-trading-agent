@@ -262,10 +262,9 @@ class Deck:
             elif (row["topic"] in DETECTORS and row["topic"] not in c.unsure
                   and (row["topic"], row["subject"]) not in seen):
                 # A view that is over ends without a word, and so does a rule
-                # that a waiting change of its plan now covers.
+                # that a waiting change now covers.
                 silent = row["topic"] == "view_expiring" or (
-                    row["topic"] == "rule_repeats"
-                    and row["subject"].rpartition("/")[0] in c.changing)
+                    row["topic"] == "rule_repeats" and c.covered(row["subject"]))
                 self._close(row, "" if silent else "{name} (no longer the case)")
         self.app_state.set(REFRESH_KEY.format(account=self.account), self.now.isoformat())
 
@@ -432,6 +431,9 @@ class Deck:
         `review(action)` resolves a strategy change through the review
         queue's own path."""
         row = self.asks.get(ask_id)
+        if row is not None and row["topic"] == "pending_revision":
+            self.sync()  # it may have been decided on its card, the Desk or by link
+            row = self.asks.get(ask_id)
         if row is None or row["status"] != "open":
             return {"status": "already"}
         option = shown or next((o for o in row["options"] if o["key"] == key), None)
@@ -575,7 +577,7 @@ class Deck:
             return self.t("{name}: asked again {day}", name=self.name(row),
                           day=self.day(row["snooze_until"]))
         return row["short"] or self.t("{name}: {label}", name=self.name(row),
-                                      label=row["answer_label"])
+                                      label=(row["answer_label"] or "").rstrip("。."))
 
     def head(self, asked: list[dict]) -> list[str]:
         """Everything above the questions (`asked`), for a new note."""
@@ -819,9 +821,9 @@ class Deck:
 
         sep = punct(self.lang)[0]
         blocks = [list(note.get("head", []))]
-        if not done:
+        if not done and rows:  # without a question, the closing block says it
             blocks[0] += self.count_lines(len(rows), list(note.get("later") or []))
-        else:
+        elif done:
             given = [r for r in done if r["status"] != "expired"]
             blocks.append([self.t("Noted {n}: {items}. None of it has traded.", n=len(given),
                                   items=sep.join(map(self.outcome, given)))]
