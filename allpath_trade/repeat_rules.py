@@ -24,6 +24,9 @@ from allpath_trade.compact_cards import (
     SHADOW_ORDER_LINE,
     CardBody,
     _comparisons,
+    _mapping,
+    _rule_changes,
+    _rules_by_id,
     money,
     one_sentence,
     percent,
@@ -36,7 +39,7 @@ from allpath_trade.config import account_flag
 from allpath_trade.market_hours import ET
 from allpath_trade.notify.events import _prefix
 from allpath_trade.store.asks import QUIET_DAYS, QUIET_MOVE, QuietStore
-from allpath_trade.store.reviews import ReviewError
+from allpath_trade.store.reviews import ReviewError, RevisionValidationError
 from allpath_trade.strategy.actions import ActionError, ActionKind, parse_action
 from allpath_trade.strategy.model import Authorization, Rule, RuleType
 from allpath_trade.strategy.stops import _downside
@@ -62,6 +65,11 @@ i18n.register({
     "Agent's advice: go ahead.": "Agent 建议：可以做。",
     "Agent's advice: don't.": "Agent 建议：不做。",
     "You have turned this rule down {n} times in a row.": "这条规则你已经连续拒绝 {n} 次。",
+    "“{name}” has a change waiting for your yes or no that would change this rule.":
+        "“{name}” 有一个等你决定的改法，会改掉这条规则。",
+    "the plan was changed after it was drafted": "起草之后计划又改过",
+    "that plan is gone": "那个计划已经不在了",
+    "it no longer passes the checks": "它已经通不过检查",
     "If you do nothing, nothing is bought.": "不处理就不会买。",
     "If you do nothing, nothing is sold.": "不处理就不会卖。",
     "Approving places the order.": "批准就会下单。",
@@ -126,6 +134,46 @@ def streak(queue: Any, strategy_id: str, rule_id: str, *, before: int | None = N
         " ORDER BY resolved_ts DESC, id DESC LIMIT 100",
         (queue._account, strategy_id, rule_id, before or 0))
     return sum(1 for _ in takewhile(lambda r: r["status"] == "rejected", rows))
+
+
+def blocked(queue: Any, row: Any) -> str:
+    """Why approving this pending strategy change would be refused as things
+    stand, in a few words (an i18n key); "" when it would go through."""
+    check = getattr(getattr(queue, "_revision_applier", None), "check", None)
+    if check is None:
+        return ""
+    try:
+        snap = json.loads(row["snapshot"])
+        check(row["strategy_id"], snap["new_yaml"], snap["old_yaml"], row["source"],
+              snap.get("is_new", snap["old_yaml"] == ""))
+    except RevisionValidationError as exc:
+        if "since this proposal" in str(exc) or "after this proposal" in str(exc):
+            return "the plan was changed after it was drafted"
+        return "that plan is gone" if "no longer exists" in str(exc) else \
+            "it no longer passes the checks"
+    except (KeyError, TypeError, ValueError):
+        return "it no longer passes the checks"
+    return ""
+
+
+def changes_rule(snapshot: dict, rule_id: str) -> bool:
+    """Whether a proposed change really changes, turns off or removes this
+    rule (or stops the whole plan it belongs to)."""
+    old = None if snapshot.get("is_new") else _mapping(snapshot.get("old_yaml", ""))
+    new = _mapping(snapshot.get("new_yaml", ""))
+    if old is None or new is None or rule_id not in _rules_by_id(old):
+        return False
+    after = _rules_by_id(new).get(rule_id)
+    return (after is None or bool(_rule_changes(rule_id, _rules_by_id(old)[rule_id], after))
+            or (old.get("status") == "active" and new.get("status") != "active"))
+
+
+def waiting_change(queue: Any, strategy_id: str, rule_id: str) -> bool:
+    """Whether a strategy change that waits for the owner, and can still be
+    approved, would change this rule."""
+    return any(r["kind"] == "strategy_revision" and r["strategy_id"] == strategy_id
+               and changes_rule(json.loads(r["snapshot"] or "{}"), rule_id)
+               and not blocked(queue, r) for r in queue.list())
 
 
 def action_words(action: str, lang: str = "en") -> str:
@@ -291,6 +339,9 @@ def order_card(queue: Any, review_id: int, *, account: str, doc: Any, ticker: st
     times = streak(queue, row["strategy_id"], row["rule_id"], before=int(review_id))
     if times >= REPEATS:
         lines.append(t("You have turned this rule down {n} times in a row.", n=times))
+        if waiting_change(queue, row["strategy_id"], row["rule_id"]):
+            lines.append(t("“{name}” has a change waiting for your yes or no that would change "
+                           "this rule.", name=doc.name))
     close = [shadow_line or t(SHADOW_ORDER_LINE) if account == "shadow"
              else t("Approving places the order."),
              t("If you do nothing, nothing is bought." if buying
@@ -306,14 +357,17 @@ def order_card(queue: Any, review_id: int, *, account: str, doc: Any, ticker: st
 
 def extra_buttons(queue: Any, row: Any, nonce: str) -> list[list[dict]]:
     """The two extra buttons of a card whose rule was turned down three
-    times in a row; [] otherwise, and always with the flag off."""
+    times in a row; [] otherwise, and always with the flag off. A rule that a
+    waiting change already covers is not offered to be changed once more."""
     if not enabled(queue) or row["kind"] not in ("order", "option_order") or not row["rule_id"]:
         return []
     if streak(queue, row["strategy_id"], row["rule_id"], before=int(row["id"])) < REPEATS:
         return []
     lang, rid = i18n.of(queue), int(row["id"])
-    rows = [[{"text": i18n.tr(lang, "🔧 Let the agent change it (opens chat)"),
-              "callback_data": f"mq:c:{rid}:{nonce}"}]]
+    rows = []
+    if not waiting_change(queue, row["strategy_id"], row["rule_id"]):
+        rows.append([{"text": i18n.tr(lang, "🔧 Let the agent change it (opens chat)"),
+                      "callback_data": f"mq:c:{rid}:{nonce}"}])
     rule = Rule(id="x", type=row["rule_type"], condition=row["condition"], action=row["action"])
     if can_quiet(rule):
         rows.append([{"text": i18n.tr(lang, "🔕 Quiet for 30 days"),

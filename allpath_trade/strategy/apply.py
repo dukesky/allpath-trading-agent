@@ -31,8 +31,10 @@ def apply_revision_factory(store: StrategyStore) -> Callable[[str, str, str, str
     unchanged safety invariant: "agent 无直接写策略文件能力;唯一写路径是
     人工批准后的应用器")."""
 
-    def apply(strategy_id: str, new_yaml: str, expected_base_yaml: str,
-              source: str = "reflection", is_new: bool = False) -> None:
+    def check(strategy_id: str, new_yaml: str, expected_base_yaml: str,
+              source: str = "reflection", is_new: bool = False) -> StrategyDoc:
+        """Every gate below, and nothing written: whether approving this
+        proposal would go through as things stand."""
         # Fail-closed source allowlist -- same precedent as `approve()`'s
         # kind allowlist in store/reviews.py: an unrecognized `source` must
         # never silently fall through to either guard branch below (neither
@@ -206,6 +208,13 @@ def apply_revision_factory(store: StrategyStore) -> Callable[[str, str, str, str
                         "strategy must set status: explicitly -- no base to "
                         "compare, failing conservative")
 
+        return doc
+
+    def apply(strategy_id: str, new_yaml: str, expected_base_yaml: str,
+              source: str = "reflection", is_new: bool = False) -> None:
+        doc = check(strategy_id, new_yaml, expected_base_yaml, source, is_new)
+        path = store.directory / f"{strategy_id}.yaml"
+
         # No version bump here: `new_yaml` is written verbatim. Gate 2 above
         # already guarantees the base didn't move underneath this proposal
         # (or, for a new strategy, that nothing already occupies this id),
@@ -225,4 +234,5 @@ def apply_revision_factory(store: StrategyStore) -> Callable[[str, str, str, str
         # next reflection revision). See regime.follow_regime.
         follow_regime(store, strategy_id)
 
+    apply.check = check  # type: ignore[attr-defined]
     return apply
