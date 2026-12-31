@@ -109,11 +109,13 @@ Put `SHADOW_` in front of a name to set it for the Shadow account only.
 With `MORNING_NOTE` on for an account:
 
 - The note goes out from 09:00 New York time, once per trading day, and is
-  tried again until 12:00. After that the reason is logged and the questions
-  wait on the Desk. It knows the regular market holidays, not one-off closures.
+  tried again until 12:00 (the very first note of an account until 20:00, so
+  you see one on the day you turn it on). After that the reason is logged and
+  the questions wait on the Desk. It knows the regular market holidays, not one-off closures.
 - That account's evening Telegram brief and check-in stop, and strategy changes
   the nightly review proposes wait for the note instead of arriving as evening
-  cards. The review itself, the email digest and the day pages do not change.
+  cards. A change you drafted in chat joins the note once it has waited a day.
+  The review itself, the email digest and the day pages do not change.
 - An answer is kept as your view for the next nightly review, or uses a control
   you already have (reset the drawdown breaker, quiet a rule, approve or reject
   a strategy change). It never places an order. Every answer except an approved

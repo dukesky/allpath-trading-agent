@@ -28,8 +28,9 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   breaker, a price close to a rule, a position above its limit, a view running
   out, a rule you keep turning down, a strategy change waiting for you). A
   question you leave open in two notes makes room for the next one and waits
-  on the Desk until its deadline is near or its facts change. A model may add one more, and a text with a number that is not in the
-  facts is dropped. No answer places an order.
+  on the Desk until its deadline is near or its facts change. A model may add
+  one more and put your stored views in one short line each; a text with a
+  number that is not in the facts is dropped. No answer places an order.
   Order cards of the account start with the question, and a rule you turned
   down three times in a row can be changed or kept quiet for 30 days. Quiet
   ends early when the price moves 10%, and never applies to a sell rule that
