@@ -173,6 +173,10 @@ class ReviewQueue:
         # HABITS: this account's order cards may carry one line about the
         # habit the owner is working on (allpath_trade/habit_watch.py).
         self.habits: bool = False
+        # MORNING_NOTE: this account's order cards put the question first and
+        # offer two more buttons once a rule was turned down three times in a
+        # row (allpath_trade/repeat_rules.py).
+        self.morning_note: bool = False
 
     def set_telegram_card_recorder(self, fn: Callable[[int, str, int], None]) -> None:
         self._telegram_card_recorder = fn

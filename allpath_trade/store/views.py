@@ -58,6 +58,18 @@ class ViewStore:
             " ORDER BY id", (self._account, now.isoformat())).fetchall()
         return [dict(r) for r in rows]
 
+    def get(self, view_id: int) -> dict | None:
+        row = self._conn.execute("SELECT * FROM views WHERE account = ? AND id = ?",
+                                 (self._account, int(view_id))).fetchone()
+        return dict(row) if row is not None else None
+
+    def set_expiry(self, view_id: int, expires_ts: str) -> None:
+        """The owner drops a view (it expires now) or takes that back
+        (MORNING_NOTE). What the row says is never edited."""
+        self._conn.execute("UPDATE views SET expires_ts = ? WHERE account = ? AND id = ?",
+                           (expires_ts, self._account, int(view_id)))
+        self._conn.commit()
+
     def relevant(self, ticker: str, now: datetime | None = None) -> list[dict]:
         """Active views a revision of `ticker`'s strategy has to answer to:
         that ticker's own, plus market-wide ones. Theme views are shown to

@@ -523,6 +523,54 @@ CREATE TABLE IF NOT EXISTS habit_proposals (
     resolved_ts TEXT,
     resolved_via TEXT
 );
+-- MORNING_NOTE (allpath_trade/morning_note.py): one row per matter the owner
+-- is asked about, kept across days. Text is in the account's language.
+CREATE TABLE IF NOT EXISTS asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    topic TEXT NOT NULL,                      -- closed list, morning_asks.TOPICS
+    subject TEXT NOT NULL,
+    ticker TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    why TEXT NOT NULL DEFAULT '[]',           -- JSON list of fact lines
+    said TEXT NOT NULL DEFAULT '',            -- what the owner said before
+    options TEXT NOT NULL DEFAULT '[]',       -- JSON list of answers
+    facts TEXT NOT NULL DEFAULT '{}',         -- JSON, compared before a tap counts
+    sig TEXT NOT NULL DEFAULT '',             -- a new value is a material change
+    news TEXT NOT NULL DEFAULT '',            -- that change in words
+    changed TEXT NOT NULL DEFAULT '',         -- why an answered ask is back
+    due TEXT,                                 -- ET date
+    stake REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open',      -- open|answered|snoozed|expired
+    answer TEXT NOT NULL DEFAULT '',
+    answer_label TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    undo TEXT,                                -- JSON; NULL when it has no undo
+    view_id INTEGER,
+    snooze_until TEXT,
+    note_date TEXT NOT NULL DEFAULT '',       -- the note that was current then
+    created_ts TEXT NOT NULL,
+    asked_ts TEXT,
+    resolved_ts TEXT,
+    resolved_via TEXT,
+    UNIQUE (account, topic, subject)
+);
+-- "Do not ask about this rule for 30 days". The strategy file is untouched.
+CREATE TABLE IF NOT EXISTS quiet_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    until_ts TEXT NOT NULL,
+    strategy_id TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    rule_text TEXT NOT NULL,                  -- "condition -> action" then
+    price TEXT NOT NULL,                      -- ends early 10% away from this
+    skipped INTEGER NOT NULL DEFAULT 0,
+    logged_on TEXT NOT NULL DEFAULT '',
+    ended_ts TEXT,
+    ended_why TEXT
+);
 """
 
 
@@ -935,7 +983,8 @@ class MigrationError(RuntimeError):
 # them with IF NOT EXISTS); checked after migrating, with every column the
 # ALTERs in _MIGRATIONS add.
 _REQUIRED_TABLES = ("plan_profiles", "plan_edits", "trade_cooloffs", "lessons",
-                    "weekly_reviews", "habit_events", "habit_focus", "habit_proposals")
+                    "weekly_reviews", "habit_events", "habit_focus", "habit_proposals",
+                    "asks", "quiet_rules")
 
 
 def _added_column(stmt: str) -> tuple[str, str] | None:

@@ -371,6 +371,13 @@ class Settings(BaseSettings):
     # daily brief and in the weekly review. Reminds, never blocks.
     habits: bool = False
     shadow_habits: bool | None = None
+    # MORNING_NOTE: one Telegram message before the open on trading days
+    # (allpath_trade/morning_note.py) with at most three questions, answered
+    # by a tap there or on the Desk. It replaces the evening Telegram brief
+    # and check-in for the account. An answer is a recorded view or one of
+    # the owner's own controls; it never places an order.
+    morning_note: bool = False
+    shadow_morning_note: bool | None = None
     agent_language: str = "en"
     shadow_agent_language: str | None = None
 
