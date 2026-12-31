@@ -26,8 +26,9 @@ All notable changes to allpath-trade. Dates are merge dates to `main`.
   closes the question in the other, and can be undone until the next note.
   Code finds the questions (options about to expire, a tripped drawdown
   breaker, a price close to a rule, a position above its limit, a view running
-  out, a rule you keep turning down, a big move, a strategy change waiting for
-  you). A model may add one more, and a text with a number that is not in the
+  out, a rule you keep turning down, a strategy change waiting for you). A
+  question you leave open in two notes makes room for the next one and waits
+  on the Desk until its deadline is near or its facts change. A model may add one more, and a text with a number that is not in the
   facts is dropped. No answer places an order.
   Order cards of the account start with the question, and a rule you turned
   down three times in a row can be changed or kept quiet for 30 days. Quiet

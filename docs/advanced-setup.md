@@ -117,7 +117,11 @@ With `MORNING_NOTE` on for an account:
 - An answer is kept as your view for the next nightly review, or uses a control
   you already have (reset the drawdown breaker, quiet a rule, approve or reject
   a strategy change). It never places an order. Every answer except an approved
-  or rejected change can be undone until the next note.
+  or rejected change can be undone until the next note; a breaker reset not
+  once the breaker has gone on again.
+- A question shown in two notes without an answer makes room for others. It
+  stays on the Desk, and comes back into the note within three days of its
+  deadline or when its facts change.
 - Order cards start with the question. From the third time in a row you turn
   down the same rule, its card also offers to change the rule or keep it quiet
   for 30 days. A sell rule that limits a loss always asks.
