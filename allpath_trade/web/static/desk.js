@@ -465,7 +465,8 @@
     var list = S.paused.map(function (k) { return { key: "k" + k.id, ticker: k.ticker, title: "Paused: " + cooloffTitle(k), ts: k.ts, data: k, draw: function () { return cooloffCard(k); } }; })
       .concat(S.reviews.map(function (r) { return { key: "r" + r.id, ticker: r.ticker, title: r.headline, ts: r.ts, data: r, draw: function () { return card(r); } }; }));
     if (S.deciding && !list.some(function (x) { return x.key === S.deciding.key; })) list.push(S.deciding);
-    return list;
+    var deck = onDeck();
+    return deck.length ? list.filter(function (x) { return deck.indexOf(x.key) < 0; }) : list;
   }
   /* `answer` resolves to {label, text, bad, …} once the server has said what happened. */
   function decide(key, title, node, answer) {
@@ -474,7 +475,7 @@
       .then(function (d) {
         d.again = d.again || d.outcome === "left_pending" || (key.charAt(0) === "k" && d.bad);
         S.deciding = null; finish(key, title, node, d, true);
-        loadQueue(); loadStrategies(); loadPortfolio(); loadReturn(); if (S.ticker) loadFocus(); loadChat(); loadCatchup(); loadPlan();
+        loadQueue(); loadStrategies(); loadPortfolio(); loadReturn(); if (S.ticker) loadFocus(); loadChat(); loadCatchup(); loadPlan(); loadToday();
       });
   }
   function finish(key, title, node, d, focus) {
@@ -569,6 +570,7 @@
       return S.nodes[k].el;
     });
     if (!keys.length) nodes = [S.nodes.none = S.nodes.none || h("p", { class: "empty" }, h("b", { text: "Nothing needs you right now. " }), h("span", { text: "When the agent proposes an order or a change to a strategy, it shows up here. Nothing happens until you approve it." }))];
+    if (S.nodes.none) S.nodes.none.firstChild.textContent = onDeck().length ? "The change that waits for you is under Today. " : "Nothing needs you right now. ";
     if (nodes.length !== root.childNodes.length || nodes.some(function (el, i) { return root.childNodes[i] !== el; })) {
       var pane = $("queue-panel"), top = pane.scrollTop;
       root.replaceChildren.apply(root, nodes); pane.scrollTop = top;
@@ -800,59 +802,87 @@
   }
 
   /* ---- today: the morning note's questions (MORNING_NOTE; the element is only there with it on) ---- */
-  var T = { d: null, confirm: null, said: "", busy: false };
-  function loadToday() {
-    if (!$("today") || T.busy) return;
-    V.api("/today").then(function (d) { if (T.busy) return; if (T.confirm && !d.asks.some(function (a) { return a.id === T.confirm.id; })) T.confirm = null; T.d = d; renderToday(); }).catch(function () {});
+  var T = { d: null, confirm: null, said: "", busy: false, pick: null, deck: "" };
+  /* The strategy changes that are questions up here are not cards in the
+     rail of the same page as well. One put off for later is a card again. */
+  function onDeck() {
+    if (!T.d || S.ticker) return [];
+    return T.d.asks.concat(T.d.later.filter(function (a) { return a.id === T.pick; }))
+      .filter(function (a) { return a.review_id && !S.done["r" + a.review_id]; }).map(function (a) { return "r" + a.review_id; });
+  }
+  function syncRail() {
+    var on = onDeck(), k = on.join(); if (k === T.deck) return;
+    T.deck = k; if (on.indexOf(S.open) >= 0) { S.open = null; S.auto = true; }
+    if (S.loaded) renderQueue();
+  }
+  function loadToday(refocus) {
+    if (!$("today") || T.busy) return Promise.resolve();
+    return V.api("/today").then(function (d) {
+      if (T.busy) return;
+      if (T.confirm && !d.asks.concat(d.later).some(function (a) { return a.id === T.confirm.id; })) T.confirm = null;
+      var sig = JSON.stringify(d); if (sig === T.sig && refocus !== true) return; // nothing new: leave the focus alone
+      T.sig = sig; T.d = d; renderToday(refocus === true);
+    }).catch(function () {});
   }
   var MOVED = { changed: "Something changed since you saw this. Here are the new facts.", closed: "This question is over: it is no longer the case.", already: "That was already answered." };
   function tellToday(body) {
     T.busy = true; renderToday();
     V.api("/today/answer", { body: body }).then(function (r) {
-      T.busy = false; T.d = r.today; T.confirm = r.status === "confirm" ? { id: body.id, option: body.option } : null;
+      T.busy = false; T.sig = null; T.d = r.today; T.confirm = r.status === "confirm" ? { id: body.id, option: body.option } : null;
       T.said = MOVED[r.status] || (r.status === "failed" ? r.text : ""); renderToday(true);
     }).catch(function (e) { T.busy = false; T.said = "Not done: " + e.message; renderToday(true); });
   }
   function decideReview(ask, option) {
     T.busy = true; renderToday();
     V.resolveReview("/reviews/" + ask.review_id + "/" + option.key).then(function (res) { T.said = res.error || ""; })
-      .catch(function (e) { T.said = "Not done: " + e.message; }).then(function () { T.busy = false; T.confirm = null; loadToday(); loadQueue(); loadStrategies(); });
+      .catch(function (e) { T.said = "Not done: " + e.message; }).then(function () { T.busy = false; T.confirm = null; loadToday(true); loadQueue(); loadStrategies(); });
   }
   function renderToday(refocus) {
     var box = $("today"), d = T.d; if (!box || !d) return;
-    var had = box.contains(document.activeElement); V.clear(box);
-    box.hidden = !(d.asks.length || d.answered.length || d.watching.length || d.quiet.length);
+    // a refresh in the background must not take the focus away either
+    var had = refocus || box.contains(document.activeElement);
+    V.clear(box); syncRail();
+    box.hidden = !(d.asks.length || d.later.length || d.answered.length || d.watching.length || d.quiet.length);
     if (box.hidden) return;
-    var lang = d.lang === "zh" ? "zh-CN" : "en", total = d.asks.length + d.answered.length, ask = d.asks[0];
+    var lang = d.lang === "zh" ? "zh-CN" : "en";
+    var ask = d.later.filter(function (a) { return a.id === T.pick; })[0] || d.asks[0]; if (!ask || ask.id !== T.pick) T.pick = null;
     function btn(text, on, cls, chrome) { return h("button", { type: "button", class: cls || "btn", text: text, disabled: T.busy, lang: chrome ? null : lang, onclick: on }); }
-    box.appendChild(h("div", { class: "sech" }, h("h2", { text: "Today" }), total ? h("span", { class: "s mute", text: ask ? "Question " + (d.answered.length + 1) + " of " + total : "All answered" }) : null));
+    var opt = ask && T.confirm && T.confirm.id === ask.id ? ask.options.filter(function (o) { return o.key === T.confirm.option; })[0] : null;
+    box.appendChild(h("div", { class: "sech" }, h("h2", { tabindex: "-1", text: "Today" }), ask || d.total ? h("span", { class: "s mute", text: !ask ? "All answered" : ask.n ? "Question " + ask.n + " of " + d.total : "One that can wait" }) : null));
     d.answered.forEach(function (a) {
-      box.appendChild(h("p", { class: "told", lang: lang }, a.text, " ", a.undo ? btn("Undo", function () { tellToday({ id: a.id, action: "undo" }); }, "link", true) : null));
+      box.appendChild(h("p", { class: "told", lang: lang }, a.text, " ", a.undo && !opt ? btn("Undo: " + a.name, function () { T.said = ""; tellToday({ id: a.id, action: "undo" }); }, "link", true) : null));
     });
     if (T.said) box.appendChild(h("p", { class: "s", role: "status", text: T.said }));
     if (ask) {
-      var opt = T.confirm && T.confirm.id === ask.id ? ask.options.filter(function (o) { return o.key === T.confirm.option; })[0] : null;
       var card = h("div", { class: "ask", lang: lang }, h("h3", { tabindex: "-1", text: ask.title }));
-      (opt ? [opt.confirm] : ask.lines).forEach(function (x) { card.appendChild(h("p", { text: x })); });
+      (opt ? opt.confirm.split("\n") : ask.lines).forEach(function (x) { card.appendChild(h("p", { text: x })); });
       card.appendChild(opt ? h("div", { class: "row" },
-        btn("Yes", function () { if (opt.kind === "review") decideReview(ask, opt); else tellToday({ id: ask.id, option: opt.key, confirm: true, seen: ask.seen }); }, "btn primary", true),
+        btn({ reset: "Yes, reset", approve: "Yes, apply", reject: "Yes, reject" }[opt.key] || "Yes", function () { if (opt.kind === "review") decideReview(ask, opt); else tellToday({ id: ask.id, option: opt.key, label: opt.label, confirm: true, seen: ask.seen }); }, "btn primary", true),
         btn("Back", function () { T.confirm = null; renderToday(true); }, "btn", true)) :
         h("div", { class: "row" }, ask.options.map(function (o) {
           return btn(o.label, function () {
             T.said = "";
             if (o.kind === "talk") fillChat(o.talk);
             else if (o.kind === "review") { T.confirm = { id: ask.id, option: o.key }; renderToday(true); }
-            else tellToday({ id: ask.id, option: o.key, seen: ask.seen });
+            else tellToday({ id: ask.id, option: o.key, label: o.label, seen: ask.seen });
           });
         }), ask.snooze ? btn(ask.snooze, function () { T.said = ""; tellToday({ id: ask.id, action: "snooze" }); }, "link") : null,
         btn("Talk it over", function () { fillChat(ask.talk); }, "link", true)));
       box.appendChild(card);
     } else box.appendChild(h("p", { class: "s", lang: lang, text: d.closing }));
-    if (d.watching.length) box.appendChild(h("p", { class: "s mute", lang: lang }, h("b", { lang: "en", text: "Watching: " }), d.watching.join(lang === "en" ? "; " : "；")));
+    var wait = d.later.filter(function (a) { return a.id !== T.pick; });
+    if (wait.length && !opt) box.appendChild(h("p", { class: "s mute waits" }, h("b", { text: "Can wait: " }), wait.map(function (a) {
+      return btn(a.name, function () { T.pick = a.id; T.confirm = null; T.said = ""; renderToday(true); }, "link");
+    })));
+    if (d.watching.length) {
+      var sep = lang === "en" ? "; " : "；", more = d.watching.length - 1;
+      box.appendChild(isPhone() && more ? h("details", { class: "s mute", lang: lang }, h("summary", null, h("b", { lang: "en", text: "Watching: " }), d.watching[0], h("span", { lang: "en", text: " +" + more + " more" })), d.watching.slice(1).join(sep))
+        : h("p", { class: "s mute", lang: lang }, h("b", { lang: "en", text: "Watching: " }), d.watching.join(sep)));
+    }
     d.quiet.forEach(function (q) {
-      box.appendChild(h("p", { class: "s mute", lang: lang }, h("b", { lang: "en", text: "Quiet rule: " }), q.text, " ", btn("Ask me again", function () { V.api("/today/quiet/" + q.id + "/end", { body: {} }).then(function (r) { T.d = r.today; renderToday(true); }); }, "link", true)));
+      box.appendChild(h("p", { class: "s mute", lang: lang }, h("b", { lang: "en", text: "Quiet rule: " }), q.text, " ", btn("Ask me again", function () { V.api("/today/quiet/" + q.id + "/end", { body: {} }).then(function (r) { T.sig = null; T.d = r.today; renderToday(true); }); }, "link", true)));
     });
-    if (refocus && had) { var f = box.querySelector(".ask h3, button"); if (f) f.focus(); }
+    if (had && !T.busy) { var f = box.querySelector(".ask h3") || box.querySelector("h2"); if (f) f.focus({ preventScroll: true }); }
   }
 
   /* ---- loading and live updates ------------------------------------------------------------------------ */

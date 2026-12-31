@@ -460,6 +460,6 @@ body.plain .v-banner { padding-inline:max(20px, calc((100% - 620px) / 2)); paddi
 .habit-choose { margin:14px 0; } .habit-choose label.s { margin-top:12px; } .habit-choose input[type=text] { margin-top:6px; } .habit-choose .btn { margin-top:12px; } .habit-end { margin-top:16px; }
 /* Today (MORNING_NOTE): one question at a time, above the portfolio */
 .today { margin-bottom:26px; padding-bottom:18px; border-bottom:1px solid var(--line); } .today > p { max-width:72ch; margin-top:8px; }
-.today .told { color:var(--ink-2); } .today .ask { max-width:72ch; margin-top:14px; } .today .ask h3 { margin-bottom:6px; outline:0; } .today .ask p { margin-top:4px; }
+.today .told { color:var(--ink-2); } .today .ask { max-width:72ch; margin-top:14px; } .today .ask h3 { margin-bottom:6px; } .today :is(h2, h3):focus { outline:0; } .today .waits .link { margin-right:14px; } .today details { margin-top:8px; } .today .ask p { margin-top:4px; }
 .today .row { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-top:14px; }
-@media (max-width:860px) { .today .row .btn { flex:1 1 40%; min-height:44px; white-space:normal; } .today .link { min-height:44px; } .today .told .link { min-height:0; padding-block:12px; margin-block:-12px; } }
+@media (max-width:860px) { .today .row .btn { flex:1 1 40%; min-height:44px; white-space:normal; } .today .link { min-height:44px; } .today summary { min-height:44px; display:flow-root; line-height:44px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } }
