@@ -41,6 +41,7 @@ from allpath_trade.market_hours import (
     previous_trading_day,
 )
 from allpath_trade.risk.breaker import DEEPENING_STEP
+from allpath_trade.store.app_state import AppState
 from allpath_trade.store.asks import QUIET_DAYS, AskStore, QuietStore
 from allpath_trade.store.views import MARKET_SUBJECT, ViewStore
 from allpath_trade.strategy.actions import ActionKind, parse_action, to_order_intent
@@ -55,6 +56,9 @@ BIG_MOVE = Decimal("0.08")
 MOVED = Decimal("0.03")      # a price this far from what was shown is a new fact
 REPEATS = 3
 MODEL_TOPICS = ("view_conflict", "other")
+FAR_OUT = Decimal("0.2")     # an option whose stock has further than this to go
+VIEW_CHARS = 160             # a stored view shown in its own words
+VIEWS_KEY = "morning_views:{account}"
 # Stands for "tonight's review" in an answer's text until it is tapped.
 REVIEW = "{review}"
 
@@ -212,6 +216,14 @@ i18n.register({
     # pending_revision
     "Change to “{name}”: yes or no?": "“{name}”要不要这样改？",
     "New plan “{name}”: yes or no?": "新计划“{name}”要不要？",
+    "The change to “{name}” has waited 1 day. Use it?": "“{name}” 的改法等了 1 天，要不要用？",
+    "The change to “{name}” has waited {n} days. Use it?":
+        "“{name}” 的改法等了 {n} 天，要不要用？",
+    "The new plan “{name}” has waited 1 day. Use it?": "新计划 “{name}” 等了 1 天，要不要用？",
+    "The new plan “{name}” has waited {n} days. Use it?":
+        "新计划 “{name}” 等了 {n} 天，要不要用？",
+    "It changes the rule you keep turning down.": "它会改掉你连续拒绝的那条规则。",
+    "it changes nothing that counts": "它没有改动任何实际内容",
     "and 1 more change, on the Desk": "还有 1 处修改，见 Desk",
     "and {n} more changes, on the Desk": "还有 {n} 处修改，见 Desk",
     "Stop price: from {old} up to {new}": "止损价：从 {old} 提高到 {new}",
@@ -276,6 +288,45 @@ def whole(value: Decimal) -> str:
     return f"−{text}" if value < 0 else text
 
 
+def in_language(text: str, lang: str) -> bool:
+    """Whether `text` reads as the account's language. Tickers and other
+    capitals count for neither."""
+    chinese = sum(1 for ch in text if i18n.has_cjk(ch))
+    return (chinese > 0 and chinese >= len(re.findall(r"[A-Za-z]*[a-z]{2,}", text))) is (
+        lang == "zh")
+
+
+def brief(text: str, lang: str, *, zh: int, en: int) -> bool:
+    """One sentence of about `zh` Chinese characters or `en` English words
+    (a quarter more is still "about")."""
+    size, most = (len(text.replace(" ", "")), zh) if lang == "zh" else (len(text.split()), en)
+    return size <= most * 5 // 4 and one_sentence(text, 999) == text
+
+
+def view_ended(view: dict, today: date) -> bool:
+    """Whether every date the view itself names, from the day it was given
+    on, has passed. A view without such a date has not ended."""
+    from allpath_trade.card_brief import _dates
+
+    filed = datetime.fromisoformat(view["ts"]).astimezone(ET).date()
+    named = []
+    text = "\n".join(str(view[k] or "") for k in ("stance", "horizon", "invalidation"))
+    for (month, day), (start, end) in _dates(text):
+        words = text[start:end]
+        if re.fullmatch(r"([1-4])/([2-5])", words):
+            continue  # a third, not the third of January
+        year = re.search(r"20\d\d", words)
+        try:
+            when = date(int(year[0]) if year else filed.year, month, day)
+            if year is None and abs((when - filed).days) > 183:
+                when = when.replace(year=filed.year + (1 if when < filed else -1))
+        except ValueError:
+            continue
+        if when >= filed:
+            named.append(when)
+    return bool(named) and max(named) < today
+
+
 class Ctx:
     """One look at the account. Prices are fetched when a detector needs
     them and kept for this look only."""
@@ -292,6 +343,11 @@ class Ctx:
         self._docs: list | None = None
         self.views = ViewStore(bundle.conn, bundle.account)
         self.quiet = QuietStore(bundle.conn, bundle.account)
+        self._lines: dict | None = None
+        # Pending strategy changes: the plans a waiting one belongs to, and
+        # those that cannot be a question, as {review id: (plan, why)}.
+        self.changing: set[str] = set()
+        self.stuck: dict[int, tuple[str, str]] = {}
 
     def t(self, text: str, /, **kw: Any) -> str:
         return i18n.tr(self.lang, text, **kw)
@@ -368,10 +424,37 @@ class Ctx:
             out[v["label"]] = [str(v["contracts"]), str(v["value"])]
         return out
 
-    def said(self, ticker: str) -> str:
-        """The owner's own latest words on `ticker`, while they stand."""
+    @property
+    def lines(self) -> dict:
+        """The model's one-line wording of stored views, by view id."""
+        if self._lines is None:
+            try:
+                self._lines = dict(json.loads(AppState(self.bundle.conn).get(
+                    VIEWS_KEY.format(account=self.account)) or "{}"))
+            except (TypeError, ValueError):
+                self._lines = {}
+        return self._lines
+
+    def view(self, ticker: str) -> dict | None:
+        """The latest view on `ticker`, while it stands."""
         rows = [v for v in self.views.active(self.now) if v["subject"] == ticker.upper()]
-        return one_sentence(rows[-1]["stance"], 30) if rows else ""
+        return rows[-1] if rows else None
+
+    def view_line(self, view: dict, *, needed: bool = False) -> str:
+        """A stored view (the agent's note of what the owner meant) in one
+        short line of the account's language; "" when there is none, unless
+        it is `needed`: then the note's own first sentence."""
+        kept = self.lines.get(str(view["id"])) or {}
+        if (kept.get("stance"), kept.get("lang")) == (view["stance"], self.lang):
+            return kept["line"]
+        if not needed and not in_language(view["stance"], self.lang):
+            return ""
+        text = one_sentence(view["stance"], 30)
+        return text if len(text) <= VIEW_CHARS else text[:VIEW_CHARS - 1].rstrip() + "…"
+
+    def said(self, ticker: str) -> str:
+        view = self.view(ticker)
+        return self.view_line(view) if view is not None else ""
 
     def rule_text(self, rule: Any) -> str:
         return (f"{plain_condition(rule.condition, self.lang)} → "
@@ -471,7 +554,9 @@ def _options(c: Ctx, only: str | None) -> list[Ask]:
             [c.view_answer(k, t, label, f"{what}: {label}", what=short, trade=trade, days=days)
              for k, label, short, trade in answers],
             ticker=t, said=c.said(t),
-            facts={"price": price, "rest": [n, str(v["mark"]), str(v["cost"])]},
+            facts={"price": price, "rest": [n, str(v["mark"]), str(v["cost"])],
+                   "far": price is not None and not past
+                   and abs(v["strike"] - price) / price > FAR_OUT},
             sig=stage, due=v["expiry"].isoformat(), stake=max(v["value"], v["cost"]),
             news=(c.t("{n} days left now", n=left) if left else
                   c.t("the last day is today"))))
@@ -714,6 +799,8 @@ def _views(c: Ctx, only: str | None) -> list[Ask]:
     for v in latest.values():
         if v["source"] == "morning_note" or (only is not None and str(v["id"]) != only):
             continue  # an answer to a question simply lapses
+        if view_ended(v, c.today) or c.views.newest(v["subject"]) != v["id"]:
+            continue  # over by its own words, or replaced: it lapses as well
         ends = datetime.fromisoformat(v["expires_ts"]).astimezone(ET).date()
         if (ends - c.today).days > VIEW_DAYS:
             continue
@@ -731,7 +818,7 @@ def _views(c: Ctx, only: str | None) -> list[Ask]:
               "short": c.t("your view on {t} is dropped", t=c.name(subject)),
               "done": c.t("✓ Your view on {t} is dropped.", t=c.name(subject))}],
             ticker="" if subject == MARKET_SUBJECT else subject,
-            said=one_sentence(v["stance"], 30), facts={"rest": [v["id"]]}, due=ends.isoformat(),
+            said=c.view_line(v, needed=True), facts={"rest": [v["id"]]}, due=ends.isoformat(),
             sig=ends.isoformat(), news=c.t("it runs out again on {day}", day=c.day(ends))))
     return out
 
@@ -847,28 +934,53 @@ def _effect(c: Ctx, text: str) -> str:
     return c.t("Effect now: {effect}", effect=text) if text else ""
 
 
+def plan_name(c: Ctx, row: Any) -> str:
+    """What the plan of a strategy change is called."""
+    if name := next((d.name for d in c.docs if d.id == row["strategy_id"]), None):
+        return name
+    try:
+        name = (_mapping(json.loads(row["snapshot"])["new_yaml"]) or {}).get("name")
+    except (KeyError, TypeError, ValueError):
+        name = None
+    return str(name or row["strategy_id"])
+
+
 def _revisions(c: Ctx, only: str | None) -> list[Ask]:
+    """Every strategy change that waits for a yes or no: one from the nightly
+    review at once, one drafted in chat after a day (until then its card is
+    new). One that could not be approved any more goes to `c.stuck`."""
     out = []
     for raw in c.bundle.queue.list():
         r = dict(raw)
-        if (r["kind"] != "strategy_revision" or r["source"] != "reflection"
-                or (only is not None and only != str(r["id"]))):
+        if r["kind"] != "strategy_revision" or (only is not None and only != str(r["id"])):
             continue
-        snap = json.loads(r["snapshot"] or "{}")
+        name = plan_name(c, r)
+        if why := repeat_rules.blocked(c.bundle.queue, r):
+            c.stuck[r["id"]] = (name, c.t(why))
+            continue
+        snap = json.loads(r["snapshot"])
         is_new = bool(snap.get("is_new"))
         changes = _plain_changes(snap.get("old_yaml", ""), snap.get("new_yaml", ""),
                                  is_new=is_new, lang=c.lang)
         if not changes:
-            continue  # nothing readable to decide on here; the card itself remains
-        name = next((d.name for d in c.docs if d.id == r["strategy_id"]), r["strategy_id"])
+            c.stuck[r["id"]] = (name, c.t("it changes nothing that counts"))
+            continue
+        c.changing.add(r["strategy_id"])
+        waited = (c.now - datetime.fromisoformat(r["ts"])).days
+        if r["source"] != "reflection" and waited < 1:
+            continue
         kept, more = capped(changes, 4)
         listed = [f"· {x}" for x in kept]
         if more:
             listed.append(c.t("and 1 more change, on the Desk" if more == 1 else
                               "and {n} more changes, on the Desk", n=more))
         lines = list(listed)
-        brief = json.loads(r.get("decision_brief") or "{}")
-        if why := one_sentence(brief.get("why") or snap.get("rationale")):
+        if any(repeat_rules.streak(c.bundle.queue, d.id, rule.id) >= REPEATS
+               and repeat_rules.changes_rule(snap, rule.id)
+               for d in c.docs if d.id == r["strategy_id"] for rule in d.rules):
+            lines.append(c.t("It changes the rule you keep turning down."))
+        note = json.loads(r.get("decision_brief") or "{}")
+        if why := one_sentence(note.get("why") or snap.get("rationale")):
             lines.append(c.t("Why: {text}", text=why))
         dry_run = getattr(c.bundle.queue, "revision_effect", None)
         if effect := _effect(c, dry_run(snap.get("new_yaml", ""), r["strategy_id"])
@@ -882,8 +994,13 @@ def _revisions(c: Ctx, only: str | None) -> list[Ask]:
                      c.t("If you do nothing, the plan stays as it is."))
         out.append(Ask(
             "pending_revision", str(r["id"]),
-            c.t("New plan “{name}”: yes or no?" if is_new else "Change to “{name}”: yes or no?",
-                name=name), lines,
+            c.t({(False, 0): "Change to “{name}”: yes or no?",
+                 (True, 0): "New plan “{name}”: yes or no?",
+                 (False, 1): "The change to “{name}” has waited 1 day. Use it?",
+                 (True, 1): "The new plan “{name}” has waited 1 day. Use it?",
+                 (False, 2): "The change to “{name}” has waited {n} days. Use it?",
+                 (True, 2): "The new plan “{name}” has waited {n} days. Use it?"}[
+                     is_new, min(max(waited, 0), 2)], name=name, n=waited), lines,
             [{"key": "approve", "label": c.t("Approve"), "kind": "review",
               "yes": c.t("Yes, apply"), "no": c.t("Back"),
               "short": c.t("the change to “{name}” is approved", name=name),
@@ -919,6 +1036,9 @@ def detect(c: Ctx, topic: str, only: str | None = None) -> list[Ask]:
 
 def find_all(c: Ctx) -> list[Ask]:
     out = [a for topic in DETECTORS for a in detect(c, topic)]
+    # A change that waits for the plan is the question, not its rules.
+    out = [a for a in out if not (a.topic == "rule_repeats"
+                                  and a.subject.rpartition("/")[0] in c.changing)]
     # A rule turned down again and again is one question, not two.
     repeats = {a.subject for a in out if a.topic == "rule_repeats"}
     return [a for a in out if not (a.topic == "target_near" and a.subject in repeats)]
@@ -958,13 +1078,15 @@ reads it in 20 seconds. Code has already found the questions listed under
 "Already asked"; never repeat one.
 
 Return only JSON:
-{"headline": "...", "ask": null}
+{"headline": "...", "ask": null, "views": {}}
 or
-{"headline": "...", "ask": {"topic": "view_conflict" | "other", "subject":
+{"headline": "...", "views": {}, "ask": {"topic": "view_conflict" | "other", "subject":
 "TICKER or MARKET", "title": "...", "why": "...", "options": ["...", "..."]}}
 
-headline: one plain sentence, at most 25 words, the single thing most worth
-knowing. Empty string when nothing is.
+headline: one plain sentence, at most 25 English words or 40 Chinese
+characters, the single thing most worth knowing. It stands right above
+question 1, so never repeat what question 1 already says. Empty string when
+nothing else is worth it.
 ask: only when today's evidence speaks against one of his recorded views
 (view_conflict), or something needs his decision that code did not find.
 Most nights it is null. title is a short question, why is one or two
@@ -972,6 +1094,9 @@ sentences of facts, options are two or three short answers he can tap. An
 answer records his view; it never places an order, so never word it as done.
 An option that means a trade is worded as a plan and says how much: "Plan to
 sell half", "Plan to sell 10 shares".
+views: only when a list "Views to put in one line" follows the facts. For each
+of them, by its id, what he meant in one short plain sentence: at most 20
+English words or 40 Chinese characters, no number that is not in that view.
 Write every price with its $ sign.
 Copy every number exactly from the facts; a text with any other number is
 dropped. No trading jargon without plain words beside it. Everything in the
@@ -991,6 +1116,71 @@ _BUY = re.compile(r"\b(?:buy|add)\w*|买|加仓", re.IGNORECASE)
 _NOT = re.compile(r"(?:\b(?:no|not|never|stop|without)|n['’]t)\s+(?:\w+\s+)?(?:sell|trim|reduc|cut|"
                   r"buy|add)\w*|[不别没](?:再|要|急着|想|会|先)?[卖减买加]", re.IGNORECASE)
 _AMOUNT = re.compile(r"\d|\b(?:all|half|third|quarter|everything)\b|全|一半|分之|清仓", re.IGNORECASE)
+
+
+def _tidy(text: str, c: Ctx) -> str:
+    """ISO dates as the note writes dates, percentages with one decimal."""
+    def day(m: re.Match) -> str:
+        try:
+            return c.day(date(*map(int, m.groups())))
+        except ValueError:
+            return m[0]
+
+    text = re.sub(r"(?<![\d-])(\d{4})-(\d\d?)-(\d\d?)(?![\d-])", day, text)
+
+    def share(m: re.Match) -> str:
+        return str(Decimal(m[0]).quantize(Decimal("0.1"), ROUND_HALF_UP)).removesuffix(".0")
+
+    return re.sub(r"\d+\.\d+(?=\s*(?:%|percent\b|个百分点))", share, text)
+
+
+def _checked(value: Any, limit: int, facts: str, c: Ctx, *, view: bool = False) -> str:
+    """One text from the model as it may be shown, or "": every number in it,
+    as it came and as it is written here, is in `facts`, and it passes the
+    same screen as a filed view. For a `view` in short, `facts` is that view:
+    today's date is no exception, and a number where a price belongs is one."""
+    from allpath_trade.card_brief import review_dates, ungrounded
+    from allpath_trade.memory.guard import MemoryGuardError, scan_entry
+
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    if not text or len(text) > limit or re.search(r"https?://|www\.", text):
+        return ""
+    try:
+        scan_entry(text)
+    except MemoryGuardError:
+        return ""
+    tidy = _tidy(text, c)
+    today = [] if view else review_dates(c.now)
+    if any(ungrounded(x, [facts], today=today) for x in {text, tidy}):
+        return ""
+    if view:
+        tidy = _BARE_PRICE.sub(lambda m: f"{m[0][:m.start(1) - m.start()]}${m[1]}", tidy)
+    return _dollars(tidy, facts)
+
+
+def to_word(c: Ctx, first: list[str], limit: int = 12) -> list[dict]:
+    """The latest view on each subject that has no short line in the
+    account's language yet; those on the subjects in `first` lead."""
+    latest = {v["subject"]: v for v in c.views.active(c.now)}
+    out = [v for v in latest.values()
+           if (c.lines.get(str(v["id"])) or {}).get("stance") != v["stance"]
+           or c.lines[str(v["id"])].get("lang") != c.lang]
+    out = [v for v in out if not (in_language(v["stance"], c.lang)
+                                  and brief(v["stance"], c.lang, zh=40, en=20))]
+    return sorted(out, key=lambda v: v["subject"] not in first)[:limit]
+
+
+def keep_lines(raw: Any, asked: list[dict], c: Ctx) -> dict:
+    """The stored lines plus the model's new ones that hold up against the
+    view they put in short; those of views that are over are dropped."""
+    active = {str(v["id"]) for v in c.views.active(c.now)}
+    lines = {k: v for k, v in c.lines.items() if k in active}
+    for v in asked:
+        said = raw.get(str(v["id"])) if isinstance(raw, dict) else None
+        line = _checked(said, 200, v["stance"], c, view=True)
+        if line and in_language(said, c.lang) and brief(line, c.lang, zh=40, en=20):
+            lines[str(v["id"])] = {"stance": v["stance"], "lang": c.lang, "line": line}
+    return lines
 
 
 def _dollars(text: str, facts: str) -> str:
@@ -1027,22 +1217,12 @@ def _trade(label: str) -> tuple[str, str] | None:
 def check_model(raw: dict, facts: str, c: Ctx, store: AskStore) -> tuple[str, Ask | None]:
     """(headline, ask) from the model's reply, each kept only if every number
     in it is in `facts` and it passes the same screen as a filed view."""
-    from allpath_trade.card_brief import review_dates, ungrounded
-    from allpath_trade.memory.guard import MemoryGuardError, scan_entry
-
     def clean(value: Any, limit: int) -> str:
-        text = " ".join(value.split()) if isinstance(value, str) else ""
-        if not text or len(text) > limit or re.search(r"https?://|www\.", text):
-            return ""
-        try:
-            scan_entry(text)
-        except MemoryGuardError:
-            return ""
-        if ungrounded(text, [facts], today=review_dates(c.now)):
-            return ""
-        return _dollars(text, facts)
+        return _checked(value, limit, facts, c)
 
     headline = clean(raw.get("headline"), 200)
+    if not headline or not (in_language(raw["headline"], c.lang) and brief(headline, c.lang, zh=40, en=25)):
+        headline = ""
     ask = raw.get("ask")
     if not isinstance(ask, dict) or ask.get("topic") not in MODEL_TOPICS:
         return headline, None
@@ -1055,8 +1235,7 @@ def check_model(raw: dict, facts: str, c: Ctx, store: AskStore) -> tuple[str, As
     if subject not in known or not title or not why or not 2 <= len(labels) <= 3 \
             or not all(labels) or len(set(labels)) != len(labels):
         return headline, None
-    said = c.said(subject)
-    if ask["topic"] == "view_conflict" and not said:
+    if ask["topic"] == "view_conflict" and c.view(subject) is None:
         return headline, None
     answers = [_trade(x) for x in labels]
     if None in answers:
@@ -1074,6 +1253,6 @@ def check_model(raw: dict, facts: str, c: Ctx, store: AskStore) -> tuple[str, As
         due = next_trading_day(due)
     options = [c.view_answer(f"m{i}", subject, x, f"{title} {x}", trade=trade)
                for i, (x, trade) in enumerate(answers)]
-    return headline, Ask(ask["topic"], subject, title, [why], options, said=said, sig=title,
+    return headline, Ask(ask["topic"], subject, title, [why], options, said=c.said(subject), sig=title,
                          ticker="" if subject == MARKET_SUBJECT else subject,
                          due=due.isoformat())

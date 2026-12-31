@@ -45,14 +45,18 @@ from allpath_trade.morning_asks import (
     DETECTORS,
     PROMPT,
     REVIEW,
+    VIEWS_KEY,
     Ctx,
     check_model,
     detect,
     find_all,
+    keep_lines,
     moved,
     moves,
     pct,
+    plan_name,
     short_day,
+    to_word,
     watching,
     whole,
 )
@@ -69,7 +73,9 @@ MODEL_KEY = "morning_model:{account}"
 REFRESH_KEY = "morning_refreshed:{account}"
 REPLY_KEY = "morning_note_msg:{chat_id}:{message_id}"
 SEND_FROM, SEND_UNTIL = time(9, 0), time(12, 0)
+FIRST_UNTIL = time(20, 0)   # the very first note of an account may be this late
 PER_DAY = 3
+FAR_PER_DAY = 2             # far-off options with one expiry, of the three
 SNOOZE_DAYS = 7
 SOON_DAYS = 3               # this close to its deadline, an ask is shown whatever else waits
 BIG_CHANGE = Decimal("0.03")  # an account move that names its main holding
@@ -88,7 +94,7 @@ i18n.register({
     "Worth knowing: {text}": "今天最值得看：{text}",
     "{t} rose {pct} on {day}.": "{t} 在 {day} 涨了 {pct}。",
     "{t} fell {pct} on {day}.": "{t} 在 {day} 跌了 {pct}。",
-    "You said: “{text}”": "你说过：“{text}”",
+    "Your earlier view: {text}": "你之前的意思：{text}",
     "From your answers: {items}": "因为你的回答：{items}",
     "Closed by itself: {items}": "自己结束的问题：{items}",
     "{name} (its time passed)": "{name}（时间已过）",
@@ -108,8 +114,17 @@ i18n.register({
     "↩️ You can also just reply": "↩️ 直接回复也行", "Open the Desk": "打开 Desk",
     "The safety stop has gone on again since then, so the reset was not taken back.":
         "安全刹车后来又打开了一次，所以没有撤销那次复位。",
-    "1 card is still waiting for you under Action needed.": "还有 1 张卡在 Desk 等你决定。",
-    "{n} cards are still waiting for you under Action needed.": "还有 {n} 张卡在 Desk 等你决定。",
+    "1 card is still waiting for you under Action needed: {items}.":
+        "还有 1 张卡在 Desk 等你决定：{items}。",
+    "{n} cards are still waiting for you under Action needed: {items}.":
+        "还有 {n} 张卡在 Desk 等你决定：{items}。",
+    "an order for {t}": "{t} 的订单", "an edit to the shadow ledger": "shadow 账本的修改",
+    "the change to “{name}”": "“{name}” 的改法",
+    ("the change to “{name}”, which can no longer be approved because {why} (reject it, or ask "
+     "for a new draft)"):
+        "“{name}” 的改法，但它已经批准不了：{why}（可以拒绝它，或让代理重新起草）",
+    "{name} (I ask again {day})": "{name}（{day} 再问）",
+    "Put off, and still waiting for your yes or no: {items}.": "先放着、还在等你决定的：{items}。",
     "1 question for you, one tap.": "有 1 件事想听你的，点一下就行。",
     "{n} questions for you, one tap each.": "有 {n} 件事想听你的，点一下就行。",
     "1 more can wait for another day: {items}.": "另外 1 件可以改天再说：{items}。",
@@ -117,6 +132,9 @@ i18n.register({
     "{items} and others": "{items} 等",
     "Nothing needs you right now; if a rule fires after the open you will get a card.":
         "现在没有要你处理的事；开盘后如果有规则触发，会给你一张卡。",
+    "Nothing needs you right now; if a rule fires you will get a card.":
+        "现在没有要你处理的事；如果有规则触发，会给你一张卡。",
+    "If a rule fires you will get a card.": "如果有规则触发，会给你一张卡。",
     "That was the last question.": "问题都答完了。",
     "If a rule fires after the open you will get a card.":
         "开盘后如果有规则触发，会给你一张卡。",
@@ -132,6 +150,8 @@ i18n.register({
     "Its deadline is close, so it is back early.": "截止日快到了，所以提前再问你。",
     "You answered “{label}” on {day}. New since then: {news}.":
         "{day} 你选了“{label}”。之后的变化：{news}。",
+    "You answered this in chat on {day}. New since then: {news}.":
+        "{day} 你在聊天里回答过。之后的变化：{news}。",
     "Something changed since you saw this. Here are the new facts.":
         "这件事的情况变了，先看新的数字。",
     "This question is over: it is no longer the case.": "这个问题已经不成立了。",
@@ -141,7 +161,8 @@ i18n.register({
     "Undone.": "已撤销。", "This can no longer be undone.": "已经不能撤销了。",
     "Noted.": "已记下。", "Not done: {error}": "没有完成：{error}",
     "Let's talk about it.": "我们聊聊。",
-    "Answered in chat: “{text}”": "已在聊天里回答：“{text}”",
+    "Answered in chat: {text}": "已在聊天里回答：{text}", "Answered in chat.": "已在聊天里回答。",
+    "answered in chat": "已在聊天里回答",
     "✓ That change was approved.": "✓ 这个修改已批准。",
     "✓ That change was rejected.": "✓ 这个修改已拒绝。",
 })
@@ -233,14 +254,19 @@ class Deck:
         found = find_all(c)
         for ask in found:
             self._part(ask.topic, lambda ask=ask: self.asks.save(ask, self.now, back=self._back))
+        self.sync()
         seen = {(a.topic, a.subject) for a in found}
         for row in self.asks.rows("open", "snoozed"):
             if row["due"] and row["due"] < self.today:
                 self._close(row, "{name} (its time passed)")
-            elif (row["topic"] in DETECTORS and row["topic"] != "pending_revision" and row["topic"] not in c.unsure
+            elif (row["topic"] in DETECTORS and row["topic"] not in c.unsure
                   and (row["topic"], row["subject"]) not in seen):
-                self._close(row, "{name} (no longer the case)")
-        self.sync()
+                # A view that is over ends without a word, and so does a rule
+                # that a waiting change of its plan now covers.
+                silent = row["topic"] == "view_expiring" or (
+                    row["topic"] == "rule_repeats"
+                    and row["subject"].rpartition("/")[0] in c.changing)
+                self._close(row, "" if silent else "{name} (no longer the case)")
         self.app_state.set(REFRESH_KEY.format(account=self.account), self.now.isoformat())
 
     def refresh_if_old(self) -> None:
@@ -257,6 +283,10 @@ class Deck:
             return self.t("Its deadline is close, so it is back early.")
         if reason == "seen":
             return self.t("New since you last saw this: {news}.", news=row["news"])
+        if row["resolved_via"] == "chat":
+            return self.t("You answered this in chat on {day}. New since then: {news}.",
+                          news=row["news"], day=self.day(
+                              datetime.fromisoformat(row["resolved_ts"]).astimezone(ET).date()))
         return self.t("You answered “{label}” on {day}. New since then: {news}.",
                       label=row["answer_label"] or self.t("Ask next week"), news=row["news"],
                       day=self.day(datetime.fromisoformat(row["resolved_ts"]).astimezone(ET).date()))
@@ -265,7 +295,8 @@ class Deck:
         if row["status"] == "snoozed":
             self.asks.reopen(row["id"])
         self.asks.resolve(row["id"], "expired", now=self.now, via="code",
-                          note_date=self.note_date, result=_cap(self.t(why, name=self.name(row))))
+                          note_date=self.note_date,
+                          result=_cap(self.t(why, name=self.name(row))) if why else "")
 
     def sync(self) -> None:
         """Close what was settled elsewhere: a strategy change decided on its
@@ -297,10 +328,15 @@ class Deck:
                     o["kind"] == "view" for o in row["options"]):
                 view = next((v for v in said if v["subject"] == row["ticker"]
                              and v["ts"] > row["asked_ts"]), None)
-                if view is not None and self.asks.resolve(
+                if view is None:
+                    continue
+                line = self.ctx.view_line(view)
+                if self.asks.resolve(
                         row["id"], "answered", now=self.now, via="chat",
-                        note_date=self.note_date, answer="chat", label=view["stance"][:80],
-                        result=self.t("Answered in chat: “{text}”", text=view["stance"][:160])):
+                        note_date=self.note_date, answer="chat",
+                        label=line or self.t("answered in chat"),
+                        result=self.t("Answered in chat: {text}", text=line) if line else
+                        self.t("Answered in chat.")):
                     self.asks.record(row["id"], undo=None, view_id=view["id"])
 
     # -- what is shown today ---------------------------------------------------
@@ -312,8 +348,11 @@ class Deck:
         ids = [int(i) for i in stored.get("ids", [])] if stored.get("date") == self.today else []
         rows = [r for r in map(self.asks.get, ids) if r is not None]
         room = PER_DAY - len(rows)
-        if room > 0:
-            rows += [r for r in self._line() if r["id"] not in ids][:room]
+        for r in self._line() if room > 0 else []:
+            alike = [x for x in rows if x["facts"].get("far") and x["due"] == r["due"]]
+            if len(rows) < PER_DAY and r["id"] not in ids and not (
+                    r["facts"].get("far") and len(alike) >= FAR_PER_DAY):
+                rows.append(r)
         new = [r["id"] for r in rows]
         if new != ids or stored.get("date") != self.today:
             _save(self.app_state, DECK_KEY, self.account, {"date": self.today, "ids": new})
@@ -513,7 +552,7 @@ class Deck:
         lines = [row["changed"]] if row["changed"] else []
         lines += row["why"]
         if row["said"]:
-            lines.append(self.t("You said: “{text}”", text=row["said"]))
+            lines.append(self.t("Your earlier view: {text}", text=row["said"]))
         if (row["topic"] in ("option_expiry", "target_near", "overweight")
                 or any(o.get("trade") for o in row["options"])):
             lines.append(self.t("The buttons only note your plan; they place no order."))
@@ -561,8 +600,9 @@ class Deck:
             text = self.t("{t} rose {pct} on {day}." if change > 0 else "{t} fell {pct} on {day}.",
                           t=t, pct=pct(change), day=c.day(day))
             said = c.said(t)
-            if said and all(r["said"] != said for r in asked):  # not the same quote twice
-                text += ("" if self.lang == "zh" else " ") + self.t("You said: “{text}”", text=said)
+            if said and all(r["said"] != said for r in asked):  # not the same view twice
+                text += ("" if self.lang == "zh" else " ") + self.t("Your earlier view: {text}",
+                                                                    text=said)
         else:
             text = self._model().get("headline")
         return self.t("Worth knowing: {text}", text=text) if text else ""
@@ -573,7 +613,7 @@ class Deck:
         settled = self.asks.resolved_during(self.note_date) if self.note_date else []
         if done := [self.outcome(r) for r in settled if r["status"] != "expired"]:
             lines.append(self.t("From your answers: {items}", items=sep.join(done) + end))
-        if gone := [r["result"] for r in settled if r["status"] == "expired"]:
+        if gone := [r["result"] for r in settled if r["status"] == "expired" and r["result"]]:
             lines.append(self.t("Closed by itself: {items}", items=sep.join(gone[:3]) + end))
         return lines
 
@@ -645,47 +685,82 @@ class Deck:
                       amount=("+" if up else "−") + whole(abs(gain)))
 
     def _reminders(self) -> list[str]:
-        out = [self._habit]
+        return [self._habit, self._part("cards", self.cards)]
+
+    def tail(self) -> list[str]:
+        """What stands at the very end of a new note."""
         settings = self.components.settings
-        if self.account == "shadow" and account_flag(settings, "holdings_sync", "shadow"):
-            from allpath_trade.holdings_sync import stale_line
+        if self.account != "shadow" or not account_flag(settings, "holdings_sync", "shadow"):
+            return []
+        from allpath_trade.holdings_sync import stale_line
 
-            out.append(self._part("holdings reminder", lambda: stale_line(
-                self.bundle.conn, now=self.now, lang=self.lang,
-                stale_days=getattr(settings, "shadow_sync_stale_days", 7))))
-        if cards := self._part("cards", self.cards):
-            out.append(self.t("1 card is still waiting for you under Action needed." if cards == 1
-                              else "{n} cards are still waiting for you under Action needed.",
-                              n=cards))
-        return out
+        line = self._part("holdings reminder", lambda: stale_line(
+            self.bundle.conn, now=self.now, lang=self.lang,
+            stale_days=getattr(settings, "shadow_sync_stale_days", 7)))
+        return [_cap(line)] if line else []
 
-    def cards(self) -> int:
-        """Cards waiting under Action needed that are not a question here."""
-        return sum(1 for r in self.bundle.queue.list()
-                   if r["kind"] != "strategy_revision" or r["source"] != "reflection")
+    def cards(self) -> str:
+        """The cards under Action needed that are not a question here, by
+        name; a strategy change that cannot be one says why."""
+        asked = {r["subject"] for r in self.asks.rows("open", "snoozed")
+                 if r["topic"] == "pending_revision"}
+        names = []
+        if not self.ctx.stuck:
+            detect(self.ctx, "pending_revision")
+        for r in self.bundle.queue.list():
+            if r["kind"] != "strategy_revision":
+                names.append(self.t("an edit to the shadow ledger") if r["kind"] == "shadow_edit"
+                             else self.t("an order for {t}", t=r["ticker"]))
+            elif r["id"] in self.ctx.stuck:
+                name, why = self.ctx.stuck[r["id"]]
+                names.insert(0, self.t(
+                    "the change to “{name}”, which can no longer be approved because {why} "
+                    "(reject it, or ask for a new draft)", name=name, why=why))
+            elif str(r["id"]) not in asked:
+                names.append(self.t("the change to “{name}”", name=plan_name(self.ctx, r)))
+        if not names:
+            return ""
+        return self.t("1 card is still waiting for you under Action needed: {items}."
+                      if len(names) == 1 else
+                      "{n} cards are still waiting for you under Action needed: {items}.",
+                      n=len(names), items=self._some(names))
+
+    def _some(self, names: list[str]) -> str:
+        items = punct(self.lang)[0].join(names[:3])
+        return self.t("{items} and others", items=items) if len(names) > 3 else items
+
+    def put_off(self) -> str:
+        """The strategy changes the owner put off: still undecided."""
+        rows = [r for r in self.asks.rows("snoozed") if r["topic"] == "pending_revision"]
+        return self.t("Put off, and still waiting for your yes or no: {items}.",
+                      items=self._some([
+                          self.t("{name} (I ask again {day})", name=self.name(r),
+                                 day=self.day(r["snooze_until"])) for r in rows])) if rows else ""
 
     def _model(self) -> dict:
         stored = _load(self.app_state, MODEL_KEY, self.account)
         return stored if stored.get("session") == last_session(self.now).isoformat() else {}
 
     def closing(self, ids: list[int]) -> list[str]:
-        """The last block once nothing on the deck is open. "Nothing needs
-        you" only when that is true."""
+        """The last block once nothing on the deck is open: what still
+        waits, and "Nothing needs you" only when nothing does."""
         lines = [self.t("That was the last question.")] if ids else []
         later = [self.name(r) for r in self.later(ids)]
-        if later or self.cards():
-            return [*lines, *self.count_lines(0, later),
-                    self.t("If a rule fires after the open you will get a card.")]
-        return [*lines, self.t("Nothing needs you right now; if a rule fires after the open you "
-                               "will get a card.")]
+        waits = [x for x in (self.cards(), self.put_off()) if x]
+        early = self.now.astimezone(ET).time() < time(9, 30)
+        if later or waits:
+            return [*lines, *self.count_lines(0, later), *waits,
+                    self.t("If a rule fires after the open you will get a card." if early else
+                           "If a rule fires you will get a card.")]
+        return [*lines, self.t(
+            "Nothing needs you right now; if a rule fires after the open you will get a card."
+            if early else "Nothing needs you right now; if a rule fires you will get a card.")]
 
     def count_lines(self, n: int, later: list[str]) -> list[str]:
         out = [self.t("1 question for you, one tap." if n == 1
                       else "{n} questions for you, one tap each.", n=n)] if n else []
         if later:
-            items = punct(self.lang)[0].join(later[:3])
-            if len(later) > 3:
-                items = self.t("{items} and others", items=items)
+            items = self._some(later)
             out.append(self.t("1 more can wait for another day: {items}." if len(later) == 1 else
                               "{n} more can wait for another day: {items}.", n=len(later),
                               items=items))
@@ -723,7 +798,7 @@ class Deck:
             "answered": [{"id": r["id"], "text": r["result"], "undo": self.undoable(r),
                           "name": r["ticker"] or ("safety stop" if r["topic"] == "breaker"
                                                   else "market")}
-                         for r in rows if r["status"] != "open"],
+                         for r in rows if r["status"] != "open" and r["result"]],
             "later": [ask(r) for r in self.later(ids)], "closing": " ".join(self.closing(ids)),
             "watching": watching(self.ctx),
             "quiet": repeat_rules.quiet_list(self.bundle, self.now)}
@@ -751,7 +826,7 @@ class Deck:
             blocks.append([self.t("Noted {n}: {items}. None of it has traded.", n=len(given),
                                   items=sep.join(map(self.outcome, given)))]
                           if len(given) > 1 else [r["result"] for r in given])
-            blocks[-1] += [r["result"] for r in done if r["status"] == "expired"]
+            blocks[-1] += [r["result"] for r in done if r["status"] == "expired" and r["result"]]
         keys: list[list[dict]] = []
         shown = option = None
         if still:
@@ -773,6 +848,8 @@ class Deck:
                     last.insert(0, button(label, "s", row))
                 keys += _layout(last)
         else:
+            # The cards that wait are named here, as they are now.
+            blocks[0] = [x for x in blocks[0] if x != note.get("cards")]
             blocks.append(self.closing([r["id"] for r in rows]))
             if note.get("watching"):
                 blocks[-1].append(self.t("Watching: {items}.", items=sep.join(note["watching"])))
@@ -780,6 +857,7 @@ class Deck:
             keys += _layout([button(self.t("↩️ Undo: {t}", t=r["ticker"] or (
                 self.t("safety stop") if r["topic"] == "breaker" else self.t("the market"))),
                 "u", r) for r in done if self.undoable(r)])
+        blocks.append(list(note.get("tail", [])))
         foot = _html.escape(self.t("↩️ You can also just reply"), quote=False)
         if base := getattr(self.components.settings, "web_base_url", ""):
             url = _html.escape(f"{base}/?account={self.account}")
@@ -898,18 +976,20 @@ def _send_one(deck: Deck, et: datetime, api_factory: Any, verbose: bool) -> None
         return
     token = getattr(deck.components.settings, "telegram_bot_token", "")
     chat_id = app_state.get(TELEGRAM_CHAT_ID_KEY)
-    if et.time() < SEND_UNTIL and not (token and chat_id):
-        return  # it may still be connected this morning
-    if et.time() >= SEND_UNTIL:
+    until = SEND_UNTIL if old.get("ever") else FIRST_UNTIL
+    if et.time() < until and not (token and chat_id):
+        return  # it may still be connected today
+    if et.time() >= until:
         raw = json.loads(app_state.get(f"morning_note_error:{account}") or '["", ""]')
         reason = ("Telegram is not connected" if not (token and chat_id)
                   else raw[1] if raw[0] == deck.today else
-                  "the app was not running between 09:00 and 12:00 ET")
+                  f"the app was not running between 09:00 and {until:%H:%M} ET")
         deck._part("a fresh look", deck.refresh)
         ids = deck.ids(fresh=True)
         # A new day starts all the same: the questions stay for the Desk.
         _save(app_state, NOTE_KEY, account, {
-            "date": deck.today, "sent": False, "reason": reason, "ids": ids,
+            "date": deck.today, "sent": False, "ever": bool(old.get("ever")), "reason": reason,
+            "ids": ids,
             **deck.valued()})
         line = f"morning note for {deck.today} not sent: {reason}; questions stay on the Desk"
         deck.bundle.observations.add("morning_note", line)
@@ -922,7 +1002,8 @@ def _send_one(deck: Deck, et: datetime, api_factory: Any, verbose: bool) -> None
     deck._part("a fresh look", deck.refresh)
     ids = deck.ids(fresh=True)
     head = deck.head([deck.asks.get(i) for i in ids])
-    note = {"date": deck.today, "sent": True, "chat_id": chat_id, "ids": ids, "head": head,
+    note = {"date": deck.today, "sent": True, "ever": True, "chat_id": chat_id, "ids": ids,
+            "head": head, "tail": deck.tail(), "cards": deck._part("cards", deck.cards),
             "later": [deck.name(r) for r in deck.later(ids)], "token": secrets.token_hex(8),
             "watching": watching(deck.ctx), **deck.valued()}
     html, keyboard, shown = deck.render(note)
@@ -1007,14 +1088,24 @@ def prepare(components: Any, *, llm: Any = None, now: datetime | None = None,
                               strategies=bundle.strategies),
                 "\n## Tonight's review", str(report["summary"]) if report else "none",
                 "\n## Owner's views", "\n".join(views) or "none on file",
-                "\n## Already asked", "\n".join(r["title"] for r in deck.asks.open()) or "none",
+                "\n## Already asked", "\n".join(
+                    [f"Question {i}: {r['title']}" + (f" ({' '.join(r['why'])})" if i == 1 else "")
+                     for i, r in enumerate(deck._line(), 1)]) or "none",
             ])[:16000]
+            wanted = to_word(deck.ctx, [r["ticker"] or r["subject"] for r in deck.asks.open()])
+            listed = "\n".join(["\n## Views to put in one line", *(
+                f"id {v['id']} ({v['subject']}): {v['stance']}" for v in wanted)])
             client = llm or build_llm(components.settings, tier="chat",
                                       usage_store=components.llm_usage)
             reply = client.complete([
                 {"role": "system", "content": PROMPT + i18n.language_instruction(deck.lang)},
-                {"role": "user", "content": fence_external(facts)}])
+                {"role": "user", "content": fence_external(facts + (listed if wanted else ""))}])
             raw = next((d for d in _json_candidates(reply.text or "") if "headline" in d), {})
+            if wanted:
+                _save(components.app_state, VIEWS_KEY, account,
+                      keep_lines(raw.get("views"), wanted, deck.ctx))
+                deck = Deck(components, account, now)
+                deck.refresh()  # the questions now use the short lines
             headline, ask = check_model(raw, facts, deck.ctx, deck.asks)
             if ask is not None:
                 deck.asks.save(ask, now)

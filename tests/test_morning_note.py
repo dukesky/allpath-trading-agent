@@ -266,9 +266,9 @@ def test_three_a_day_by_deadline_then_money_and_the_rest_counted(make):
     m.option("DDDD", 150, 10, 2, 8)
     text, _ = m.send()
     asked = [m.asks.get(i) for i in m.note["ids"]]
-    assert [r["ticker"] for r in asked] == ["CCCC", "AAAA", "BBBB"]
+    assert [r["ticker"] or r["topic"] for r in asked] == ["DDDD", "breaker", "CCCC"]
     assert "3 questions for you, one tap each. 2 more can wait for another day: " in text
-    assert "DDDD options, last day Dec 18; the safety stop." in text
+    assert "your view on AAAA; your view on BBBB." in text
     m.deck.refresh()
     assert len(m.deck.ids()) == 3
 
@@ -288,7 +288,8 @@ def test_a_waiting_card_is_not_called_nothing(make):
     m.queue.add(strategy_id="", rule_id="", ticker="AAAA", rule_type="chat", condition="",
                 action="buy 1 AAAA", snapshot={}, intent=None, source="chat")
     text, _ = m.send()
-    assert "1 card is still waiting" in text and "Nothing needs you" not in text
+    assert text.count("1 card is still waiting for you under Action needed: an order for AAAA."
+                      ) == 1 and "Nothing needs you" not in text
 
 
 @pytest.mark.parametrize(("when", "sent"), [
@@ -335,7 +336,9 @@ def test_unpaired_telegram_keeps_the_questions(make):
     m.trip()
     m.send()
     assert m.note == {}  # it may be connected before noon
-    m.send(NOW + timedelta(hours=3))
+    m.send(NOW + timedelta(hours=10, minutes=50))  # 19:55
+    assert m.note == {}
+    m.send(NOW + timedelta(hours=11))
     assert m.api.notes == {} and open_topics(m) == ["breaker"]
     assert m.note["reason"] == "Telegram is not connected"
 
@@ -346,9 +349,9 @@ def test_the_deck_moves_in_one_message_and_the_next_note_reports(make):
     m.view("AAAA", "Hold until 400", expires_days=3)
     m.send()
     first = m.note["message_id"]
-    m.tap("Still true")
-    assert "2/2 · The safety stop" in m.text()
     m.tap("Leave it on")
+    assert "2/2 · Your view on AAAA" in m.text()
+    m.tap("Still true")
     assert len(m.api.notes) == 1 and "That was the last question." in m.text()
     text, _ = m.send(NOW + DAY)
     assert "From your answers:" in text and "the safety stop stays on" in text
@@ -449,15 +452,15 @@ def test_double_taps_stale_messages_and_strangers(make):
     m.trip()
     m.view("AAAA", "Hold", expires_days=3)
     m.send()
-    data = m.button("Still true")
+    data = m.button("Leave it on")
     assert m.press(data, user=999) is None and m.asks.rows("answered") == []
     assert "older note" in m.press(data, message_id=12345)
     assert "older note" in m.press(data[:-16] + "0" * 16)
     m.press(data)
     assert m.press(data) == "[Shadow] Already answered."
-    leave = m.button("Leave it on")
-    m.press(leave)
-    m.press(leave)
+    keep = m.button("Still true")
+    m.press(keep)
+    m.press(keep)
     assert len(m.conn.execute("SELECT id FROM views").fetchall()) == 2
     assert all(len(b["callback_data"].encode()) <= 64 for r in m.shown()[1] for b in r)
 
@@ -507,7 +510,7 @@ def test_a_change_decided_on_its_own_card_closes_the_question(make):
     m = make(strategies={"aaaa": old})
     rid = int(m.queue.add_strategy_revision(
         strategy_id="aaaa", ticker="AAAA", old_yaml=old, diff="",
-        new_yaml=old.replace("price < 240", "price < 280"), rationale="Follow."))
+        new_yaml="version: 2" + old.replace("price < 240", "price < 280"), rationale="Follow."))
     m.send()
     m.queue.reject(rid)
     m.deck.sync()
@@ -619,14 +622,15 @@ def test_a_stepped_back_ask_returns_near_its_deadline(make):
 def test_a_change_about_to_expire_goes_first(make):
     old = plan("AAAA", STOP)
     m = make(strategies={"aaaa": old})
-    m.view("CCCC", "Hold", expires_days=2)
+    m.quote("DDDD", 108)
+    m.option("DDDD", 150, 2, 2, 8)
     rid = int(m.queue.add_strategy_revision(
         strategy_id="aaaa", ticker="AAAA", old_yaml=old, diff="",
-        new_yaml=old.replace("price < 240", "price < 280"), rationale="Follow."))
+        new_yaml="version: 2" + old.replace("price < 240", "price < 280"), rationale="Follow."))
     m.conn.execute("UPDATE pending_reviews SET expires_ts = ? WHERE id = ?",
                    ((NOW + 3 * DAY).isoformat(), rid))
     m.send()
-    assert [m.asks.get(i)["topic"] for i in m.note["ids"]] == ["pending_revision", "view_expiring"]
+    assert [m.asks.get(i)["topic"] for i in m.note["ids"]] == ["pending_revision", "option_expiry"]
 
 
 @pytest.mark.parametrize("again", [True, False])
@@ -646,9 +650,14 @@ def test_undoing_a_reset_never_overwrites_a_newer_trip(make, again):
     assert not again or not any("Undo" in x for x in m.labels())
 
 
-def revision(m, old, new, why="Tidy up."):
-    m.queue.add_strategy_revision(strategy_id="aaaa", ticker="AAAA", old_yaml=old, diff="",
-                                  new_yaml="version: 2" + new, rationale=why)
+def revision(m, old, new, why="Tidy up.", *, sid="aaaa", source="reflection", days=0) -> int:
+    rid = int(m.queue.add_strategy_revision(
+        strategy_id=sid, ticker=sid.upper(), old_yaml=old, diff="", new_yaml="version: 2" + new,
+        rationale=why, source=source))
+    m.conn.execute("UPDATE pending_reviews SET ts = ? WHERE id = ?",
+                   ((NOW - days * DAY).isoformat(), rid))
+    m.conn.commit()
+    return rid
 
 
 def test_no_key_change_is_hidden_behind_and_more(make):
@@ -657,7 +666,7 @@ def test_no_key_change_is_hidden_behind_and_more(make):
     old = plan("AAAA", *rules, STOP, cap="80%")
     m = make(strategies={"aaaa": old})
     m.hold("AAAA", 10, 280, 330)
-    revision(m, old, plan("AAAA", *moved, cap="80%", auth="auto"))
+    revision(m, old, plan("AAAA", *moved, cap="80%", auth="auto"), source="chat", days=1)
     text, _ = m.send()
     assert "hard rules place orders without asking" in text and "stop: removed" in text
     assert "and 2 more changes, on the Desk" in text
@@ -717,18 +726,18 @@ def test_answers_collapse_into_one_line_and_the_waiting_ones_have_names(make):
     m = make(strategies={"bbbb": plan("BBBB", FAR, cap="25%")}, web_base_url="https://desk.example")
     m.quote("DDDD", 108)
     m.option("DDDD", 150, 10, 11, 8.2)
-    m.view("AAAA", "Hold", expires_days=3)
+    m.view("AAAA", "Hold", expires_days=2)
     m.view("CCCC", "Hold", expires_days=3)
     m.hold("BBBB", 120, 150, 190)
     text, _ = m.send()
-    assert "1 more can wait for another day: BBBB above its limit." in text
+    assert "1 more can wait for another day: your view on CCCC." in text
     assert text.endswith('↩️ You can also just reply · '
                          '<a href="https://desk.example/?account=shadow">Open the Desk</a>')
-    m.tap("Still true")
-    m.tap("Drop it")
-    assert ("Noted 2: your view on AAAA is kept until Thu Jan 7; your view on CCCC is dropped. "
+    assert "The buttons only note your plan; they place no order." in text
+    m.tap("Keep them")
+    m.tap("Leave it")
+    assert ("Noted 2: the DDDD options stay until expiry; BBBB stays above its limit for now. "
             "None of it has traded.") in m.text()
-    assert "The buttons only note your plan; they place no order." in m.text()
 
 
 def test_a_long_button_has_its_own_row(make):
@@ -791,6 +800,210 @@ def test_an_ending_view_can_wait_while_a_note_is_left(make, days, label):
         assert m.ask("view_expiring")["status"] == "open"
 
 
+# --- second dry run ---------------------------------------------------------------------
+
+LONG = ("Owner is willing to wait for AAAA and intends to sell between a third and a half of the "
+        "position on a rebound towards 400, but not before; he does not want to add. He may "
+        "look again later.")
+
+
+def test_a_view_in_the_other_language_is_only_shown_where_it_is_needed(make):
+    m = make(lang="zh", strategies={"aaaa": plan("AAAA", TAKE, cap="80%")})
+    m.hold("AAAA", 10, 280, 386)
+    m.view("AAAA", LONG, expires_days=4)
+    text, _ = m.send()
+    assert "你说过" not in text and "Owner" not in text          # target_near does without
+    said = m.ask("view_expiring")["said"]
+    assert said.startswith("Owner is willing") and len(said) <= 160 and "He may" not in said
+    m.view("AAAA", "反弹到 400 先卖一半。其余不动。", expires_days=20)
+    m.send(NOW + DAY)
+    assert "你之前的意思：反弹到 400 先卖一半。\n" in m.text() and "“反弹" not in m.text()
+
+
+@pytest.mark.parametrize(("line", "shown"), [
+    ("反弹到 400 附近时先卖三分之一到一半，之前不卖也不加仓", True),
+    ("反弹到 450 附近时先卖一半", False),             # a number that is not there
+    ("Sell a third to a half near 400", False),       # not the account's language
+    ("到 400 先卖。之后再看情况", False), ("先拿着" * 20, False), (7, False)])
+def test_the_model_puts_a_view_in_one_short_line(make, line, shown):
+    m = make(lang="zh", strategies={"aaaa": plan("AAAA", TAKE, cap="80%")})
+    m.hold("AAAA", 10, 280, 386)
+    vid = m.view("AAAA", LONG)
+    model = Model({"headline": "", "ask": None, "views": {str(vid): line}})
+    morning_note.prepare(m.components, llm=model, now=EVENING)
+    assert ("Views to put in one line" in model.asked) and f"id {vid} (AAAA): Owner" in model.asked
+    text, _ = m.send()
+    assert ("你之前的意思：反弹到 $400 附近时先卖三分之一到一半，之前不卖也不加仓" in text) is shown
+    assert shown or "你之前的意思" not in text
+    morning_note.prepare(m.components, llm=model, now=EVENING + DAY)
+    assert ("Views to put in one line" in model.asked) is not shown       # kept by id and text
+
+
+@pytest.mark.parametrize(("stance", "at", "asked"), [
+    ("Sell half before 2026-12-04", NOW - 20 * DAY, False),
+    ("Wait for the report on Dec 4", NOW - 20 * DAY, False),
+    ("12月4日之前先不动", NOW - 20 * DAY, False),
+    ("Decide between Dec 4 and Dec 20", NOW - 20 * DAY, True),
+    ("Bought on 2026-10-02, hold", NOW - 20 * DAY, True),      # not a date it runs to
+    ("Trim 1/3 at 400", NOW - 20 * DAY, True), ("Hold until Dec 8", NOW - 20 * DAY, True)])
+def test_a_view_over_by_its_own_dates_is_not_asked(make, stance, at, asked):
+    m = make()
+    m.view("AAAA", stance, expires_days=22, at=at)
+    m.send()
+    assert open_topics(m) == (["view_expiring"] if asked else [])
+
+
+def test_a_replaced_view_ends_without_a_word(make):
+    m = make()
+    m.view("AAAA", "Hold", expires_days=4)
+    m.trip()
+    m.send()
+    assert open_topics(m) == ["breaker", "view_expiring"]
+    newer = m.view("AAAA", "Sell on a rebound", expires_days=20)
+    m.views.set_expiry(newer, NOW.isoformat())             # even once the newer one is over
+    text, _ = m.send(NOW + DAY)
+    assert open_topics(m) == ["breaker"] and "Closed by itself" not in text
+
+
+def test_a_year_is_read_around_new_year():
+    def ended(text, filed, today):
+        view = {"ts": filed, "stance": text, "horizon": "", "invalidation": ""}
+        return morning_asks.view_ended(view, date.fromisoformat(today))
+
+    assert not ended("Hold until Jan 15", "2026-12-20T15:00:00+00:00", "2026-12-30")
+    assert ended("Hold until Jan 15", "2026-12-20T15:00:00+00:00", "2027-01-16")
+
+
+def test_a_chat_draft_becomes_a_question_after_a_day(make):
+    old = plan("AAAA", STOP)
+    m = make(lang="zh", strategies={"aaaa": old})
+    rid = revision(m, old, old.replace("240", "280"), source="chat")
+    m.now = NOW + timedelta(hours=20)
+    m.deck.refresh()
+    assert open_topics(m) == [] and "还有 1 张卡在 Desk 等你决定：“AAAA plan” 的改法。" == m.deck.cards()
+    text, _ = m.send(NOW + 9 * DAY)      # Dec 17
+    assert "1/1 · “AAAA plan” 的改法等了 9 天，要不要用？" in text and "张卡" not in text
+    m.tap("批准")
+    m.tap("确定")
+    assert m.queue.get(rid)["status"] == "approved"
+
+
+def test_a_change_that_cannot_be_approved_says_which_and_why(make):
+    old = plan("AAAA", STOP)
+    m = make(strategies={"aaaa": old, "bbbb": plan("BBBB", FAR)})
+    revision(m, old + "# older\n", old.replace("240", "280"), source="chat", days=9)
+    revision(m, "", "\nname: [", sid="bbbb", days=1)
+    text, _ = m.send()
+    assert open_topics(m) == [] and "2 cards are still waiting for you under Action needed: " in text
+    assert ("the change to “AAAA plan”, which can no longer be approved because the plan was "
+            "changed after it was drafted") in text
+    assert "“BBBB plan”, which can no longer be approved because" in text
+    assert "Nothing needs you" not in text
+
+
+@pytest.mark.parametrize(("after", "touches"), [
+    (("dip", "hard", "price <= 170", "buy $1000"), True),
+    (("dip", "hard", "price <= 225", "buy $1000", ", state: disabled"), True),
+    (None, True), (DIP[:4], False)])
+def test_a_waiting_change_takes_the_place_of_the_repeated_rule(make, after, touches):
+    old = plan("EEEE", DIP[:4], FAR, cap="90%")
+    m = make(strategies={"eeee": old})
+    m.hold("EEEE", 5, 200, 161)
+    m.rejected("eeee", "dip", "EEEE", 3)
+    m.deck.refresh()
+    assert open_topics(m) == ["rule_repeats"]
+    far = (*FAR[:2], "price > 950", FAR[3])
+    revision(m, old, plan("EEEE", *([after] if after else []), far, cap="90%"), sid="eeee")
+    text, _ = m.send()
+    assert open_topics(m) == ["pending_revision"] and "Closed by itself" not in text
+    assert ("It changes the rule you keep turning down." in text) is touches
+    card, keys = m.fire()
+    assert ("“EEEE plan” has a change waiting for your yes or no that would change this rule."
+            in card) is touches
+    assert any(b["text"].startswith("🔧") for r in keys for b in r) is not touches
+    assert any(b["text"].startswith("🔕") for r in keys for b in r)
+
+
+@pytest.mark.parametrize(("lang", "raw", "want"), [
+    ("en", "AAAA fell 4.7712% on 2026-12-07.", "AAAA fell 4.8% on Mon Dec 7."),
+    ("zh", "AAAA 在 2026-12-07 跌了 4.7712%", "AAAA 在 12月7日 周一 跌了 4.8%"),
+    ("en", "AAAA fell 4.7912% on 2026-12-07.", ""),        # the number as written is not there
+    ("en", "AAAA fell. It may fall more.", ""), ("en", "AAAA " + "really " * 40 + "fell.", ""),
+    ("zh", "AAAA fell on 2026-12-07.", ""), ("zh", "AAAA 跌了" + "很多很多" * 14, "")])
+def test_the_headline_is_one_short_sentence_in_the_notes_own_format(make, lang, raw, want):
+    m = make(lang=lang)
+    got, ask = morning_asks.check_model(
+        {"headline": raw}, "AAAA moved -4.7712% on 2026-12-07", m.deck.ctx, m.asks)
+    assert (got, ask) == (want, None)
+
+
+def test_the_model_is_told_what_question_one_says(make):
+    m = make()
+    m.trip()
+    model = Model({"headline": "", "ask": None})
+    morning_note.prepare(m.components, llm=model, now=EVENING)
+    assert "Question 1: The safety stop (drawdown breaker) is still on (The account" in model.asked
+    assert "never repeat what question 1 already says" in " ".join(morning_asks.PROMPT.split())
+
+
+def test_far_off_options_of_one_expiry_take_two_places_at_most(make):
+    m = make()
+    for t in ("DA", "DB", "DC"):
+        m.quote(t, 100)
+        m.option(t, 150, 10, 2, 8)
+    m.quote("DD", 100)
+    m.option("DD", 110, 17, 2, 8)
+    m.send()
+    assert [m.asks.get(i)["ticker"] for i in m.note["ids"]] == ["DA", "DB", "DD"]
+    m.quote("DC", 145)                                      # no longer far off
+    m.send(NOW + DAY)
+    assert "DC" in [m.asks.get(i)["ticker"] for i in m.note["ids"]]
+
+
+def test_the_ledger_reminder_is_the_last_thing_said(make, monkeypatch):
+    m = make(lang="zh", shadow_holdings_sync=True, web_base_url="https://desk.example")
+    from allpath_trade import holdings_sync
+
+    monkeypatch.setattr(holdings_sync, "last_sync",
+                        lambda conn: {"ts": (NOW - 40 * DAY).isoformat()})
+    m.trip()
+    text, _ = m.send()
+    blocks = text.split("\n\n")
+    assert blocks[-2].startswith("Shadow 账本上次和真实账户对账是 40 天前") and "安全刹车" in blocks[-3]
+    m.tap("先不动")
+    assert m.text().split("\n\n")[-2] == blocks[-2]
+
+
+def test_only_the_very_first_note_may_go_out_in_the_afternoon(make):
+    m = make()
+    assert m.send(NOW + timedelta(hours=10, minutes=50))[0].count("if a rule fires you will") == 1
+    m.send(NOW + DAY + timedelta(hours=3))                  # 12:05
+    assert len(m.api.notes) == 1 and m.note["reason"].endswith("between 09:00 and 12:00 ET")
+    m.send(NOW + 2 * DAY + timedelta(hours=3))              # a missed day is not a new start
+    assert len(m.api.notes) == 1
+
+
+def test_a_day_without_telegram_leaves_the_first_note_first(make):
+    m = make()
+    m.app_state.delete("telegram_chat_id")
+    m.send(NOW + timedelta(hours=11))
+    assert m.note["sent"] is False
+    m.app_state.set("telegram_chat_id", str(CHAT))
+    assert m.send(NOW + DAY + timedelta(hours=6))
+
+
+def test_a_change_put_off_is_not_called_nothing(make):
+    old = plan("AAAA", STOP)
+    m = make(lang="zh", strategies={"aaaa": old})
+    revision(m, old, old.replace("240", "280"))
+    m.send()
+    m.tap("下周再问")
+    assert "先放着、还在等你决定的：AAAA 的计划修改（12月15日 周二 再问）。" in m.text()
+    assert "现在没有要你处理的事" not in m.text()
+    text, _ = m.send(NOW + DAY)
+    assert "先放着、还在等你决定的" in text and "现在没有要你处理的事" not in text
+
+
 # --- talking ----------------------------------------------------------------------------
 
 def reply(m, text, message_id):
@@ -826,17 +1039,18 @@ def test_a_view_given_in_chat_closes_the_question(make):
     m.chats["shadow"].send = answer
     m.tap("💬 Talk")
     assert m.ask("option_expiry")["status"] == "answered"
-    assert "Answered in chat: “Hold to the end”" in m.text()
+    assert "Answered in chat: Hold to the end\n" in m.text()
 
 
 # --- the model's part ----------------------------------------------------------------------
 
 class Model:
     def __init__(self, reply):
-        self.reply, self.calls = reply, 0
+        self.reply, self.calls, self.asked = reply, 0, ""
 
     def complete(self, messages, tools=None):
         self.calls += 1
+        self.asked = messages[-1]["content"]
         if isinstance(self.reply, Exception):
             raise self.reply
         return LLMResponse(text=json.dumps(self.reply))

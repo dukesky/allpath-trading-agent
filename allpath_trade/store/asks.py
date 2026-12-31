@@ -72,9 +72,10 @@ class AskStore:
             (self._account, *statuses))]
 
     def open(self) -> list[dict]:
-        """Open asks: by deadline, then by the money at stake."""
-        return sorted(self.rows("open"),
-                      key=lambda r: (r["due"] or "9999", -float(r["stake"]), r["id"]))
+        """Open asks: by deadline, then by the money at stake. A view that
+        runs out comes last whatever its deadline."""
+        return sorted(self.rows("open"), key=lambda r: (
+            r["topic"] == "view_expiring", r["due"] or "9999", -float(r["stake"]), r["id"]))
 
     def resolved_during(self, note_date: str) -> list[dict]:
         """What was answered, snoozed or closed while the note of

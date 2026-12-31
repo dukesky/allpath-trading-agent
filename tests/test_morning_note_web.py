@@ -36,25 +36,26 @@ def test_the_deck_is_the_same_in_both_places(web):
     m.trip()
     m.view("AAAA", "Hold until 400", expires_days=3)
     m.send()
+    m.tap("Leave it on")
     d = client.get("/api/v1/today").json()
     assert [a["title"] for a in d["asks"]][0] == "Your view on AAAA ends Thu Dec 10"
     first = d["asks"][0]
     r = client.post("/api/v1/today/answer", headers=ORIGIN, json={
         "id": first["id"], "option": "renew", "seen": first["seen"]}).json()
-    assert r["status"] == "done" and r["today"]["answered"][0]["undo"] is True
-    assert "2/2 · The safety stop" in m.text()          # the Telegram message followed
-    m.tap("Leave it on")
+    assert r["status"] == "done" and r["today"]["answered"][1]["undo"] is True
+    assert "That was the last question." in m.text()    # the Telegram message followed
     d = client.get("/api/v1/today").json()
     assert d["asks"] == [] and "last question" in d["closing"]
     r = client.post("/api/v1/today/answer", headers=ORIGIN,
                     json={"id": first["id"], "action": "undo"}).json()
-    assert r["status"] == "done" and "1/2 · Your view on AAAA" in m.text()
+    assert r["status"] == "done" and "2/2 · Your view on AAAA" in m.text()
 
 
 def test_a_question_that_waits_can_be_answered_and_taken_back(web):
     m, client = web()
-    for t, days in (("AAAA", 3), ("BBBB", 3), ("CCCC", 3)):
-        m.view(t, "Hold", expires_days=days)
+    for t in ("AAAA", "BBBB", "CCCC"):
+        m.quote(t, 100)
+        m.option(t, 110, 5, 2, 8)
     m.trip()
     m.send()
     d = client.get("/api/v1/today").json()
@@ -103,7 +104,7 @@ def test_the_reset_needs_a_second_yes(web):
 
 
 def test_a_strategy_change_is_never_approved_here(web):
-    old = plan("AAAA", DIP_RULE)
+    old = plan("AAAA", DIP_RULE[:4])
     m, client = web(strategies={"aaaa": old})
     rid = int(m.queue.add_strategy_revision(
         strategy_id="aaaa", ticker="AAAA", old_yaml=old, diff="", rationale="Cheaper.",

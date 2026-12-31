@@ -63,6 +63,12 @@ class ViewStore:
                                  (self._account, int(view_id))).fetchone()
         return dict(row) if row is not None else None
 
+    def newest(self, subject: str) -> int:
+        """The id of the last view filed on `subject`, ended or not."""
+        return int(self._conn.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM views WHERE account = ? AND subject = ?",
+            (self._account, subject)).fetchone()[0])
+
     def set_expiry(self, view_id: int, expires_ts: str) -> None:
         """The owner drops a view (it expires now) or takes that back
         (MORNING_NOTE). What the row says is never edited."""
