@@ -106,6 +106,13 @@ def last_session(now: datetime) -> date:
     return day
 
 
+def previous_trading_day(day: date) -> date:
+    day -= timedelta(days=1)
+    while not is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
+
+
 def next_trading_day(day: date) -> date:
     day += timedelta(days=1)
     while not is_trading_day(day):

@@ -2,8 +2,9 @@
 while (MORNING_NOTE, allpath_trade/morning_note.py).
 
 A matter is one row (account + topic + subject) for as long as it exists. An
-answered or snoozed row opens again only on its snooze date, near its
-deadline, or when its `sig` changes; `changed` then says what is new."""
+answered or snoozed row opens again only on its snooze date, when its
+deadline moved ahead of that date, or when its `sig` changes; `changed` then
+says what is new."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any
 from allpath_trade.market_hours import ET
 from allpath_trade.store.accounts import is_valid_account
 
-NEAR_DAYS = 2       # a snoozed ask is back this close to its deadline
+SHOWS = 2           # shown in this many notes without an answer, an ask steps back
 QUIET_DAYS = 30
 QUIET_MOVE = Decimal("0.10")
 _JSON = ("why", "options", "facts", "undo")
@@ -83,7 +84,8 @@ class AskStore:
 
     def save(self, ask: Any, now: datetime, *, back: Any = None) -> int:
         """Insert or refresh the row of a found matter. `back(row, reason)`
-        words why it is open again; reason is "date", "due" or "news"."""
+        words why it is open again; reason is "date", "due" or "news", or
+        "seen" for an unanswered one that had stepped back and has news."""
         fields = {"ticker": ask.ticker, "title": ask.title, "why": _dump(ask.lines),
                   "said": ask.said, "options": _dump(ask.options), "facts": _dump(ask.facts),
                   "sig": ask.sig, "news": ask.news, "due": ask.due, "stake": float(ask.stake)}
@@ -101,19 +103,23 @@ class AskStore:
             reason = "news"
         elif old["status"] == "snoozed":
             today = now.astimezone(ET).date()
-            near = (today + timedelta(days=NEAR_DAYS)).isoformat()
             if old["snooze_until"] and old["snooze_until"] <= today.isoformat():
                 reason = "date"
-            elif ask.due and ask.due <= near and ask.due >= today.isoformat():
+            elif ask.due and today.isoformat() <= ask.due <= (old["snooze_until"] or ""):
                 reason = "due"
         if old["status"] in ("answered", "snoozed") and not reason:
             return int(old["id"])
         if old["status"] != "open":
             fields |= {"status": "open", "answer": "", "answer_label": "", "result": "",
                        "undo": None, "view_id": None, "snooze_until": None, "asked_ts": None,
+                       "short": "", "shown": 0, "shown_on": "",
                        "resolved_ts": None, "resolved_via": None,
                        "changed": back({**old, "news": ask.news}, reason)
                        if back is not None and reason else ""}
+        elif old["sig"] != ask.sig:
+            if old["shown"] >= SHOWS and back is not None and ask.news:
+                fields["changed"] = back({**old, "news": ask.news}, "seen")
+            fields |= {"shown": 0, "shown_on": ""}
         self._conn.execute(
             f"UPDATE asks SET {', '.join(f'{k} = ?' for k in fields)}"
             " WHERE account = ? AND id = ? AND status = ?",
@@ -127,16 +133,24 @@ class AskStore:
                                " AND asked_ts IS NULL", (now.isoformat(), self._account, ask_id))
         self._conn.commit()
 
+    def on_show(self, ask_id: int, note_date: str) -> None:
+        """Count one note in which the owner had this ask in front of them."""
+        if note_date:
+            self._conn.execute("UPDATE asks SET shown = shown + 1, shown_on = ? WHERE account = ?"
+                               " AND id = ? AND shown_on != ?",
+                               (note_date, self._account, int(ask_id), note_date))
+            self._conn.commit()
+
     def resolve(self, ask_id: int, status: str, *, now: datetime, via: str, note_date: str = "",
                 answer: str = "", label: str = "", result: str = "",
-                snooze_until: str | None = None) -> bool:
+                short: str = "", snooze_until: str | None = None) -> bool:
         """Close an OPEN ask. False when someone else closed it first, so a
         second tap can never act twice."""
         cur = self._conn.execute(
             "UPDATE asks SET status = ?, answer = ?, answer_label = ?, result = ?,"
-            " snooze_until = ?, note_date = ?, resolved_ts = ?, resolved_via = ?, undo = NULL,"
+            " short = ?, snooze_until = ?, note_date = ?, resolved_ts = ?, resolved_via = ?, undo = NULL,"
             " view_id = NULL WHERE account = ? AND id = ? AND status = 'open'",
-            (status, answer, label, result, snooze_until, note_date, now.isoformat(), via,
+            (status, answer, label, result, short, snooze_until, note_date, now.isoformat(), via,
              self._account, int(ask_id)))
         self._conn.commit()
         return cur.rowcount == 1
@@ -152,7 +166,7 @@ class AskStore:
     def reopen(self, ask_id: int) -> bool:
         cur = self._conn.execute(
             "UPDATE asks SET status = 'open', answer = '', answer_label = '', result = '',"
-            " undo = NULL, view_id = NULL, snooze_until = NULL, resolved_ts = NULL,"
+            " short = '', undo = NULL, view_id = NULL, snooze_until = NULL, resolved_ts = NULL,"
             " resolved_via = NULL WHERE account = ? AND id = ?"
             " AND status IN ('answered', 'snoozed')", (self._account, int(ask_id)))
         self._conn.commit()

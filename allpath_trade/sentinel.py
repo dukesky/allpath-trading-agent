@@ -458,9 +458,14 @@ class Sentinel:
         from allpath_trade import repeat_rules
 
         try:
+            held = next((p for p in self.broker.get_positions()
+                         if p.ticker.upper() == ticker.upper() and p.qty), None)
+        except Exception:  # noqa: BLE001 — the card goes out without that line
+            held = False
+        try:
             return repeat_rules.order_card(
                 self.queue, review_id, account=self.account, doc=doc, ticker=ticker,
-                action=action, recommendation=recommendation, **kw)
+                action=action, recommendation=recommendation, held=held, **kw)
         except Exception as exc:  # noqa: BLE001 — never lose a card over its layout
             print(f"[sentinel] question card failed for #{int(review_id)}: {exc}",
                   file=sys.stderr)

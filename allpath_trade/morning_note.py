@@ -34,11 +34,17 @@ from allpath_trade.agent.tools import fence_external
 from allpath_trade.checkin import CHECKIN_CHAT_NOTE
 from allpath_trade.config import account_flag
 from allpath_trade.day_brief import day_label, punct
-from allpath_trade.market_hours import ET, is_trading_day, last_session
+from allpath_trade.market_hours import (
+    CLOSE,
+    ET,
+    is_trading_day,
+    last_session,
+    previous_trading_day,
+)
 from allpath_trade.morning_asks import (
     DETECTORS,
     PROMPT,
-    STICKY,
+    REVIEW,
     Ctx,
     check_model,
     detect,
@@ -46,12 +52,13 @@ from allpath_trade.morning_asks import (
     moved,
     moves,
     pct,
+    short_day,
     watching,
     whole,
 )
 from allpath_trade.notify.events import _prefix
 from allpath_trade.store.app_state import TELEGRAM_CHAT_ID_KEY, AppState
-from allpath_trade.store.asks import AskStore, QuietStore, et_day
+from allpath_trade.store.asks import SHOWS, AskStore, QuietStore, et_day
 from allpath_trade.store.reviews import ReviewError
 from allpath_trade.store.views import ViewStore
 
@@ -64,35 +71,50 @@ REPLY_KEY = "morning_note_msg:{chat_id}:{message_id}"
 SEND_FROM, SEND_UNTIL = time(9, 0), time(12, 0)
 PER_DAY = 3
 SNOOZE_DAYS = 7
+SOON_DAYS = 3               # this close to its deadline, an ask is shown whatever else waits
+BIG_CHANGE = Decimal("0.03")  # an account move that names its main holding
+TEXT_LIMIT = 4096           # Telegram's, for one message
 REFRESH_MINUTES = 10
-CALLBACK_RE = re.compile(r"^mn:([ay][0-2]|[nstu]):(\d+):([0-9a-f]{16})\Z")
+CALLBACK_RE = re.compile(r"^mn:([ay][0-9a-f]{8}|[nstu]):(\d+):([0-9a-f]{16})\Z")
 
 i18n.register({
     "{day}: no trades.": "{day}没有交易。", "{day}: {trades}.": "{day}：{trades}。",
     "1 rule fired, no trades": "1 条规则触发，没有交易",
     "{n} rules fired, no trades": "{n} 条规则触发，没有交易",
     "Account {equity}.": "账户 {equity}。",
-    "Account {equity} ({change} since the last note).": "账户 {equity}（比上一条 {change}）。",
+    "Account {equity}, {change} since yesterday.": "账户 {equity}，比昨天 {change}。",
+    "Account {equity}, {change} since {day}.": "账户 {equity}，比 {day} {change}。",
+    "The biggest part of it is {t}: {amount}.": "影响最大的是 {t}：{amount}。",
     "Worth knowing: {text}": "今天最值得看：{text}",
     "{t} rose {pct} on {day}.": "{t} 在 {day} 涨了 {pct}。",
     "{t} fell {pct} on {day}.": "{t} 在 {day} 跌了 {pct}。",
     "You said: “{text}”": "你说过：“{text}”",
     "From your answers: {items}": "因为你的回答：{items}",
     "Closed by itself: {items}": "自己结束的问题：{items}",
-    "“{title}” (its time passed)": "“{title}”（时间已过）",
-    "“{title}” (no longer the case)": "“{title}”（已经不是这样了）",
-    "{t}: “{label}” is on file": "{t}：“{label}”已记下",
-    "the safety stop was reset": "安全刹车已复位",
-    "the safety stop stays on": "安全刹车保持打开",
-    "the {t} rule is quiet until {day}": "{t} 那条规则停问到 {day}",
-    "“{title}”: asked again {day}": "“{title}”：{day} 再问",
-    "“{title}”: {label}": "“{title}”：{label}",
+    "{name} (its time passed)": "{name}（时间已过）",
+    "{name} (no longer the case)": "{name}（已经不是这样了）",
+    "{name}: asked again {day}": "{name}：{day} 再问",
+    "{name}: {label}": "{name}：{label}",
+    # what a question is called in a list
+    "{t} options, last day {day}": "{t} 的期权 {day} 到期", "the safety stop": "安全刹车",
+    "the plan change for {t}": "{t} 的计划修改",
+    "{t} close to a price you set": "{t} 快到你定的价",
+    "{t} above its limit": "{t} 超过上限", "your view on {t}": "你之前对 {t} 的想法",
+    "the {t} rule you keep turning down": "你一直拒绝的 {t} 规则",
+    "The buttons only note your plan; they place no order.":
+        "点按钮只是记下你的打算，不会下单。",
+    "tonight's review": "今晚复盘", "the next review": "下一次复盘",
+    "Noted {n}: {items}. None of it has traded.": "已记下 {n} 个：{items}。都没有成交。",
+    "↩️ You can also just reply": "↩️ 直接回复也行", "Open the Desk": "打开 Desk",
+    "The safety stop has gone on again since then, so the reset was not taken back.":
+        "安全刹车后来又打开了一次，所以没有撤销那次复位。",
     "1 card is still waiting for you under Action needed.": "还有 1 张卡在 Desk 等你决定。",
     "{n} cards are still waiting for you under Action needed.": "还有 {n} 张卡在 Desk 等你决定。",
     "1 question for you, one tap.": "有 1 件事想听你的，点一下就行。",
     "{n} questions for you, one tap each.": "有 {n} 件事想听你的，点一下就行。",
-    "1 more can wait for another day.": "另外 1 件可以改天再说。",
-    "{n} more can wait for another day.": "另外 {n} 件可以改天再说。",
+    "1 more can wait for another day: {items}.": "另外 1 件可以改天再说：{items}。",
+    "{n} more can wait for another day: {items}.": "另外 {n} 件可以改天再说：{items}。",
+    "{items} and others": "{items} 等",
     "Nothing needs you right now; if a rule fires after the open you will get a card.":
         "现在没有要你处理的事；开盘后如果有规则触发，会给你一张卡。",
     "That was the last question.": "问题都答完了。",
@@ -104,7 +126,8 @@ i18n.register({
     "Watching: {items}.": "我在盯：{items}。",
     "Ask next week": "下周再问", "Ask again {day}": "{day} 再问", "💬 Talk": "💬 聊聊",
     "Yes": "确定", "Back": "返回", "↩️ Undo: {t}": "↩️ 撤销：{t}", "safety stop": "安全刹车",
-    "“{title}”: I will ask again {day}.": "“{title}”：{day} 再问你。",
+    "{name}: I will ask again {day}.": "{name}：{day} 再问你。",
+    "New since you last saw this: {news}.": "你上次看到之后的变化：{news}。",
     "You asked me to come back to this.": "你让我到时再提这件事。",
     "Its deadline is close, so it is back early.": "截止日快到了，所以提前再问你。",
     "You answered “{label}” on {day}. New since then: {news}.":
@@ -172,6 +195,7 @@ class Deck:
         self.lang = i18n.of(self.bundle.queue)
         self.today = et_day(self.now)
         self._ctx: Ctx | None = None
+        self._habit = ""
 
     @property
     def ctx(self) -> Ctx:
@@ -193,6 +217,14 @@ class Deck:
     def note_date(self) -> str:
         return str(self.note.get("date") or "")
 
+    def _part(self, name: str, make: Any) -> Any:
+        """One optional part of the note: None when it cannot be made."""
+        try:
+            return make()
+        except Exception as exc:  # noqa: BLE001 — never the whole note for one line
+            print(f"[morning-note:{self.account}] {name} left out: {exc}", file=sys.stderr)
+            return None
+
     # -- finding -------------------------------------------------------------
 
     def refresh(self) -> None:
@@ -200,15 +232,14 @@ class Deck:
         c = self.ctx
         found = find_all(c)
         for ask in found:
-            self.asks.save(ask, self.now, back=self._back)
+            self._part(ask.topic, lambda ask=ask: self.asks.save(ask, self.now, back=self._back))
         seen = {(a.topic, a.subject) for a in found}
         for row in self.asks.rows("open", "snoozed"):
             if row["due"] and row["due"] < self.today:
-                self._close(row, "“{title}” (its time passed)")
-            elif (row["topic"] in DETECTORS and row["topic"] not in STICKY
-                  and row["topic"] != "pending_revision" and row["topic"] not in c.unsure
+                self._close(row, "{name} (its time passed)")
+            elif (row["topic"] in DETECTORS and row["topic"] != "pending_revision" and row["topic"] not in c.unsure
                   and (row["topic"], row["subject"]) not in seen):
-                self._close(row, "“{title}” (no longer the case)")
+                self._close(row, "{name} (no longer the case)")
         self.sync()
         self.app_state.set(REFRESH_KEY.format(account=self.account), self.now.isoformat())
 
@@ -224,6 +255,8 @@ class Deck:
             return self.t("You asked me to come back to this.")
         if reason == "due":
             return self.t("Its deadline is close, so it is back early.")
+        if reason == "seen":
+            return self.t("New since you last saw this: {news}.", news=row["news"])
         return self.t("You answered “{label}” on {day}. New since then: {news}.",
                       label=row["answer_label"] or self.t("Ask next week"), news=row["news"],
                       day=self.day(datetime.fromisoformat(row["resolved_ts"]).astimezone(ET).date()))
@@ -232,7 +265,7 @@ class Deck:
         if row["status"] == "snoozed":
             self.asks.reopen(row["id"])
         self.asks.resolve(row["id"], "expired", now=self.now, via="code",
-                          note_date=self.note_date, result=self.t(why, title=row["title"]))
+                          note_date=self.note_date, result=_cap(self.t(why, name=self.name(row))))
 
     def sync(self) -> None:
         """Close what was settled elsewhere: a strategy change decided on its
@@ -243,22 +276,23 @@ class Deck:
                 try:
                     review = self.bundle.queue.get(int(row["subject"]))
                 except ReviewError:
-                    self._close(row, "“{title}” (no longer the case)")
+                    self._close(row, "{name} (no longer the case)")
                     continue
                 key = {"approved": "approve", "rejected": "reject"}.get(review["status"])
                 if review["status"] == "pending":
                     continue
                 if key is None:
-                    self._close(row, "“{title}” (its time passed)"
+                    self._close(row, "{name} (its time passed)"
                                 if review["status"] == "expired" else
-                                "“{title}” (no longer the case)")
+                                "{name} (no longer the case)")
                     continue
                 if row["status"] == "snoozed":
                     self.asks.reopen(row["id"])
                 option = next((o for o in row["options"] if o["key"] == key), {})
                 self.asks.resolve(row["id"], "answered", now=self.now, via="review",
                                   note_date=self.note_date, answer=key,
-                                  label=option.get("label", key), result=option.get("done", ""))
+                                  label=option.get("label", key), result=option.get("done", ""),
+                                  short=option.get("short", ""))
             elif row["status"] == "open" and row["asked_ts"] and row["ticker"] and any(
                     o["kind"] == "view" for o in row["options"]):
                 view = next((v for v in said if v["subject"] == row["ticker"]
@@ -279,25 +313,53 @@ class Deck:
         rows = [r for r in map(self.asks.get, ids) if r is not None]
         room = PER_DAY - len(rows)
         if room > 0:
-            rows += [r for r in self.asks.open() if r["id"] not in ids][:room]
+            rows += [r for r in self._line() if r["id"] not in ids][:room]
         new = [r["id"] for r in rows]
         if new != ids or stored.get("date") != self.today:
             _save(self.app_state, DECK_KEY, self.account, {"date": self.today, "ids": new})
             self.asks.asked(new, self.now)
         return [r["id"] for r in rows if r["status"] == "open"] if fresh else new
 
-    def rest(self, ids: list[int]) -> int:
-        return sum(1 for r in self.asks.rows("open") if r["id"] not in ids)
+    def _line(self) -> list[dict]:
+        """Open questions in the order they get a place: a strategy change
+        about to expire first, then by deadline and money. One that was on
+        show in SHOWS notes without an answer steps back until its deadline
+        is close (or, in AskStore.save, its facts change)."""
+        soon = (date.fromisoformat(self.today) + timedelta(days=SOON_DAYS)).isoformat()
+
+        def close(row: dict) -> bool:
+            return bool(row["due"]) and row["due"] <= soon
+
+        return sorted((r for r in self.asks.open() if r["shown"] < SHOWS or close(r)),
+                      key=lambda r: not (r["topic"] == "pending_revision" and close(r)))
+
+    def later(self, ids: list[int]) -> list[dict]:
+        """The open questions that are not among today's."""
+        return [r for r in self.asks.open() if r["id"] not in ids]
+
+    def _keep(self, ask_id: int) -> None:
+        """Make `ask_id` one of today's on the Desk (answered or taken back
+        from the list of those that wait)."""
+        stored = _load(self.app_state, DECK_KEY, self.account)
+        if stored.get("date") == self.today and ask_id not in stored.get("ids", []):
+            _save(self.app_state, DECK_KEY, self.account,
+                  {**stored, "ids": [*stored.get("ids", []), ask_id]})
 
     # -- answering -------------------------------------------------------------
 
     def snooze_day(self, row: dict) -> str | None:
-        """A week from today, or two days before the deadline; None when that
-        is not in the future."""
-        day = date.fromisoformat(self.today) + timedelta(days=SNOOZE_DAYS)
+        """A week from today, or else the last note at least two days (if
+        need be one) before the deadline; None when there is none left."""
+        today = date.fromisoformat(self.today)
+        ends = [today + timedelta(days=SNOOZE_DAYS)]
         if row["due"]:
-            day = min(day, date.fromisoformat(row["due"]) - timedelta(days=2))
-        return day.isoformat() if day.isoformat() > self.today else None
+            due = date.fromisoformat(row["due"])
+            ends = [min(ends[0], due - timedelta(days=n)) for n in (2, 1)]
+        for day in ends:
+            day = day if is_trading_day(day) else previous_trading_day(day)
+            if day > today:
+                return day.isoformat()
+        return None
 
     def snooze_label(self, row: dict) -> str | None:
         day = self.snooze_day(row)
@@ -312,39 +374,47 @@ class Deck:
         day = self.snooze_day(row) if row is not None else None
         if day is None or not self.asks.resolve(
                 ask_id, "snoozed", now=self.now, via=via, note_date=self.note_date,
-                snooze_until=day, result=self.t("“{title}”: I will ask again {day}.",
-                                                title=row["title"], day=self.day(day))):
+                snooze_until=day, result=_cap(self.t(
+                    "{name}: I will ask again {day}.", name=self.name(row),
+                    day=self.day(day)))):
             return "already"
         self.asks.record(ask_id, undo={})
+        self._keep(ask_id)
         return "done"
 
     def answer(self, ask_id: int, key: str, *, via: str, confirmed: bool = False,
-               seen: Any = None, review: Any = None) -> dict:
+               seen: Any = None, label: str | None = None, shown: dict | None = None,
+               review: Any = None) -> dict:
         """Act on one tap. Returns {"status": ..., "text"?: ...}:
         done | confirm | changed | closed | talk | already | failed.
-        `seen` is the facts the owner was looking at; `review(action)`
-        resolves a strategy change through the review queue's own path."""
+        `seen` is the facts the owner was looking at. The answer that counts
+        is the one on the button: `shown` is that option as it was sent out,
+        `label` its words; the stored question may have been refreshed since.
+        `review(action)` resolves a strategy change through the review
+        queue's own path."""
         row = self.asks.get(ask_id)
         if row is None or row["status"] != "open":
             return {"status": "already"}
-        option = next((o for o in row["options"] if o["key"] == key), None)
-        if option is None:
+        option = shown or next((o for o in row["options"] if o["key"] == key), None)
+        if option is None or (label is not None and option["label"] != label):
             return {"status": "changed"}
         if row["due"] and row["due"] < self.today:
-            self._close(row, "“{title}” (its time passed)")
+            self._close(row, "{name} (its time passed)")
             return {"status": "closed"}
         if option["kind"] == "talk":
             return {"status": "talk", "option": option}
         if row["topic"] in DETECTORS:
             fresh = next(iter(detect(self.ctx, row["topic"], row["subject"])), None)
             if fresh is None and row["topic"] not in self.ctx.unsure:
-                self._close(row, "“{title}” (no longer the case)")
+                self._close(row, "{name} (no longer the case)")
                 return {"status": "closed"}
             if fresh is not None:
                 self.asks.save(fresh, self.now, back=self._back)
-                option = next((o for o in fresh.options if o["key"] == key), None)
-                if option is None or moved(row["facts"] if seen is None else seen, fresh.facts):
+                now = next((o for o in fresh.options if o["key"] == key), None)
+                if now is None or moved(row["facts"] if seen is None else seen, fresh.facts):
                     return {"status": "changed"}
+                if now["label"] == option["label"]:
+                    option = now
         if option.get("confirm") and not confirmed:
             return {"status": "confirm", "text": option["confirm"]}
         if option["kind"] == "review":
@@ -355,7 +425,8 @@ class Deck:
             closed = self.asks.get(ask_id)["status"] != "open"
             return {"status": "done"} if closed else {"status": "failed", "text": text}
         if not self.asks.resolve(ask_id, "answered", now=self.now, via=via, answer=key,
-                                 label=option["label"], result=option["done"],
+                                 label=option["label"], short=option.get("short", ""),
+                                 result=option["done"].replace(REVIEW, self._review()),
                                  note_date=self.note_date):
             return {"status": "already"}
         try:
@@ -366,7 +437,13 @@ class Deck:
                   file=sys.stderr)
             return {"status": "failed", "text": self.t("Not done: {error}", error=exc)}
         self.asks.record(ask_id, undo=undo, view_id=view_id)
+        self._keep(ask_id)
         return {"status": "done"}
+
+    def _review(self) -> str:
+        et = self.now.astimezone(ET)
+        return self.t("tonight's review" if is_trading_day(et.date()) and et.time() < CLOSE
+                      else "the next review")
 
     def _act(self, row: dict, option: dict) -> tuple[dict, int | None]:
         """The effect of one answer, and what undoing it needs."""
@@ -401,12 +478,19 @@ class Deck:
         return (row["status"] in ("answered", "snoozed") and row["undo"] is not None
                 and row["note_date"] == self.note_date)
 
-    def undo(self, ask_id: int) -> bool:
-        """Take an answer back, until the next note goes out."""
+    def undo(self, ask_id: int) -> str:
+        """Take an answer back, until the next note goes out: "done", "late",
+        or "tripped" when the safety stop went on again after a reset (its
+        newer peak and trip stay)."""
         row = self.asks.get(ask_id)
-        if row is None or not self.undoable(row) or not self.asks.reopen(ask_id):
-            return False
+        if row is None or not self.undoable(row):
+            return "late"
         undo = row["undo"]
+        if "breaker" in undo and self.bundle.sentinel.breaker.tripped_at() is not None:
+            self.asks.record(ask_id, undo=None)
+            return "tripped"
+        if not self.asks.reopen(ask_id):
+            return "late"
         if "view" in undo:
             self.views.set_expiry(undo["view"], self.now.isoformat())
         if "kept" in undo:
@@ -419,11 +503,8 @@ class Deck:
                     self.app_state.set(key, value)
         if "quiet" in undo:
             self.quiet.end(undo["quiet"], "the owner took it back", self.now)
-        stored = _load(self.app_state, DECK_KEY, self.account)
-        if stored.get("date") == self.today and ask_id not in stored.get("ids", []):
-            _save(self.app_state, DECK_KEY, self.account,
-                  {**stored, "ids": [*stored.get("ids", []), ask_id]})
-        return True
+        self._keep(ask_id)
+        return "done"
 
     # -- words -------------------------------------------------------------
 
@@ -433,66 +514,74 @@ class Deck:
         lines += row["why"]
         if row["said"]:
             lines.append(self.t("You said: “{text}”", text=row["said"]))
+        if (row["topic"] in ("option_expiry", "target_near", "overweight")
+                or any(o.get("trade") for o in row["options"])):
+            lines.append(self.t("The buttons only note your plan; they place no order."))
         return lines
 
+    def name(self, row: dict) -> str:
+        """A question in a few words, for a list."""
+        t = row["ticker"] or self.ctx.name(row["subject"])
+        if row["topic"] == "option_expiry":
+            return self.t("{t} options, last day {day}", t=t, day=short_day(row["due"], self.lang))
+        words = {"breaker": "the safety stop", "pending_revision": "the plan change for {t}",
+                 "target_near": "{t} close to a price you set", "overweight": "{t} above its limit",
+                 "view_expiring": "your view on {t}",
+                 "rule_repeats": "the {t} rule you keep turning down"}.get(row["topic"])
+        return self.t(words, t=t) if words else row["title"].rstrip("?？. 。")
+
     def outcome(self, row: dict) -> str:
-        """What came of an answer, for the next note."""
-        kinds = {o["key"]: o["kind"] for o in row["options"]}
-        kind = kinds.get(row["answer"])
+        """What came of an answer, in a few words."""
         if row["status"] == "snoozed":
-            return self.t("“{title}”: asked again {day}", title=row["title"],
+            return self.t("{name}: asked again {day}", name=self.name(row),
                           day=self.day(row["snooze_until"]))
-        if row["topic"] == "breaker":
-            return self.t("the safety stop was reset" if kind == "reset"
-                          else "the safety stop stays on")
-        if kind == "quiet":
-            quiet = self.quiet.get((row["undo"] or {}).get("quiet") or 0)
-            if quiet is not None:
-                return self.t("the {t} rule is quiet until {day}", t=row["ticker"], day=self.day(
-                    datetime.fromisoformat(quiet["until_ts"]).astimezone(ET).date()))
-        if kind == "view":
-            return self.t("{t}: “{label}” is on file", t=row["ticker"] or "MARKET",
-                          label=row["answer_label"])
-        return self.t("“{title}”: {label}", title=row["title"], label=row["answer_label"])
+        return row["short"] or self.t("{name}: {label}", name=self.name(row),
+                                      label=row["answer_label"])
 
     def head(self, asked: list[dict]) -> list[str]:
         """Everything above the questions (`asked`), for a new note."""
-        c, bundle = self.ctx, self.bundle
-        sep, end, _open, _close = punct(self.lang)
+        part = self._part
         lines = [_prefix(self.account) + self.day(self.today)]
+        lines.append(part("catch-up", self._catch_up))
+        lines.append(part("yesterday", self._yesterday))
+        lines.append(part("headline", lambda: self._headline(asked)))
+        lines += part("answers", self._came_of) or []
+        lines += self._reminders()
+        return [x for x in lines if x]
+
+    def _catch_up(self) -> str:
         since = catch_up.away_since(self.app_state, self.components.settings, self.account,
                                     self.now)
-        if since is not None:
-            lines.append(catch_up.summary(bundle, since, now=self.now))
-        lines.append(self._yesterday())
-        # A move that has its own question today is not said twice.
-        on_deck = {r["subject"] for r in asked if r["topic"] == "big_move"}
-        big = moves(c)
-        if big and f"{big[0][0]} {big[0][2]}" in on_deck:
-            pass
-        elif big:
+        return catch_up.summary(self.bundle, since, now=self.now) if since is not None else ""
+
+    def _headline(self, asked: list[dict]) -> str:
+        c = self.ctx
+        if big := self._part("moves", lambda: moves(c)):
             t, change, day = big[0]
             text = self.t("{t} rose {pct} on {day}." if change > 0 else "{t} fell {pct} on {day}.",
                           t=t, pct=pct(change), day=c.day(day))
-            if said := c.said(t):
+            said = c.said(t)
+            if said and all(r["said"] != said for r in asked):  # not the same quote twice
                 text += ("" if self.lang == "zh" else " ") + self.t("You said: “{text}”", text=said)
-            lines.append(self.t("Worth knowing: {text}", text=text))
-        elif headline := self._model().get("headline"):
-            lines.append(self.t("Worth knowing: {text}", text=headline))
+        else:
+            text = self._model().get("headline")
+        return self.t("Worth knowing: {text}", text=text) if text else ""
+
+    def _came_of(self) -> list[str]:
+        sep, end, _open, _close = punct(self.lang)
+        lines = []
         settled = self.asks.resolved_during(self.note_date) if self.note_date else []
         if done := [self.outcome(r) for r in settled if r["status"] != "expired"]:
             lines.append(self.t("From your answers: {items}", items=sep.join(done) + end))
         if gone := [r["result"] for r in settled if r["status"] == "expired"]:
             lines.append(self.t("Closed by itself: {items}", items=sep.join(gone[:3]) + end))
-        lines += self._reminders()
-        return [x for x in lines if x]
+        return lines
 
     def _yesterday(self) -> str:
         from allpath_trade.day_brief import day_brief
 
         day = last_session(self.now).isoformat()
         parts = []
-        self._habit = ""
         try:
             facts = day_brief(self.bundle, day, lang=self.lang)
             self._habit = facts.get("habit", "")
@@ -509,29 +598,62 @@ class Deck:
         except Exception as exc:  # noqa: BLE001 — a line the note can do without
             print(f"[morning-note:{self.account}] last session unreadable: {exc}",
                   file=sys.stderr)
-        if self.ctx.book is not None:
-            equity = self.ctx.book[0]
-            try:
-                before = Decimal(self.note.get("equity") or 0)
-            except InvalidOperation:
-                before = Decimal(0)
-            if before > 0:
-                change = (equity - before) / before * 100
-                parts.append(self.t("Account {equity} ({change} since the last note).",
-                                    equity=whole(equity), change=f"{change:+.1f}%"))
-            else:
-                parts.append(self.t("Account {equity}.", equity=whole(equity)))
-        return ("" if self.lang == "zh" else " ").join(parts)
+        parts.append(self._part("account change", self._account) or "")
+        return ("" if self.lang == "zh" else " ").join(x for x in parts if x)
+
+    def valued(self) -> dict:
+        """The account's value to compare the next note with."""
+        if self.ctx.book is None:
+            return {k: self.note.get(k) for k in ("equity", "equity_on", "worth")}
+        return {"equity": str(self.ctx.book[0]), "equity_on": self.today,
+                "worth": self._part("holdings", self.ctx.worth)}
+
+    def _account(self) -> str:
+        if self.ctx.book is None:
+            return ""
+        equity, note = self.ctx.book[0], self.note
+        try:
+            before, on = Decimal(note.get("equity") or 0), note.get("equity_on")
+        except InvalidOperation:
+            before, on = Decimal(0), None
+        if before <= 0 or not on:
+            return self.t("Account {equity}.", equity=whole(equity))
+        change = (equity - before) / before
+        shown = {"equity": whole(equity), "change": f"{change * 100:+.1f}%".replace("-", "−")}
+        yesterday = (date.fromisoformat(self.today) - timedelta(days=1)).isoformat()
+        text = (self.t("Account {equity}, {change} since yesterday.", **shown) if on == yesterday
+                else self.t("Account {equity}, {change} since {day}.", **shown,
+                            day=short_day(on, self.lang)))
+        if abs(change) >= BIG_CHANGE and (main := self._main_part(note.get("worth"),
+                                                                 equity > before)):
+            text += ("" if self.lang == "zh" else " ") + main
+        return text
+
+    def _main_part(self, before: dict | None, up: bool) -> str:
+        """The holding with the most dollars in the account's move. Only when
+        every holding is the same as then, so that prices alone moved it."""
+        now = self.ctx.worth()
+        if not before or not now or {k: Decimal(v[0]) for k, v in before.items()} != {
+                k: Decimal(v[0]) for k, v in now.items()}:
+            return ""
+        gains = {k: Decimal(now[k][1]) - Decimal(before[k][1]) for k in now}
+        name = (max if up else min)(gains, key=gains.get)
+        gain = gains[name]
+        if gain == 0 or (gain > 0) is not up:
+            return ""
+        return self.t("The biggest part of it is {t}: {amount}.", t=name,
+                      amount=("+" if up else "−") + whole(abs(gain)))
 
     def _reminders(self) -> list[str]:
-        out = [self._habit] if self._habit else []
+        out = [self._habit]
         settings = self.components.settings
         if self.account == "shadow" and account_flag(settings, "holdings_sync", "shadow"):
             from allpath_trade.holdings_sync import stale_line
 
-            out.append(stale_line(self.bundle.conn, now=self.now, lang=self.lang,
-                                  stale_days=getattr(settings, "shadow_sync_stale_days", 7)))
-        if cards := self.cards():
+            out.append(self._part("holdings reminder", lambda: stale_line(
+                self.bundle.conn, now=self.now, lang=self.lang,
+                stale_days=getattr(settings, "shadow_sync_stale_days", 7))))
+        if cards := self._part("cards", self.cards):
             out.append(self.t("1 card is still waiting for you under Action needed." if cards == 1
                               else "{n} cards are still waiting for you under Action needed.",
                               n=cards))
@@ -550,19 +672,23 @@ class Deck:
         """The last block once nothing on the deck is open. "Nothing needs
         you" only when that is true."""
         lines = [self.t("That was the last question.")] if ids else []
-        more = self.rest(ids)
-        if more or self.cards():
-            return [*lines, *self.count_lines(0, more),
+        later = [self.name(r) for r in self.later(ids)]
+        if later or self.cards():
+            return [*lines, *self.count_lines(0, later),
                     self.t("If a rule fires after the open you will get a card.")]
         return [*lines, self.t("Nothing needs you right now; if a rule fires after the open you "
                                "will get a card.")]
 
-    def count_lines(self, n: int, more: int) -> list[str]:
+    def count_lines(self, n: int, later: list[str]) -> list[str]:
         out = [self.t("1 question for you, one tap." if n == 1
                       else "{n} questions for you, one tap each.", n=n)] if n else []
-        if more:
-            out.append(self.t("1 more can wait for another day." if more == 1
-                              else "{n} more can wait for another day.", n=more))
+        if later:
+            items = punct(self.lang)[0].join(later[:3])
+            if len(later) > 3:
+                items = self.t("{items} and others", items=items)
+            out.append(self.t("1 more can wait for another day: {items}." if len(later) == 1 else
+                              "{n} more can wait for another day: {items}.", n=len(later),
+                              items=items))
         return [(" " if self.lang == "en" else "").join(out)] if out else []
 
     def payload(self) -> dict:
@@ -576,92 +702,163 @@ class Deck:
                               "Draft it for me to approve.", title=row["title"])
             return self.t("About “{title}”: ", title=row["title"])
 
+        def ask(r: dict) -> dict:
+            return {"id": r["id"], "topic": r["topic"], "ticker": r["ticker"],
+                    "title": r["title"], "name": self.name(r), "lines": self.body(r),
+                    "seen": r["facts"],
+                    "n": ids.index(r["id"]) + 1 if r["id"] in ids else None,
+                    "review_id": int(r["subject"]) if r["topic"] == "pending_revision" else None,
+                    "snooze": self.snooze_label(r), "talk": talk(r),
+                    "options": [{"key": o["key"], "label": o["label"], "kind": o["kind"],
+                                 "confirm": o.get("confirm"),
+                                 "talk": talk(r, o) if o["kind"] == "talk" else None}
+                                for o in r["options"]]}
+
+        still = [r for r in rows if r["status"] == "open"]
+        if still:
+            self.asks.on_show(still[0]["id"], self.note_date)
         return {
-            "date": self.today, "lang": self.lang,
-            "asks": [{"id": r["id"], "topic": r["topic"], "ticker": r["ticker"],
-                      "title": r["title"], "lines": self.body(r), "seen": r["facts"],
-                      "review_id": int(r["subject"]) if r["topic"] == "pending_revision" else None,
-                      "snooze": self.snooze_label(r), "talk": talk(r),
-                      "options": [{"key": o["key"], "label": o["label"], "kind": o["kind"],
-                                   "confirm": o.get("confirm"),
-                                   "talk": talk(r, o) if o["kind"] == "talk" else None}
-                                  for o in r["options"]]}
-                     for r in rows if r["status"] == "open"],
-            "answered": [{"id": r["id"], "text": r["result"], "undo": self.undoable(r)}
+            "date": self.today, "lang": self.lang, "total": len(rows),
+            "asks": [ask(r) for r in still],
+            "answered": [{"id": r["id"], "text": r["result"], "undo": self.undoable(r),
+                          "name": r["ticker"] or ("safety stop" if r["topic"] == "breaker"
+                                                  else "market")}
                          for r in rows if r["status"] != "open"],
-            "more": self.rest(ids), "closing": " ".join(self.closing(ids)),
+            "later": [ask(r) for r in self.later(ids)], "closing": " ".join(self.closing(ids)),
             "watching": watching(self.ctx),
             "quiet": repeat_rules.quiet_list(self.bundle, self.now)}
 
     # -- the Telegram message ------------------------------------------------
 
-    def render(self, note: dict, *, confirm: tuple[int, int] | None = None,
+    def render(self, note: dict, *, confirm: tuple[int, str] | None = None,
                lead: str = "") -> tuple[str, dict, int | None]:
-        """(html, keyboard, the ask on show) for the note as things stand."""
+        """(html, keyboard, the ask on show) for the note as things stand.
+        `confirm` is (ask, option key) of an answer that is asked twice."""
         rows = [r for r in map(self.asks.get, note.get("ids", [])) if r is not None]
         still = [r for r in rows if r["status"] == "open"]
         done = [r for r in rows if r["status"] != "open"]
 
-        def cb(op: str, row: dict) -> str:
-            return f"mn:{op}:{row['id']}:{_nonce(note, row['id'])}"
+        def button(text: str, op: str, row: dict) -> dict:
+            return {"text": text,
+                    "callback_data": f"mn:{op}:{row['id']}:{_nonce(note, row['id'])}"}
 
+        sep = punct(self.lang)[0]
         blocks = [list(note.get("head", []))]
         if not done:
-            blocks[0] += self.count_lines(len(rows), int(note.get("more") or 0))
-        if done:
-            blocks.append([r["result"] for r in done])
+            blocks[0] += self.count_lines(len(rows), list(note.get("later") or []))
+        else:
+            given = [r for r in done if r["status"] != "expired"]
+            blocks.append([self.t("Noted {n}: {items}. None of it has traded.", n=len(given),
+                                  items=sep.join(map(self.outcome, given)))]
+                          if len(given) > 1 else [r["result"] for r in given])
+            blocks[-1] += [r["result"] for r in done if r["status"] == "expired"]
         keys: list[list[dict]] = []
-        shown = None
+        shown = option = None
         if still:
             row = still[0]
             shown = row["id"]
             title = f"{rows.index(row) + 1}/{len(rows)} · {row['title']}"
             if confirm is not None and confirm[0] == row["id"]:
-                i = confirm[1]
-                blocks.append([title, row["options"][i]["confirm"]])
-                keys.append([{"text": self.t("Yes"), "callback_data": cb(f"y{i}", row)},
-                             {"text": self.t("Back"), "callback_data": cb("n", row)}])
+                option = next((o for o in row["options"] if o["key"] == confirm[1]), None)
+            if option is not None:
+                blocks.append([title, *option["confirm"].split("\n")])
+                keys += _layout([
+                    button(option.get("yes") or self.t("Yes"), f"y{_tag(option)}", row),
+                    button(option.get("no") or self.t("Back"), "n", row)])
             else:
                 blocks.append([*([lead] if lead else []), title, *self.body(row)])
-                buttons = [{"text": o["label"], "callback_data": cb(f"a{i}", row)}
-                           for i, o in enumerate(row["options"])]
-                keys += [buttons[:2], buttons[2:]] if len(buttons) > 2 else [buttons]
-                last = [{"text": self.t("💬 Talk"), "callback_data": cb("t", row)}]
+                keys += _layout([button(o["label"], f"a{_tag(o)}", row) for o in row["options"]])
+                last = [button(self.t("💬 Talk"), "t", row)]
                 if label := self.snooze_label(row):
-                    last.insert(0, {"text": label, "callback_data": cb("s", row)})
-                keys.append(last)
+                    last.insert(0, button(label, "s", row))
+                keys += _layout(last)
         else:
             blocks.append(self.closing([r["id"] for r in rows]))
             if note.get("watching"):
-                sep = punct(self.lang)[0]
                 blocks[-1].append(self.t("Watching: {items}.", items=sep.join(note["watching"])))
-        undo = [{"text": self.t("↩️ Undo: {t}", t=r["ticker"] or (
-                    self.t("safety stop") if r["topic"] == "breaker" else r["title"][:20])),
-                 "callback_data": cb("u", r)} for r in done if self.undoable(r)]
-        if undo:
-            keys.append(undo)
-        text = "\n\n".join("\n".join(b) for b in blocks if b)
-        title_line = next((x for b in blocks for x in b if " · " in x and re.match(r"\d/\d", x)), "")
-        safe = _html.escape(text[:3900], quote=False)
-        if title_line:
-            mark = _html.escape(title_line, quote=False)
-            safe = safe.replace(mark, f"<b>{mark}</b>", 1)
-        return safe, {"inline_keyboard": [k for k in keys if k]}, shown
+        if option is None:  # a second question stands alone
+            keys += _layout([button(self.t("↩️ Undo: {t}", t=r["ticker"] or (
+                self.t("safety stop") if r["topic"] == "breaker" else self.t("the market"))),
+                "u", r) for r in done if self.undoable(r)])
+        foot = _html.escape(self.t("↩️ You can also just reply"), quote=False)
+        if base := getattr(self.components.settings, "web_base_url", ""):
+            url = _html.escape(f"{base}/?account={self.account}")
+            foot += f' · <a href="{url}">{self.t("Open the Desk")}</a>'
+        return _fit(blocks, foot, bool(still)), {"inline_keyboard": keys}, shown
 
-    def redraw(self, api: Any, *, confirm: tuple[int, int] | None = None, lead: str = "") -> None:
+    def seen(self, shown: int | None) -> dict | None:
+        """What is on show, as sent: a tap is read against this."""
+        row = self.asks.get(shown) if shown else None
+        if row is None:
+            return None
+        self.asks.on_show(shown, self.note_date)
+        return {"id": shown, "facts": row["facts"], "options": row["options"]}
+
+    def redraw(self, api: Any, *, confirm: tuple[int, str] | None = None, lead: str = "") -> None:
         """Bring the current note's message up to date in place."""
         note = self.note
         if not note.get("message_id"):
             return
         html, keyboard, shown = self.render(note, confirm=confirm, lead=lead)
-        row = self.asks.get(shown) if shown else None
-        note["seen"] = {"id": shown, "facts": row["facts"]} if row else None
+        note["seen"] = self.seen(shown)
         _save(self.app_state, NOTE_KEY, self.account, note)
         api.edit_message_text(note["chat_id"], note["message_id"], html, reply_markup=keyboard)
 
 
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _nonce(note: dict, ask_id: int) -> str:
     return hashlib.sha256(f"{note.get('token')}:{int(ask_id)}".encode()).hexdigest()[:16]
+
+
+def _tag(option: dict) -> str:
+    """Names an answer by what its button says, so that a tap can only ever
+    mean the words that were on it."""
+    return hashlib.sha256(f"{option['key']}\n{option['label']}".encode()).hexdigest()[:8]
+
+
+def _layout(buttons: list[dict]) -> list[list[dict]]:
+    """Two to a row; a long one (about 14 Chinese or 24 Latin characters)
+    has a row of its own."""
+    rows: list[list[dict]] = []
+    room = False
+    for b in buttons:
+        long = sum(1 / 14 if ord(ch) > 0x2E80 else 1 / 24 for ch in b["text"]) > 1
+        if room and not long:
+            rows[-1].append(b)
+            room = False
+        else:
+            rows.append([b])
+            room = not long
+    return rows
+
+
+def _fit(blocks: list[list[str]], foot: str, asking: bool) -> str:
+    """The message as HTML within Telegram's limit, counted after escaping.
+    What stands above the question goes first; then the longest lines are cut
+    short, so the question and its lines are always there."""
+    blocks = [list(b) for b in blocks if b]
+
+    def html() -> str:
+        out = []
+        for block in blocks:
+            lines = []
+            for line in block:
+                safe = _html.escape(line, quote=False)
+                lines.append(f"<b>{safe}</b>" if re.match(r"\d/\d · ", line) else safe)
+            out.append("\n".join(lines))
+        return "\n\n".join([*out, foot])
+
+    while len(html().encode("utf-16-le")) // 2 > TEXT_LIMIT:
+        if asking and len(blocks[0]) > 1:
+            blocks[0].pop()
+            continue
+        block, i = max(((b, i) for b in blocks for i in range(len(b))),
+                       key=lambda x: len(x[0][x[1]]))
+        block[i] = block[i][:len(block[i]) * 2 // 3].rstrip() + "…"
+    return html()
 
 
 # ---------------------------------------------------------------------------
@@ -708,12 +905,12 @@ def _send_one(deck: Deck, et: datetime, api_factory: Any, verbose: bool) -> None
         reason = ("Telegram is not connected" if not (token and chat_id)
                   else raw[1] if raw[0] == deck.today else
                   "the app was not running between 09:00 and 12:00 ET")
-        deck.refresh()
+        deck._part("a fresh look", deck.refresh)
         ids = deck.ids(fresh=True)
         # A new day starts all the same: the questions stay for the Desk.
         _save(app_state, NOTE_KEY, account, {
             "date": deck.today, "sent": False, "reason": reason, "ids": ids,
-            "equity": old.get("equity")})
+            **deck.valued()})
         line = f"morning note for {deck.today} not sent: {reason}; questions stay on the Desk"
         deck.bundle.observations.add("morning_note", line)
         print(f"[morning-note:{account}] {line}", file=sys.stderr)
@@ -722,21 +919,21 @@ def _send_one(deck: Deck, et: datetime, api_factory: Any, verbose: bool) -> None
     if api_factory is None:
         from allpath_trade.telegram import TelegramAPI as api_factory
     api = api_factory(token)
-    deck.refresh()
+    deck._part("a fresh look", deck.refresh)
     ids = deck.ids(fresh=True)
     head = deck.head([deck.asks.get(i) for i in ids])
     note = {"date": deck.today, "sent": True, "chat_id": chat_id, "ids": ids, "head": head,
-            "more": deck.rest(ids), "token": secrets.token_hex(8), "watching": watching(deck.ctx),
-            "equity": str(deck.ctx.book[0]) if deck.ctx.book else old.get("equity")}
+            "later": [deck.name(r) for r in deck.later(ids)], "token": secrets.token_hex(8),
+            "watching": watching(deck.ctx), **deck.valued()}
     html, keyboard, shown = deck.render(note)
     message_id = api.send_message_id(chat_id, html, reply_markup=keyboard)
     if message_id is None:
         _remember(app_state, account, deck.now, "Telegram did not accept the message")
         print(f"[morning-note:{account}] not sent (Telegram send failed)", file=sys.stderr)
         return
-    row = deck.asks.get(shown) if shown else None
-    note |= {"message_id": int(message_id),
-             "seen": {"id": shown, "facts": row["facts"]} if row else None}
+    note["message_id"] = int(message_id)
+    _save(app_state, NOTE_KEY, account, note)
+    note["seen"] = deck.seen(shown)
     _save(app_state, NOTE_KEY, account, note)
     app_state.set(REPLY_KEY.format(chat_id=chat_id, message_id=int(message_id)),
                   json.dumps({"account": account, "date": deck.today}))
@@ -863,7 +1060,9 @@ def handle_callback(poller: Any, data: str, chat_id: str, message: Any,
     catch_up.record(components.app_state, components.settings, account)
     said, confirm, lead, talk = "Noted.", None, "", None
     if op == "u":
-        said = "Undone." if deck.undo(ask_id) else "This can no longer be undone."
+        said = {"done": "Undone.", "late": "This can no longer be undone.",
+                "tripped": "The safety stop has gone on again since then, so the reset was not "
+                           "taken back."}[deck.undo(ask_id)]
     elif op == "s":
         said = "Noted." if deck.snooze(ask_id, "telegram") == "done" else "Already answered."
     elif op == "n":
@@ -871,24 +1070,25 @@ def handle_callback(poller: Any, data: str, chat_id: str, message: Any,
     elif op == "t":
         said, talk = "Let's talk about it.", {}
     else:
-        row, index = deck.asks.get(ask_id), int(op[1])
-        option = row["options"][index] if index < len(row["options"]) else {}
-        seen = note.get("seen") or {}
+        row, seen = deck.asks.get(ask_id), note.get("seen") or {}
+        seen = seen if seen.get("id") == ask_id else {}
+        option = next((o for o in seen.get("options") or row["options"] if _tag(o) == op[1:]),
+                      None)
 
         def review(action: str) -> str:
             stored = deck.bundle.queue.get(int(row["subject"]))["approval_token_hash"] or ""
             return poller._resolve_review_callback(int(row["subject"]), stored[:16], action)[0]
 
-        result = deck.answer(ask_id, option.get("key", ""), via="telegram", review=review,
-                             confirmed=op[0] == "y",
-                             seen=seen.get("facts") if seen.get("id") == ask_id else None)
+        result = deck.answer(ask_id, option["key"] if option else "", via="telegram",
+                             review=review, confirmed=op[0] == "y", shown=option,
+                             seen=seen.get("facts"))
         status = result["status"]
         said = {"done": "Noted.", "already": "Already answered.", "talk": "Let's talk about it.",
                 "changed": "Something changed since you saw this. Here are the new facts.",
                 "closed": "This question is over: it is no longer the case.",
                 "confirm": "", "failed": ""}[status]
         if status == "confirm":
-            confirm = (ask_id, index)
+            confirm = (ask_id, option["key"])
         elif status == "changed":
             lead = deck.t(said)
         elif status == "failed":

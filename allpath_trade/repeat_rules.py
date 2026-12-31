@@ -52,8 +52,12 @@ i18n.register({
     "sell all": "全部卖出", "sell {x}": "卖出 {x}", "buy {x}": "买入 {x}",
     "buy up to the target size": "买到目标仓位", "close the options": "平掉期权",
     "buy {x} of calls": "买 {x} 的 call", "buy {x} of puts": "买 {x} 的 put",
-    "Buy {size} of {t}?": "买入 {size} {t}？", "Sell {size} of {t}?": "卖出 {size} {t}？",
+    "Buy {size} of {t}?": "买入 {t} {size}？", "Sell {size} of {t}?": "卖出 {t} {size}？",
     "{n} shares (about {value})": "{n} 股（约 {value}）", "{n} shares": "{n} 股",
+    "{value} (about {n} shares)": "{value}（约 {n} 股）",
+    "You hold {n} shares, average cost {cost}, up {pct}.": "你有 {n} 股，平均成本 {cost}，赚 {pct}。",
+    "You hold {n} shares, average cost {cost}, down {pct}.": "你有 {n} 股，平均成本 {cost}，亏 {pct}。",
+    "You hold {n} shares.": "你有 {n} 股。", "You hold no {t}.": "你现在没有 {t}。",
     "Price {price}; your rule: {rule}.": "现价 {price}，你的规则：{rule}。",
     "Agent's advice: go ahead.": "Agent 建议：可以做。",
     "Agent's advice: don't.": "Agent 建议：不做。",
@@ -61,7 +65,8 @@ i18n.register({
     "If you do nothing, nothing is bought.": "不处理就不会买。",
     "If you do nothing, nothing is sold.": "不处理就不会卖。",
     "Approving places the order.": "批准就会下单。",
-    "🔧 Change the rule": "🔧 改这条规则", "🔕 Quiet for 30 days": "🔕 30 天内别再问这条",
+    "🔧 Let the agent change it (opens chat)": "🔧 让代理改规则（打开聊天）",
+    "🔕 Quiet for 30 days": "🔕 30 天内别再问这条",
     ("✓ Quiet until {day}. The rule is still there and asks again then, or sooner if {t} moves "
      "10% from {price}."):
         "✓ 停问到 {day}。规则没有删，到时恢复；如果 {t} 比 {price} 变动 10%，会提前恢复。",
@@ -230,16 +235,20 @@ def order_card(queue: Any, review_id: int, *, account: str, doc: Any, ticker: st
                recommendation: str, intent: Any, price: Any, brief: dict | None = None,
                no_analysis_reason: str = "", stop_warning: str = "", notes: list[str] = (),
                shadow_line: str = "", approve_url: str = "",
-               decision: dict | None = None) -> CardBody:
+               decision: dict | None = None, held: Any = False) -> CardBody:
     """The question first, then the price against the rule, the agent's
     advice with its reason, and what doing nothing means. Every warning the
-    other card layouts carry is kept."""
+    other card layouts carry is kept. `held` is the position now: None when
+    there is none, False when that is not known."""
     lang = i18n.of(queue)
     t = lambda _s, **kw: i18n.tr(lang, _s, **kw)
     row = queue.get(int(review_id))
     buying = intent.side.value == "buy"
     if intent.notional is not None:
         size = money(intent.notional)
+        if price:
+            size = t("{value} (about {n} shares)", value=size,
+                     n=shares(intent.notional / price).lstrip("~"))
     elif price:
         size = t("{n} shares (about {value})", n=shares(intent.qty),
                  value=money((intent.qty * price).quantize(Decimal(1))))
@@ -255,6 +264,15 @@ def order_card(queue: Any, review_id: int, *, account: str, doc: Any, ticker: st
     rule = f"{plain_condition(row['condition'], lang)} → {action_words(action, lang)}"
     if price is not None:
         lines.append(t("Price {price}; your rule: {rule}.", price=money(price), rule=rule))
+    if held is None:
+        lines.append(t("You hold no {t}.", t=ticker))
+    elif held is not False:
+        n, cost = shares(held.qty).lstrip("~"), held.avg_entry_price
+        gain = (price - cost) / cost * 100 if price is not None and cost > 0 else None
+        lines.append(t("You hold {n} shares.", n=n) if gain is None else
+                     t("You hold {n} shares, average cost {cost}, up {pct}." if gain >= 0 else
+                       "You hold {n} shares, average cost {cost}, down {pct}.", n=n, cost=money(cost),
+                       pct=f"{abs(gain):.1f}%"))
     verdict = "" if no_analysis_reason else verdict_word(recommendation).lower()
     why, risk = why_risk(brief, recommendation.partition(" — ")[2])
     if verdict:
@@ -294,13 +312,13 @@ def extra_buttons(queue: Any, row: Any, nonce: str) -> list[list[dict]]:
     if streak(queue, row["strategy_id"], row["rule_id"], before=int(row["id"])) < REPEATS:
         return []
     lang, rid = i18n.of(queue), int(row["id"])
-    buttons = [{"text": i18n.tr(lang, "🔧 Change the rule"),
-                "callback_data": f"mq:c:{rid}:{nonce}"}]
+    rows = [[{"text": i18n.tr(lang, "🔧 Let the agent change it (opens chat)"),
+              "callback_data": f"mq:c:{rid}:{nonce}"}]]
     rule = Rule(id="x", type=row["rule_type"], condition=row["condition"], action=row["action"])
     if can_quiet(rule):
-        buttons.append({"text": i18n.tr(lang, "🔕 Quiet for 30 days"),
-                        "callback_data": f"mq:q:{rid}:{nonce}"})
-    return [buttons]
+        rows.append([{"text": i18n.tr(lang, "🔕 Quiet for 30 days"),
+                      "callback_data": f"mq:q:{rid}:{nonce}"}])
+    return rows
 
 
 def _quiet_nonce(quiet: dict) -> str:

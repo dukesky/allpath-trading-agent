@@ -23,6 +23,7 @@ class Answer(BaseModel):
     id: int
     action: Literal["answer", "snooze", "undo"] = "answer"
     option: str = ""
+    label: str | None = None  # the words on the button
     confirm: bool = False
     seen: dict | None = None
 
@@ -57,14 +58,18 @@ def answer(request: Request, body: Answer) -> dict:
     if deck.asks.get(body.id) is None:
         raise HTTPException(status_code=404)
     if body.action == "undo":
-        result = {"status": "done" if deck.undo(body.id) else "already"}
+        undone = deck.undo(body.id)
+        result = {"status": {"done": "done", "late": "already"}.get(undone, "failed")}
+        if undone == "tripped":
+            result["text"] = ("The safety stop has gone on again since then, so the reset was not "
+                              "taken back.")
     elif body.action == "snooze":
         result = {"status": deck.snooze(body.id, "web")}
     else:
         result = deck.answer(body.id, body.option, via="web", confirmed=body.confirm,
-                             seen=body.seen)
+                             seen=body.seen, label=body.label)
         result.pop("option", None)
-    if result["status"] in ("done", "closed", "changed"):
+    if result["status"] in ("done", "closed", "changed") or body.action == "undo":
         refresh_chat(request, account)
         _redraw(c, account)
     return {**result, "today": deck.payload()}

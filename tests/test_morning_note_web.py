@@ -51,6 +51,46 @@ def test_the_deck_is_the_same_in_both_places(web):
     assert r["status"] == "done" and "1/2 · Your view on AAAA" in m.text()
 
 
+def test_a_question_that_waits_can_be_answered_and_taken_back(web):
+    m, client = web()
+    for t, days in (("AAAA", 3), ("BBBB", 3), ("CCCC", 3)):
+        m.view(t, "Hold", expires_days=days)
+    m.trip()
+    m.send()
+    d = client.get("/api/v1/today").json()
+    assert [a["n"] for a in d["asks"]] == [1, 2, 3] and d["total"] == 3
+    [waits] = d["later"]
+    assert waits["name"] == "the safety stop" and waits["n"] is None
+    r = client.post("/api/v1/today/answer", headers=ORIGIN, json={
+        "id": waits["id"], "option": "leave", "label": "Leave it on"}).json()
+    assert r["status"] == "done" and r["today"]["later"] == []
+    [told] = r["today"]["answered"]
+    assert told["undo"] is True and told["name"] == "safety stop"
+
+
+def test_the_label_on_the_button_has_to_match(web):
+    m, client = web()
+    m.trip()
+    ask = client.get("/api/v1/today").json()["asks"][0]
+    r = client.post("/api/v1/today/answer", headers=ORIGIN, json={
+        "id": ask["id"], "option": "leave", "label": "Something else"}).json()
+    assert r["status"] == "changed" and m.ask("breaker")["status"] == "open"
+
+
+def test_undoing_a_reset_after_a_new_trip_says_so(web):
+    m, client = web()
+    m.trip()
+    m.send()
+    ask = client.get("/api/v1/today").json()["asks"][0]
+    client.post("/api/v1/today/answer", headers=ORIGIN, json={
+        "id": ask["id"], "option": "reset", "confirm": True, "seen": ask["seen"]})
+    m.trip("55000", at=NOW)
+    r = client.post("/api/v1/today/answer", headers=ORIGIN,
+                    json={"id": ask["id"], "action": "undo"}).json()
+    assert r["status"] == "failed" and "gone on again" in r["text"]
+    assert m.app_state.get(m.sentinel.breaker._peak_key) == "55000"
+
+
 def test_the_reset_needs_a_second_yes(web):
     m, client = web()
     m.trip()
@@ -132,4 +172,4 @@ def test_the_demo_has_questions_to_click(demo_client):
     ask = next(a for a in d["asks"] if a["topic"] == "view_conflict")
     r = demo_client.post("/api/v1/today/answer", headers=ORIGIN, json={
         "id": ask["id"], "option": "m1", "seen": ask["seen"]}).json()
-    assert r["status"] == "done" and "Nothing has been bought or sold." in r["today"]["answered"][0]["text"]
+    assert r["status"] == "done" and "Nothing was traded" in r["today"]["answered"][0]["text"]

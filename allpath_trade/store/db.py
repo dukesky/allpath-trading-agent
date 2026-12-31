@@ -545,12 +545,15 @@ CREATE TABLE IF NOT EXISTS asks (
     answer TEXT NOT NULL DEFAULT '',
     answer_label TEXT NOT NULL DEFAULT '',
     result TEXT NOT NULL DEFAULT '',
+    short TEXT NOT NULL DEFAULT '',           -- the answer in a few words
     undo TEXT,                                -- JSON; NULL when it has no undo
     view_id INTEGER,
     snooze_until TEXT,
     note_date TEXT NOT NULL DEFAULT '',       -- the note that was current then
     created_ts TEXT NOT NULL,
     asked_ts TEXT,
+    shown INTEGER NOT NULL DEFAULT 0,         -- how many notes had it on show
+    shown_on TEXT NOT NULL DEFAULT '',        -- the last of them
     resolved_ts TEXT,
     resolved_via TEXT,
     UNIQUE (account, topic, subject)

@@ -462,7 +462,8 @@ def _seed_morning_asks(conn: sqlite3.Connection, queue) -> None:
         [("Sample question (demo data). Orders look strong and the price has not pulled back, so "
           "your buy rule may not fire for a while.")],
         [c.view_answer("m0", "NVDA", "Still only pullbacks", f"{title} Still only pullbacks"),
-         c.view_answer("m1", "NVDA", "Buy a little now", f"{title} Buy a little now")],
+         c.view_answer("m1", "NVDA", "Plan to buy $500 now", f"{title} Plan to buy $500 now",
+                       what="you plan to buy $500 of NVDA", trade="buy")],
         ticker="NVDA", said=c.said("NVDA"), sig=title,
         due=(now + timedelta(days=14)).date().isoformat()), now)
 

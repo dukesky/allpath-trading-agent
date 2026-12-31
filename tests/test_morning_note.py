@@ -75,10 +75,11 @@ def test_option_expiry_says_what_it_cost_what_is_left_and_what_doing_nothing_mea
     text = " ".join(ask["why"])
     assert ask["topic"] == "option_expiry" and "10 days left" in ask["title"]
     assert "11 DDDD $150 call contracts (the right to buy at $150)" in text
-    assert "$9,020" in text and "an old quote" in text and "$1,485, 16% of that" in text
+    assert "You paid $9,020; at the last quote on file about $1,485 of it is left (16%)." in text
+    assert "an old one, from Dec 3: $1.35 a share ($135 a contract). Check the price" in text
     assert "rise 39%" in text and "they end worth nothing" in text
-    assert [o["label"] for o in ask["options"]] == ["Sell half (5 of 11)", "Sell all 11",
-                                                    "Hold to the end"]
+    assert [o["label"] for o in ask["options"]] == [
+        "Plan to sell half (5)", "Plan to sell all (11)", "Keep them until expiry"]
 
 
 def test_an_option_without_a_quote_or_a_stock_price_leaves_the_facts_out(make):
@@ -90,7 +91,7 @@ def test_an_option_without_a_quote_or_a_stock_price_leaves_the_facts_out(make):
     text = " ".join(ask["why"])
     assert "no price on file" in text and "The stock is at" not in text
     assert "1 DDDD $150 call contract " in text
-    assert [o["label"] for o in ask["options"]] == ["Sell it", "Hold to the end"]
+    assert [o["label"] for o in ask["options"]] == ["Plan to sell it", "Keep it until expiry"]
 
 
 def test_an_option_past_its_strike_is_not_called_worthless(make):
@@ -100,7 +101,7 @@ def test_an_option_past_its_strike_is_not_called_worthless(make):
     m.send()
     text = " ".join(m.asks.open()[0]["why"])
     assert "$10 above $150" in text and "200 shares" in text
-    assert "worth nothing" not in text and "old quote" not in text
+    assert "worth nothing" not in text and "an old one" not in text
 
 
 def test_target_near_needs_an_armed_rule_a_holding_and_five_percent(make):
@@ -131,8 +132,8 @@ def test_overweight_uses_the_strategys_own_maximum(make):
     m.hold("AAAA", 10, 100, 100)
     m.send()
     [ask] = m.asks.open()
-    assert ask["subject"] == "bbbb" and "above your limit of 25%" in ask["title"]
-    assert ask["options"][0]["label"].startswith("Trim to the limit (~")
+    assert ask["subject"] == "BBBB" and "above your limit of 25%" in ask["title"]
+    assert ask["options"][0]["label"].startswith("Plan to trim to the limit (~")
 
 
 def test_view_expiring_leaves_out_answers_the_note_filed_itself(make):
@@ -144,7 +145,7 @@ def test_view_expiring_leaves_out_answers_the_note_filed_itself(make):
     assert [r["said"] for r in m.asks.open()] == ["Hold until 400"]
 
 
-def test_big_move_and_no_second_question_about_the_same_stock(make):
+def test_a_big_move_is_the_headline_and_never_a_question(make):
     m = make(strategies={"aaaa": plan("AAAA", TAKE, cap="80%")})
     m.hold("CCCC", 100, 40, 54.4)
     m.closes("CCCC", 48, 52.75)
@@ -153,7 +154,7 @@ def test_big_move_and_no_second_question_about_the_same_stock(make):
     m.hold("BBBB", 10, 100, 107)
     m.closes("BBBB", 100, 107)  # 7%
     text, _ = m.send()
-    assert sorted(r["subject"] for r in m.asks.open()) == ["CCCC 2026-12-07", "aaaa/take"]
+    assert [r["subject"] for r in m.asks.rows()] == ["aaaa/take"]
     assert "Worth knowing: AAAA rose 14% on Mon Dec 7." in text
 
 
@@ -231,9 +232,9 @@ def test_a_snooze_never_passes_the_deadline(make):
     m.quote("DDDD", 108)
     m.option("DDDD", 150, 6, 2, 8)
     m.send()
-    m.tap("Ask again Sat Dec 12")
-    assert m.ask("option_expiry")["snooze_until"] == "2026-12-12"
-    m.now = NOW + 4 * DAY
+    m.tap("Ask again Fri Dec 11")
+    assert m.ask("option_expiry")["snooze_until"] == "2026-12-11"
+    m.now = NOW + 3 * DAY
     m.deck.refresh()
     assert m.ask("option_expiry")["status"] == "open"
 
@@ -244,7 +245,7 @@ def test_an_ask_past_its_day_closes_and_says_so(make):
     m.send()
     text, _ = m.send(NOW + 2 * DAY)
     assert m.ask("view_expiring")["status"] == "expired"
-    assert "Closed by itself: “Your view on AAAA ends Wed Dec 9” (its time passed)" in text
+    assert "Closed by itself: Your view on AAAA (its time passed)" in text
 
 
 def test_an_ask_that_no_longer_holds_closes(make):
@@ -266,7 +267,8 @@ def test_three_a_day_by_deadline_then_money_and_the_rest_counted(make):
     text, _ = m.send()
     asked = [m.asks.get(i) for i in m.note["ids"]]
     assert [r["ticker"] for r in asked] == ["CCCC", "AAAA", "BBBB"]
-    assert "3 questions for you, one tap each. 2 more can wait for another day." in text
+    assert "3 questions for you, one tap each. 2 more can wait for another day: " in text
+    assert "DDDD options, last day Dec 18; the safety stop." in text
     m.deck.refresh()
     assert len(m.deck.ids()) == 3
 
@@ -383,11 +385,12 @@ def test_an_answer_files_a_view_the_reflection_reads_and_undo_takes_it_back(make
     m.quote("DDDD", 108)
     m.option("DDDD", 150, 10, 11, 8.2)
     m.send()
-    assert m.tap("Sell half") == "[Shadow] Noted."
+    assert m.tap("Plan to sell half") == "[Shadow] Noted."
     [view] = m.views.active(NOW)
-    assert view["subject"] == "DDDD" and "Sell half (5 of 11)" in view["stance"]
+    assert view["subject"] == "DDDD" and "Plan to sell half (5)" in view["stance"]
     assert [v["id"] for v in m.views.relevant("DDDD")] or view
-    assert "Nothing has been bought or sold; you place the order at your broker." in m.text()
+    assert ("Noted: you plan to sell 5 DDDD contracts. To sell, place the order at your broker; "
+            "tonight's review works from this.") in m.text()
     assert "✓ DDDD" not in m.text()
     assert m.conn.execute("SELECT COUNT(*) FROM shadow_orders WHERE side IN ('buy', 'sell')"
                           ).fetchone()[0] == 0
@@ -404,7 +407,8 @@ def test_the_breaker_reset_asks_twice_and_undo_restores_all_of_it(make):
     m.send()
     m.tap("Reset it")
     assert breaker.tripped_at() is not None
-    assert "about $42,500; until now that line was $51,000" in m.text()
+    assert "drops from $51,000 to about $42,500, which leaves about $8,500 more room" in m.text()
+    assert m.labels() == ["Yes, reset", "Back, no reset"]
     m.tap("Back")
     assert "Reset it" in m.labels() and breaker.tripped_at() is not None
     m.tap("Reset it")
@@ -423,7 +427,7 @@ def test_undo_ends_with_the_next_note(make):
     old = m.note["message_id"]
     m.send(NOW + DAY)
     assert "older note" in m.press(undo, message_id=old)
-    assert m.deck.undo(m.ask("breaker")["id"]) is False
+    assert m.deck.undo(m.ask("breaker")["id"]) == "late"
 
 
 def test_a_view_is_kept_or_dropped(make):
@@ -488,7 +492,7 @@ def test_a_strategy_change_resolves_through_the_review_queue(make):
         new_yaml="version: 2" + old.replace("price < 240", "price < 280"),
         rationale="The stop should follow."))
     text, _ = m.send()
-    assert "$240 → $280" in text and "Why: The stop should follow." in text
+    assert "Stop price: from $240 up to $280" in text and "Why: The stop should follow." in text
     m.tap("Approve")
     assert m.queue.get(rid)["status"] == "pending"
     m.tap("Yes")
@@ -509,6 +513,282 @@ def test_a_change_decided_on_its_own_card_closes_the_question(make):
     m.deck.sync()
     row = m.ask("pending_revision")
     assert (row["status"], row["answer"]) == ("answered", "reject")
+
+
+# --- one bad fact, stale buttons, nagging, undo ---------------------------------------------
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), 0.0])
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_close_that_is_no_number_costs_one_line(make, bad, which):
+    m = make()
+    m.hold("AAAA", 10, 280, 330)
+    m.hold("CCCC", 10, 40, 54)
+    m.closes("CCCC", 48, 54)
+    m.closes("AAAA", *((bad, 330) if which == 0 else (300, bad)))
+    text, _ = m.send()
+    assert "Worth knowing: CCCC rose 13%" in text and "AAAA rose" not in text
+
+
+@pytest.mark.parametrize("part", ["moves", "watching", "catch_up.away_since", "Deck._came_of",
+                                  "Deck._account", "Deck._yesterday", "Deck.cards", "find_all"])
+def test_any_optional_part_can_fail_without_the_note(make, monkeypatch, capsys, part):
+    m = make(shadow_catch_up=True)
+    m.trip()
+    m.deck.refresh()
+    if part == "watching":
+        monkeypatch.setattr(morning_asks, "_levels", lambda *a: 1 / 0)
+    else:
+        monkeypatch.setattr(f"allpath_trade.morning_note.{part}", lambda *a, **kw: 1 / 0)
+        if part == "Deck.cards":
+            monkeypatch.setattr(morning_note.Deck, "closing", lambda self, ids: [])
+    text, _ = m.send()
+    assert "The safety stop" in text and m.note["sent"] is True
+
+
+def test_a_tap_only_ever_means_the_words_on_the_button(make):
+    m = prepared(make, {"headline": "", "ask": ASK})
+    m.send()
+    row = m.ask("view_conflict")
+    data = m.button("Still no selling")
+    # the model words it again under the live message: the shown question stays
+    m.app_state.delete("morning_model:shadow")
+    morning_note.prepare(m.components, now=NOW + timedelta(hours=8), llm=Model({
+        "headline": "", "ask": {**ASK, "options": ["Sell half", "Still no selling"]}}))
+    assert m.ask("view_conflict")["options"] == row["options"]
+    # and even with the stored answers changed, the button keeps its meaning
+    m.conn.execute("UPDATE asks SET options = ? WHERE id = ?",
+                   (json.dumps(row["options"][::-1]), row["id"]))
+    m.press(data)
+    assert m.views.active(NOW)[-1]["stance"].endswith("Still no selling")
+
+
+def test_the_share_count_filed_is_the_one_on_the_button(make):
+    m = make(strategies={"bbbb": plan("BBBB", FAR, cap="25%")})
+    m.hold("BBBB", 120, 150, 190)
+    m.send()
+    label = next(x for x in m.labels() if x.startswith("Plan to trim"))
+    m.quote("BBBB", 194)   # inside three percent, another share count
+    m.deck.refresh()
+    assert m.ask("overweight")["options"][0]["label"] != label
+    m.tap("Plan to trim")
+    assert m.ask("overweight")["answer_label"] == label
+
+
+def test_a_button_whose_words_are_gone_does_nothing(make):
+    m = make()
+    m.trip()
+    m.send()
+    data = m.button("Leave it on")
+    assert "Something changed" in m.press(data.replace(data[4:12], "00000000"))
+    assert m.ask("breaker")["status"] == "open" and m.views.active(NOW) == []
+
+
+def test_an_ask_shown_twice_steps_back_until_it_has_news(make):
+    m = make()
+    for i in range(4):
+        m.option(f"D{'ABCD'[i]}", 150, 20, 2, 9 - i)
+    m.trip("50000")
+    shown = []
+    for i in range(3):
+        m.send(NOW + i * DAY)
+        shown.append(m.asks.get(m.note["ids"][0])["ticker"])
+    assert shown == ["DA", "DA", "DB"]
+    first = next(r for r in m.asks.rows("open") if r["ticker"] == "DA")
+    assert first["id"] not in m.note["ids"] and first["id"] in [r["id"] for r in m.deck.later(
+        m.note["ids"])]
+    assert "2 more can wait for another day: DA options" in m.text()
+    m.asks.on_show(first["id"], m.note["date"])
+    m.option("DA", 150, 20, 2, 9)
+    m.now = NOW + 13 * DAY   # its last week: the stage changed
+    m.deck.refresh()
+    assert m.asks.get(first["id"])["shown"] == 0
+    assert "New since you last saw this: 7 days left now." in m.asks.get(first["id"])["changed"]
+
+
+def test_a_stepped_back_ask_returns_near_its_deadline(make):
+    m = make()
+    m.view("AAAA", "Hold", expires_days=4)
+    m.send()
+    row = m.ask("view_expiring")
+    m.conn.execute("UPDATE asks SET shown = 5, due = '2026-12-13' WHERE id = ?", (row["id"],))
+    assert m.deck._line() == []
+    m.conn.execute("UPDATE asks SET due = '2026-12-11' WHERE id = ?", (row["id"],))
+    assert [r["id"] for r in m.deck._line()] == [row["id"]]
+
+
+def test_a_change_about_to_expire_goes_first(make):
+    old = plan("AAAA", STOP)
+    m = make(strategies={"aaaa": old})
+    m.view("CCCC", "Hold", expires_days=2)
+    rid = int(m.queue.add_strategy_revision(
+        strategy_id="aaaa", ticker="AAAA", old_yaml=old, diff="",
+        new_yaml=old.replace("price < 240", "price < 280"), rationale="Follow."))
+    m.conn.execute("UPDATE pending_reviews SET expires_ts = ? WHERE id = ?",
+                   ((NOW + 3 * DAY).isoformat(), rid))
+    m.send()
+    assert [m.asks.get(i)["topic"] for i in m.note["ids"]] == ["pending_revision", "view_expiring"]
+
+
+@pytest.mark.parametrize("again", [True, False])
+def test_undoing_a_reset_never_overwrites_a_newer_trip(make, again):
+    m = make()
+    m.trip("60000")
+    b = m.sentinel.breaker
+    m.send()
+    m.tap("Reset it")
+    m.tap("Yes, reset")
+    m.app_state.set(b._peak_key, "52000")
+    if again:
+        m.app_state.set(b._tripped_key, NOW.isoformat())
+    said = m.tap("↩️ Undo")
+    assert m.app_state.get(b._peak_key) == ("52000" if again else "60000")
+    assert (b.tripped_at() == NOW.isoformat()) is again and ("gone on again" in said) is again
+    assert not again or not any("Undo" in x for x in m.labels())
+
+
+def revision(m, old, new, why="Tidy up."):
+    m.queue.add_strategy_revision(strategy_id="aaaa", ticker="AAAA", old_yaml=old, diff="",
+                                  new_yaml="version: 2" + new, rationale=why)
+
+
+def test_no_key_change_is_hidden_behind_and_more(make):
+    rules = [(f"r{i}", "hard", f"price >= {i}00", "sell 10%") for i in (5, 6, 7, 8)]
+    moved = [(i, t, c.replace("00", "10"), a) for i, t, c, a in rules]
+    old = plan("AAAA", *rules, STOP, cap="80%")
+    m = make(strategies={"aaaa": old})
+    m.hold("AAAA", 10, 280, 330)
+    revision(m, old, plan("AAAA", *moved, cap="80%", auth="auto"))
+    text, _ = m.send()
+    assert "hard rules place orders without asking" in text and "stop: removed" in text
+    assert "and 2 more changes, on the Desk" in text
+    assert "Sell price: from $500 up to $510 (r5)" in text
+
+
+def test_a_moved_stop_is_never_left_off_and_one_more_is_singular(make):
+    rules = [(f"r{i}", "hard", f"price >= {i}00", "sell 10%") for i in (5, 6, 7, 8)]
+    moved = [(i, t, c.replace("00", "10"), a) for i, t, c, a in rules]
+    old = plan("AAAA", *rules, STOP, cap="80%")
+    m = make(strategies={"aaaa": old})
+    m.hold("AAAA", 10, 280, 330)
+    revision(m, old, plan("AAAA", *moved, (*STOP[:2], "price < 200", STOP[3]), cap="80%"))
+    text, _ = m.send()
+    assert "· Stop price: from $240 down to $200\n" in text
+    assert "and 1 more change, on the Desk" in text
+    assert "At today's price of $330 this change does not trade anything right away." in text
+
+
+def test_a_negative_account_value_leaves_the_share_out(make):
+    m = make(strategies={"aaaa": plan("AAAA", ("take", "soft", "price >= 340", "sell 50%"))})
+    m.ledger.set_cash(Decimal(-40000))
+    m.hold("AAAA", 100, 200, 330)
+    m.send()
+    text = " ".join(m.ask("target_near")["why"])
+    assert "average cost of $200." in text and "of the portfolio" not in text
+
+
+def test_two_strategies_on_one_stock_are_one_question_with_the_tighter_limit(make):
+    m = make(strategies={"a1": plan("AAAA", FAR, cap="12%"), "a2": plan("AAAA", FAR, cap="10%")})
+    m.hold("AAAA", 100, 280, 330)
+    m.send()
+    [ask] = m.asks.open()
+    assert "above your limit of 10%" in ask["title"]
+
+
+@pytest.mark.parametrize("filler", ["<", "&", "x", "😀"])
+def test_the_message_fits_and_the_question_survives(make, filler):
+    m = make()
+    m.trip()
+    note = {"token": "t", "head": ["Tue Dec 8", *[filler * 900] * 9], "later": []}
+    m.send()
+    note["ids"] = m.note["ids"]
+    text, _, shown = m.deck.render(note)
+    assert len(text.encode("utf-16-le")) // 2 <= 4096 and shown
+    assert "<b>1/1 · The safety stop (drawdown breaker) is still on</b>" in text
+    assert "If you do nothing it stays on" in text and text.endswith("reply")
+    m.conn.execute("UPDATE asks SET why = ?", (json.dumps([filler * 5000, "The last line."]),))
+    text, _, _ = m.deck.render(note)
+    assert len(text.encode("utf-16-le")) // 2 <= 4096
+    assert "1/1 · The safety stop" in text and "The last line." in text
+
+
+# --- words -----------------------------------------------------------------------------------
+
+def test_answers_collapse_into_one_line_and_the_waiting_ones_have_names(make):
+    m = make(strategies={"bbbb": plan("BBBB", FAR, cap="25%")}, web_base_url="https://desk.example")
+    m.quote("DDDD", 108)
+    m.option("DDDD", 150, 10, 11, 8.2)
+    m.view("AAAA", "Hold", expires_days=3)
+    m.view("CCCC", "Hold", expires_days=3)
+    m.hold("BBBB", 120, 150, 190)
+    text, _ = m.send()
+    assert "1 more can wait for another day: BBBB above its limit." in text
+    assert text.endswith('↩️ You can also just reply · '
+                         '<a href="https://desk.example/?account=shadow">Open the Desk</a>')
+    m.tap("Still true")
+    m.tap("Drop it")
+    assert ("Noted 2: your view on AAAA is kept until Thu Jan 7; your view on CCCC is dropped. "
+            "None of it has traded.") in m.text()
+    assert "The buttons only note your plan; they place no order." in m.text()
+
+
+def test_a_long_button_has_its_own_row(make):
+    m = make()
+    m.quote("DDDD", 108)
+    m.option("DDDD", 150, 10, 11, 8.2)
+    m.send()
+    assert [[b["text"] for b in r] for r in m.shown()[1]][:2] == [
+        ["Plan to sell half (5)", "Plan to sell all (11)"], ["Keep them until expiry"]]
+    rows = morning_note._layout([{"text": x} for x in (
+        "短", "让代理改规则（打开聊天）啊啊啊啊", "先不动", "减", "x" * 25)])
+    assert [len(r) for r in rows] == [1, 1, 2, 1]
+
+
+@pytest.mark.parametrize(("days", "price", "says"), [
+    (1, 300, "since yesterday."), (1, 280, "The biggest part of it is AAAA: −$5,000."),
+    (3, 330, "since Dec 8.")])
+def test_the_account_line_says_since_when_and_what_moved_it(make, days, price, says):
+    m = make()
+    m.hold("AAAA", 100, 280, 330)
+    m.hold("BBBB", 100, 100, 100)
+    m.send()
+    m.quote("AAAA", price)
+    text, _ = m.send(NOW + days * DAY)
+    assert says in text
+    if price == 300:
+        assert "biggest part" in text  # 3.2% down
+
+
+def test_the_main_holding_is_left_out_when_holdings_changed(make):
+    m = make()
+    m.hold("AAAA", 100, 280, 330)
+    m.send()
+    m.hold("AAAA", 50, 280, 280)
+    text, _ = m.send(NOW + DAY)
+    assert "since yesterday" in text and "biggest part" not in text
+
+
+def test_the_same_quote_is_not_said_twice(make):
+    m = make(strategies={"aaaa": plan("AAAA", TAKE, cap="80%")})
+    m.hold("AAAA", 10, 280, 386)
+    m.closes("AAAA", 340, 386)
+    m.view("AAAA", "Half goes at the target")
+    text, _ = m.send()
+    assert "AAAA rose 14%" in text and text.count("Half goes at the target") == 1
+
+
+@pytest.mark.parametrize(("days", "label"), [
+    (1, None), (2, "Ask again Wed Dec 9"), (3, "Ask again Wed Dec 9")])
+def test_an_ending_view_can_wait_while_a_note_is_left(make, days, label):
+    m = make()
+    m.view("AAAA", "Hold", expires_days=days, at=NOW)
+    m.send()
+    assert next((x for x in m.labels() if x.startswith("Ask")), None) == label
+    if label:
+        m.tap(label)
+        m.deck.refresh()
+        assert m.ask("view_expiring")["status"] == "snoozed"
+        m.send(NOW + DAY)
+        assert m.ask("view_expiring")["status"] == "open"
 
 
 # --- talking ----------------------------------------------------------------------------
@@ -563,7 +843,7 @@ class Model:
 
 
 ASK = {"topic": "view_conflict", "subject": "AAAA", "title": "AAAA: still no selling?",
-       "why": "The price is 330.", "options": ["Still no selling", "Sell a little"]}
+       "why": "The price is 330.", "options": ["Still no selling", "Sell half"]}
 EVENING = NOW - timedelta(hours=16)
 
 
@@ -581,19 +861,37 @@ def prepared(make, reply, **flags):
 def test_the_model_may_word_the_headline_and_add_one_question(make):
     m = prepared(make, {"headline": "AAAA trades at 330.", "ask": ASK})
     text, _ = m.send()
-    assert "Worth knowing: AAAA trades at 330." in text and "still no selling?" in text
-    m.tap("Sell a little")
-    assert "Sell a little" in m.views.active(NOW)[-1]["stance"]
+    assert "Worth knowing: AAAA trades at $330." in text and "still no selling?" in text
+    m.tap("Plan to sell half")
+    assert "Plan to sell half" in m.views.active(NOW)[-1]["stance"]
 
 
 @pytest.mark.parametrize("change", [
     {"why": "The price is 331."}, {"title": "AAAA: sell at 777?"}, {"subject": "ZZZZ"},
     {"options": ["Only one"]}, {"options": ["a", "b", "c", "d"]}, {"topic": "breaker"},
-    {"options": ["Sell 45", "No"]}, {"why": "See https://example.com"}])
+    {"options": ["Sell 45", "No"]}, {"options": ["Sell a little", "No"]},
+    {"options": ["Yes, sell half", "No"]}, {"why": "It may fall below 10."}, {"options": ["Trim at $330", "No"]}, {"why": "See https://example.com"}])
 def test_a_number_or_a_claim_the_facts_do_not_have_drops_the_question(make, change):
     m = prepared(make, {"headline": "AAAA fell to 123.", "ask": {**ASK, **change}})
     text, _ = m.send()
     assert open_topics(m) == [] and "Worth knowing" not in text
+
+
+@pytest.mark.parametrize(("label", "want"), [
+    ("先卖一半", ("打算卖一半", "sell")), ("还是一股不卖", ("还是一股不卖", "")),
+    ("Don't sell yet", ("Don't sell yet", "")), ("Buy 5 shares", ("Plan to buy 5 shares", "buy")),
+    ("Plan to trim a third", ("Plan to trim a third", "sell")), ("卖一点", None),
+    ("Sell above $400", None)])
+def test_a_model_answer_about_a_trade_is_a_plan_with_a_size(label, want):
+    assert morning_asks._trade(label) == want
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("Price 330.", "Price $330."), ("Up 12% to 330 on Dec 8.", "Up 12% to $330 on Dec 8."),
+    ("到 400 之前", "到 $400 之前"), ("10 shares at $330", "10 shares at $330"),
+    ("price is 77", "")])
+def test_a_price_always_has_its_sign(text, want):
+    assert morning_asks._dollars(text, "last $330.00, fee $8, sell before 400") == want
 
 
 def test_a_view_conflict_needs_a_view(make):
@@ -623,7 +921,8 @@ def test_the_card_puts_the_question_first(make):
     m = dip(make, times=0)
     text, keys = m.fire()
     lines = text.split("\n")
-    assert "Buy $1,000 of EEEE?" in lines and "Price $161; your rule: price ≤ $225 → buy $1,000." in lines
+    assert "Buy $1,000 (about 6.2 shares) of EEEE?" in lines and "Price $161; your rule: price ≤ $225 → buy $1,000." in lines
+    assert "You hold 5 shares, average cost $200, down 19.5%." in lines
     assert "If you do nothing, nothing is bought." in text and len(keys) == 1
 
 
@@ -640,13 +939,13 @@ def test_the_agents_advice_stands_with_its_reason(make):
 def test_two_more_buttons_from_the_third_rejection(make, times):
     _text, keys = dip(make, times=times).fire()
     assert [b["text"] for r in keys[1:] for b in r] == (
-        ["🔧 Change the rule", "🔕 Quiet for 30 days"] if times >= 3 else [])
+        ["🔧 Let the agent change it (opens chat)", "🔕 Quiet for 30 days"] if times >= 3 else [])
 
 
 def quieted(make, **kw):
     m = dip(make, **kw)
     _, keys = m.fire()
-    m.press(keys[1][1]["callback_data"], message_id=77)
+    m.press(keys[2][0]["callback_data"], message_id=77)
     m.strategies = m.bundle.strategies
     return m
 
@@ -714,7 +1013,7 @@ def test_change_the_rule_opens_a_framed_turn_and_leaves_the_card(make):
 def test_card_buttons_check_the_nonce_and_the_pending_state(make):
     m = dip(make)
     _, keys = m.fire()
-    data = keys[1][1]["callback_data"]
+    data = keys[2][0]["callback_data"]
     assert "closed" in m.press(data[:-16] + "0" * 16, message_id=77)
     assert len(m.queue.list()) == 1
     m.press(data, message_id=77)
@@ -737,7 +1036,7 @@ def test_flag_off_writes_nothing_and_keeps_the_old_card(make):
     m = dip(make, shadow_morning_note=False)
     assert m.send() is None
     text, keys = m.fire()
-    assert "Buy $1,000 of EEEE?" not in text and len(keys) == 1
+    assert "of EEEE?" not in text and len(keys) == 1
     morning_note.prepare(m.components, llm=Model({"headline": "x"}), now=EVENING)
     assert m.asks.rows() == [] and m.api.notes == {}
     assert m.conn.execute("SELECT COUNT(*) FROM app_state WHERE key LIKE 'morning%'"
